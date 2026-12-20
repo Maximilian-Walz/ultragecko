@@ -1,0 +1,19 @@
+#VERSION:1.1.0
+#TITLE:Two Voices Test
+#ARTIST:Duo Placeholder
+#AUDIO:duet.ogg
+#BPM:200
+#GAP:1000
+#P1:Singer One
+#P2:Singer Two
+P1
+: 0 4 0 Hel
+: 4 4 2 lo 
+- 10
+: 12 4 4 there
+P 2
+: 20 4 -5 Good
+: 24 4 -3 bye 
+- 30
+* 32 4 -1 now
+E

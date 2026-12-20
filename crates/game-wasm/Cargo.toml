@@ -1,0 +1,16 @@
+[package]
+name = "ultragecko-game-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "wasm-bindgen API for the game UI: parse a song and score sung pitch locally"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ultragecko-core.workspace = true
+wasm-bindgen.workspace = true
+serde.workspace = true
+serde-wasm-bindgen.workspace = true
+js-sys.workspace = true

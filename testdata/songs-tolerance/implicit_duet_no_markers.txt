@@ -1,0 +1,30 @@
+#TITLE:Lost Markers
+#ARTIST:Two Voices
+#MP3:Lost Markers.mp3
+#EDITION:[DUET]-Songs
+#BPM:240
+#GAP:800
+: 0 3 0 Sun
+: 4 3 2 rise
+: 8 4 4  on
+: 13 3 2  the
+: 17 5 0  hill
+- 25
+: 28 3 4 Wait
+: 32 3 5 ing
+: 36 4 7  for
+: 41 6 4  you
+- 50
+F 54 3 0 Hey
+F 58 4 0  hey
+: 6 3 -5 Moon
+: 10 3 -3 light
+: 14 4 -1  on
+: 19 3 -3  the
+: 23 5 -5  sea
+- 31
+: 34 3 -1 Call
+: 38 3 0 ing
+: 42 4 2  for
+* 47 6 -1  me
+E

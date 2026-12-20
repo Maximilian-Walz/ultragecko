@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#0b0616" />
+    <title>ultragecko</title>
+    <link rel="icon" href="/src/assets/icons/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/src/assets/icons/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/src/assets/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/src/assets/icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/src/mic.css" />
+    <link rel="stylesheet" href="/src/guest/guest.css" />
+  </head>
+  <body>
+    <header id="now" class="now">
+      <span class="now-brand" aria-label="ultragecko"><span class="wm-ultra">ultra</span><span class="wm-gecko">gecko</span></span>
+    </header>
+
+    <main>
+      <!-- Microphone: keeps running while another tab is shown (tabs only hide sections). -->
+      <section id="tab-mic" class="tab" data-tab="mic">
+        <h1>Microphone</h1>
+
+        <!-- Which player this phone is (the game's seats, via the queue view's you.player). -->
+        <div id="seat" class="seat glass unassigned" aria-live="polite">
+          <img id="seat-gecko" class="seat-gecko" alt="" />
+          <div class="seat-text">
+            <p id="seat-player" class="seat-player" hidden></p>
+            <p id="seat-title" class="seat-title">Not assigned to a player yet.</p>
+            <p id="seat-sub" class="seat-sub">The host picks microphones under Microphones.</p>
+          </div>
+        </div>
+
+        <section id="setup" class="glass setup">
+          <label for="name">Your name</label>
+          <input id="name" maxlength="24" autocomplete="nickname" placeholder="Singer" />
+          <button id="start" type="button">Start microphone</button>
+          <p class="hint">Keep this page open and the screen on while singing. You can browse songs in the other tabs meanwhile.</p>
+        </section>
+
+        <section id="live" class="live" hidden>
+          <p id="singing-as" class="hint"></p>
+          <div id="note" class="note">–</div>
+          <div id="cents" class="cents">&nbsp;</div>
+          <div class="meter"><div id="level"></div></div>
+          <button id="resume" type="button" hidden>Tap to resume audio</button>
+        </section>
+
+        <dl class="status glass">
+          <dt>Connection</dt><dd id="conn">not connected</dd>
+          <dt>Mic id</dt><dd id="micid">–</dd>
+          <dt>RTT</dt><dd id="rtt">–</dd>
+          <dt>Sample rate</dt><dd id="rate">–</dd>
+        </dl>
+        <p id="error" class="error" hidden></p>
+      </section>
+
+      <section id="tab-songs" class="tab" data-tab="songs" hidden>
+        <div class="search-bar">
+          <div class="search-field">
+            <input id="search" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off"
+              spellcheck="false" placeholder="Search songs or artists" aria-label="Search songs" />
+          </div>
+          <div id="origins" class="origin-chips" role="group" aria-label="Songs from" hidden></div>
+        </div>
+        <p id="songs-count" class="list-meta"></p>
+        <ul id="songs" class="song-list"></ul>
+        <p id="songs-more" class="list-meta"></p>
+      </section>
+
+      <section id="tab-queue" class="tab" data-tab="queue" hidden>
+        <div id="queue-me" class="queue-me"></div>
+        <div id="queue-playing"></div>
+        <ol id="queue" class="song-list queue-list"></ol>
+        <p id="queue-empty" class="empty" hidden>The queue is empty. Find a song in <a href="#songs">Songs</a> and add it.</p>
+      </section>
+    </main>
+
+    <nav class="tabbar" aria-label="Sections">
+      <a href="#mic" data-tab="mic"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Microphone</a>
+      <a href="#songs" data-tab="songs"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Songs</a>
+      <a href="#queue" data-tab="queue"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Queue<span id="queue-badge" class="tab-badge" hidden></span></a>
+    </nav>
+
+    <!-- Bottom sheets: song details and the one-time name prompt. -->
+    <div id="sheet" class="sheet" hidden>
+      <div class="sheet-backdrop" data-close></div>
+      <div class="sheet-panel" role="dialog" aria-modal="true">
+        <div id="sheet-body"></div>
+      </div>
+    </div>
+    <div id="toast" class="toast" role="status" hidden></div>
+
+    <script type="module" src="/src/mic.ts"></script>
+    <script type="module" src="/src/guest/main.ts"></script>
+  </body>
+</html>

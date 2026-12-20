@@ -1,0 +1,12 @@
+﻿#TITLE:Comma Test
+#ARTIST:Windows Notepad
+#MP3:comma.mp3
+#BPM:120,5
+#GAP:1234,5
+#VIDEOGAP:-0,25
+#PREVIEWSTART:10,5
+: 0 4 0 Win 
+: 4 4 2 dows  
+- 10
+: 12 4 4 line
+E

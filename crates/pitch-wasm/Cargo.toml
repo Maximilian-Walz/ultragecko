@@ -1,0 +1,12 @@
+[package]
+name = "ultragecko-pitch-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Raw C-ABI wasm wrapper around ultragecko-core pitch detection, loadable inside an AudioWorklet"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+ultragecko-core.workspace = true

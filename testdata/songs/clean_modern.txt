@@ -1,0 +1,43 @@
+#VERSION:1.2.0
+#TITLE:Paper Lanterns
+#ARTIST:The Placeholder Band
+#LANGUAGE:English, German
+#EDITION:Test Edition
+#GENRE:Pop,Synthwave
+#TAGS:demo, synthetic
+#YEAR:2024
+#CREATOR:alice, bob
+#AUDIO:Paper Lanterns.ogg
+#MP3:Paper Lanterns.mp3
+#VOCALS:Paper Lanterns [VOC].ogg
+#INSTRUMENTAL:Paper Lanterns [INSTR].ogg
+#COVER:Paper Lanterns [CO].jpg
+#BACKGROUND:Paper Lanterns [BG].jpg
+#VIDEO:Paper Lanterns.mp4
+#VIDEOGAP:0.5
+#START:1.5
+#END:30000
+#PREVIEWSTART:12.25
+#MEDLEYSTARTBEAT:16
+#MEDLEYENDBEAT:40
+#BPM:300
+#GAP:2000
+#PROVIDEDBY:https://example.invalid/songs
+#COMMENT:Synthetic test fixture, lyrics made up
+#ULTRAGECKO-TEST:keep me
+#X-ANOTHER:keep me too
+: 0 4 0 Pa
+: 4 4 2 per 
+: 8 4 4 lan
+: 12 2 5 terns
+- 14
+* 16 4 7 float
+: 20 4 5 ing 
+R 24 2 0 high
+G 26 2 0  up
+- 30
+F 32 4 0 (hum)
+: 36 4 -3 ~
+E
+this line is after the end marker and must be ignored
+: 99 1 0 ignored

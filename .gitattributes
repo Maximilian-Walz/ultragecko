@@ -1,0 +1,15 @@
+# Text files are stored and checked out with LF on every platform: shell
+# scripts must keep LF to run, and tests compare generated text byte for byte.
+* text=auto eol=lf
+
+# Song fixtures hold exact bytes (CRLF, BOM, legacy encodings): never convert.
+/testdata/** -text
+
+# Binary assets, explicitly.
+*.png binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.wasm binary
+*.ttf binary
+*.woff2 binary

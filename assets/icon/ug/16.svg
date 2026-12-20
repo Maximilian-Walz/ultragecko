@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
+<defs><radialGradient id="bg" cx="50%" cy="42%" r="64%"><stop offset="0" stop-color="#2e1258"/><stop offset="1" stop-color="#0e061a"/></radialGradient></defs>
+<rect width="16" height="16" rx="3" fill="url(#bg)" shape-rendering="geometricPrecision"/>
+<rect x="1" y="3" width="2" height="1" fill="#ff5fdc"/>
+<rect x="5" y="3" width="2" height="1" fill="#ff5fdc"/>
+<rect x="8" y="3" width="1" height="1" fill="#1f7f96"/>
+<rect x="9" y="3" width="5" height="1" fill="#5ff5ff"/>
+<rect x="1" y="4" width="2" height="1" fill="#ff5fdc"/>
+<rect x="5" y="4" width="2" height="1" fill="#ff5fdc"/>
+<rect x="8" y="4" width="2" height="1" fill="#5ff5ff"/>
+<rect x="12" y="4" width="2" height="1" fill="#5ff5ff"/>
+<rect x="1" y="5" width="2" height="1" fill="#ff5fdc"/>
+<rect x="5" y="5" width="2" height="1" fill="#ff5fdc"/>
+<rect x="8" y="5" width="2" height="1" fill="#5ff5ff"/>
+<rect x="12" y="5" width="2" height="1" fill="#5ff5ff"/>
+<rect x="1" y="6" width="2" height="1" fill="#ff5fdc"/>
+<rect x="5" y="6" width="2" height="1" fill="#ff5fdc"/>
+<rect x="8" y="6" width="2" height="1" fill="#5ff5ff"/>
+<rect x="12" y="6" width="2" height="1" fill="#5ff5ff"/>
+<rect x="1" y="7" width="2" height="1" fill="#ff5fdc"/>
+<rect x="5" y="7" width="2" height="1" fill="#ff5fdc"/>
+<rect x="8" y="7" width="2" height="1" fill="#5ff5ff"/>
+<rect x="12" y="7" width="2" height="1" fill="#5ff5ff"/>
+<rect x="1" y="8" width="2" height="1" fill="#ff5fdc"/>
+<rect x="5" y="8" width="2" height="1" fill="#ff5fdc"/>
+<rect x="8" y="8" width="2" height="1" fill="#5ff5ff"/>
+<rect x="12" y="8" width="2" height="1" fill="#5ff5ff"/>
+<rect x="1" y="9" width="1" height="1" fill="#9c3a87"/>
+<rect x="2" y="9" width="5" height="1" fill="#ff5fdc"/>
+<rect x="8" y="9" width="1" height="1" fill="#1f7f96"/>
+<rect x="9" y="9" width="5" height="1" fill="#5ff5ff"/>
+<rect x="12" y="10" width="2" height="1" fill="#5ff5ff"/>
+<rect x="12" y="11" width="2" height="1" fill="#5ff5ff"/>
+<rect x="8" y="12" width="5" height="1" fill="#5ff5ff"/>
+<rect x="13" y="12" width="1" height="1" fill="#1f7f96"/>
+</svg>

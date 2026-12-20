@@ -1,0 +1,20 @@
+#TITLE:Grüße aus Köln
+#ARTIST:Die Übungsgruppe
+#MP3:Grüße.mp3
+#ENCODING:CP1252
+#LANGUAGE:German
+#GENRE:Schlager
+#BPM:240
+#GAP:500,5
+#START:2,5
+#DUETSINGERP1:Ignored For Solo
+#AUTHOR:legacy author header
+: 0 2 0 Schö
+: 2 2 0 ne 
+: 4 4 2 Grü
+: 8 2 0 ße 
+- 12
+: 14 4 0 Ä
+: 18 4 1 pfel 
+: 22 4 3 süß
+E

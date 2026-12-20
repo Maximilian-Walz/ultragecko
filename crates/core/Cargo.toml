@@ -1,0 +1,8 @@
+[package]
+name = "ultragecko-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Song format, pitch detection and scoring shared by desktop, server and phones (must compile to wasm32)"
+
+[dependencies]

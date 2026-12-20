@@ -1,0 +1,21 @@
+{
+  "name": "@ultragecko/pitch",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Shared by web/mic (phone page) and web/app (game UI): the pitch-detector AudioWorklet and its wasm (crates/pitch-wasm), clock sync, the mic WebSocket protocol and party queue types, placeholder covers and the automation (test hook) flag. Consumed as TypeScript source through Vite; no build step besides the wasm.",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "scripts": {
+    "build:wasm": "node scripts/build-wasm.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.0.0"
+  }
+}

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ultragecko host (mic debug)</title>
+    <link rel="icon" href="/src/assets/icons/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/src/assets/icons/favicon.svg" />
+    <link rel="stylesheet" href="/src/host.css" />
+  </head>
+  <body>
+    <header>
+      <img id="qr" src="/qr.svg" alt="QR code for the phone microphone page" width="180" height="180" />
+      <div>
+        <h1>Phone microphones</h1>
+        <p>Scan with a phone on the same network, or open:</p>
+        <p><a id="phone-url" href="#">…</a></p>
+        <p class="muted">Host link: <span id="host-conn">connecting…</span>, RTT to server <span id="host-rtt">–</span></p>
+      </div>
+    </header>
+    <p id="empty" class="muted">No microphones connected.</p>
+    <div id="mics"></div>
+    <template id="mic-template">
+      <section class="mic">
+        <h2><span class="name"></span> <small class="meta"></small></h2>
+        <div class="stats">
+          <div><span>Note</span><b class="note">–</b></div>
+          <div><span>RTT</span><b class="rtt">–</b></div>
+          <div><span>Clock offset</span><b class="offset">–</b></div>
+          <div><span>Frame age at host page (min / avg / max, 5 s)</span><b class="age">–</b></div>
+          <div><span>Frame age at server (min / avg / max, 5 s)</span><b class="sage">–</b></div>
+          <div><span>Frames/s</span><b class="fps">–</b></div>
+        </div>
+        <canvas></canvas>
+      </section>
+    </template>
+    <script type="module" src="/src/host.ts"></script>
+  </body>
+</html>

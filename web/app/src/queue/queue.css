@@ -1,0 +1,408 @@
+/*
+ * Song queue UI (queue/): song select card, queue manager overlay, results hand-off.
+ * Only the theme variables of style.css are used, so a new visual identity carries over.
+ */
+
+/* ---------------------------------------------------------------- song select card */
+
+/*
+ * Keep the details column clear of the card (its height is measured into --queue-card-h),
+ * with a slightly smaller cover so the song's details still fit above it.
+ */
+.select.has-queue .detail {
+  margin-bottom: calc(var(--queue-card-h, 7rem) + 1rem);
+}
+
+.select.has-queue .detail-art {
+  width: min(100%, 26rem);
+}
+
+.queue-card {
+  position: absolute;
+  right: 3rem;
+  bottom: 4.4rem;
+  width: 34rem;
+  padding: 0.8rem 1.1rem;
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(44, 29, 80, 0.92), rgba(22, 13, 43, 0.94));
+  border: 1px solid rgba(255, 79, 216, 0.4);
+  box-shadow:
+    inset 0 1px 0 var(--rim),
+    0 0 1.6rem rgba(255, 79, 216, 0.14),
+    0 1rem 3rem rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  z-index: 2;
+}
+
+.queue-card[hidden] {
+  display: none;
+}
+
+.queue-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.8rem;
+}
+
+.queue-kicker {
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--pink);
+  text-shadow: 0 0 0.5rem rgba(255, 79, 216, 0.6);
+}
+
+.queue-count {
+  color: var(--text-2);
+  font-size: 1.1rem;
+}
+
+.queue-keys {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 1rem;
+  white-space: pre;
+}
+
+.queue-next {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.6rem;
+}
+
+.queue-cover {
+  position: relative;
+  width: 3.6rem;
+  aspect-ratio: 1;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(160deg, #1a0f33, #0c0619);
+  box-shadow: 0 0 0 1px var(--edge-2);
+  color: hsl(var(--h, 200) 100% 85%);
+  font-family: var(--font-sign);
+  font-size: 1.5rem;
+  text-shadow: 0 0 0.4rem hsl(var(--h, 200) 100% 60%);
+}
+
+.queue-cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.queue-next-text {
+  min-width: 0;
+}
+
+.queue-next-label {
+  color: var(--text-3);
+  font-size: 0.95rem;
+}
+
+.queue-next-title,
+.queue-row-title {
+  font-size: 1.35rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-next-meta,
+.queue-row-meta {
+  color: var(--text-2);
+  font-size: 1.05rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-next-btn,
+.handoff-go {
+  padding: 0.45rem 0.9rem;
+  border: 2px solid var(--cyan);
+  border-radius: 0.6rem;
+  background: rgba(63, 242, 255, 0.08);
+  color: #e6feff;
+  box-shadow: var(--tube);
+  font: 700 1.1rem var(--font);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.queue-next-btn kbd,
+.handoff-go kbd {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  box-shadow: none;
+}
+
+.queue-empty-text {
+  margin-top: 0.4rem;
+  color: var(--text-3);
+  font-size: 1.05rem;
+}
+
+.queue-msg {
+  margin-top: 0.5rem;
+  font-size: 1.05rem;
+  color: var(--accent);
+}
+
+.queue-msg.error {
+  color: var(--danger);
+}
+
+/* ---------------------------------------------------------------- queue manager */
+
+.queue-manager {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(7, 3, 16, 0.78);
+}
+
+.queue-manager[hidden] {
+  display: none;
+}
+
+.queue-panel {
+  width: min(60rem, 90vw);
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  padding: 2.4rem 2.8rem 2rem;
+  border-radius: 1.3rem;
+  background: linear-gradient(180deg, #1c1236, #120a24);
+  border: 1px solid rgba(157, 107, 255, 0.4);
+  box-shadow:
+    inset 0 1px 0 var(--rim),
+    0 0 3rem rgba(157, 107, 255, 0.2),
+    0 2rem 6rem rgba(0, 0, 0, 0.6);
+}
+
+.queue-panel-title {
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--pink);
+  text-shadow: 0 0 0.5rem rgba(255, 79, 216, 0.6);
+  margin-bottom: 1.2rem;
+}
+
+.queue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.queue-row {
+  display: grid;
+  grid-template-columns: 2.4rem auto 1fr auto;
+  align-items: center;
+  gap: 1.2rem;
+  padding: 0.6rem 1rem;
+  border-radius: 0.8rem;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.queue-row.focused {
+  background: rgba(63, 242, 255, 0.07);
+  border-color: var(--cyan);
+  box-shadow: var(--tube);
+}
+
+.queue-row.none {
+  display: block;
+  color: var(--text-2);
+  font-size: 1.3rem;
+  cursor: default;
+}
+
+.queue-row.clear {
+  display: block;
+  margin-top: 0.6rem;
+  color: var(--danger);
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+.queue-pos {
+  color: var(--text-3);
+  font-size: 1.3rem;
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-row-text {
+  min-width: 0;
+}
+
+.queue-row-by {
+  color: var(--text-2);
+  font-size: 1.15rem;
+}
+
+.queue-panel-hints {
+  margin-top: 1.4rem;
+}
+
+/* ---------------------------------------------------------------- results hand-off */
+
+.queue-handoff {
+  width: min(44rem, 90vw);
+  padding: 1.2rem 1.6rem;
+  border-radius: 1rem;
+  cursor: default;
+}
+
+.queue-handoff[hidden] {
+  display: none;
+}
+
+.queue-handoff.counting {
+  border-color: rgba(63, 242, 255, 0.6);
+  box-shadow:
+    inset 0 1px 0 var(--rim),
+    0 0 1.4rem rgba(63, 242, 255, 0.15);
+}
+
+.handoff-label {
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.handoff-song {
+  margin-top: 0.4rem;
+  font-size: 1.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.handoff-by {
+  color: var(--text-2);
+}
+
+.handoff-count,
+.handoff-keys {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-top: 0.8rem;
+  color: var(--text-2);
+  font-size: 1.15rem;
+}
+
+.handoff-ring {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  border: 2px solid var(--cyan);
+  color: #e6feff;
+  box-shadow: var(--tube);
+  font-weight: 800;
+  font-size: 1.3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- guests' QR code */
+
+/* The phone page's QR code, quiet on dark glass: the black-on-white image multiplied onto
+   pale lavender (dark modules stay dark, so cameras read it as a normal code). */
+.guest-qr {
+  flex: none;
+  padding: 0.35rem;
+  border-radius: 0.45rem;
+  background: #ddd3f7;
+  box-shadow: 0 0 0.9rem rgba(157, 107, 255, 0.25);
+}
+
+.guest-qr img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  mix-blend-mode: multiply;
+}
+
+.guest-qr.small {
+  width: 5.4rem;
+  height: 5.4rem;
+  opacity: 0.88;
+}
+
+.guest-qr.large {
+  width: 15rem;
+  height: 15rem;
+  padding: 0.6rem;
+  border-radius: 0.7rem;
+}
+
+.queue-join {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+
+.queue-join .queue-empty-text {
+  margin-top: 0;
+  line-height: 1.35;
+}
+
+.queue-url {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.queue-panel {
+  width: min(80rem, 92vw);
+}
+
+.queue-panel-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17rem;
+  gap: 2rem;
+  min-height: 0;
+}
+
+.queue-guests {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
+  text-align: center;
+}
+
+.queue-guests-url {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--cyan);
+  overflow-wrap: anywhere;
+}
+
+.queue-guests-hint {
+  font-size: 1rem;
+  line-height: 1.4;
+  color: var(--text-3);
+}

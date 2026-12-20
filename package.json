@@ -1,0 +1,33 @@
+{
+  "name": "ultragecko",
+  "private": true,
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "description": "Workspace root: convenience scripts for the desktop game",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "wasm": "pnpm --dir web/game-wasm build && pnpm --dir web/pitch build:wasm",
+    "build": "pnpm wasm && pnpm --dir web/mic build && pnpm --dir web/app build && cargo build --release -p ultragecko-server && pnpm --dir shell build",
+    "start": "pnpm --dir shell start",
+    "game": "pnpm build && pnpm --dir shell start",
+    "dev": "pnpm wasm && pnpm --dir web/mic build && cargo build -p ultragecko-server && pnpm --dir shell dev",
+    "typecheck": "pnpm --dir web/pitch typecheck && pnpm --dir web/app typecheck && pnpm --dir web/mic typecheck && pnpm --dir shell typecheck",
+    "test": "pnpm --dir web/pitch test && pnpm --dir web/app test && pnpm --dir shell test",
+    "sync-check": "pnpm --dir shell sync-check",
+    "e2e": "pnpm --dir shell e2e",
+    "sing-e2e": "pnpm --dir shell sing-e2e",
+    "queue-e2e": "pnpm --dir shell queue-e2e",
+    "library-e2e": "pnpm --dir shell library-e2e",
+    "perf": "pnpm --dir shell perf",
+    "screenshots": "pnpm --dir web/mic build && pnpm --dir web/app build && pnpm --dir shell screenshots",
+    "licenses": "node scripts/third-party-notices.mts",
+    "dist": "pnpm wasm && pnpm --dir web/mic build && pnpm --dir web/app build && cargo build --profile dist -p ultragecko-server && node scripts/third-party-notices.mts --full && pnpm --dir shell build && node scripts/package-app.mts",
+    "bump": "node scripts/version.mts"
+  },
+  "//devDependencies": "big-shoulders-display is not used by the game; only scripts/demo_covers.py loads its font file for the demo library's covers.",
+  "devDependencies": {
+    "@fontsource-variable/big-shoulders-display": "^5.3.1"
+  }
+}

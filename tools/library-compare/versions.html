@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library: songs that are in it more than once</title>
+<style>
+  :root { --bg:#14161a; --panel:#1d2026; --line:#2c3038; --fg:#e6e8eb; --dim:#8b919c;
+          --acc:#4fa3ff; --hint:#f0b44c; --ok:#53c98b; --bad:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--fg);
+         display:grid; grid-template-columns: 300px 1fr; height:100vh; }
+  #side { display:flex; flex-direction:column; border-right:1px solid var(--line); background:var(--panel); min-height:0; }
+  #side .top { padding:8px 10px; border-bottom:1px solid var(--line); font-size:12px; color:var(--dim); }
+  #side .top b { color:var(--fg); }
+  #list { overflow-y:auto; flex:1; }
+  #list div { padding:6px 10px; cursor:pointer; border-bottom:1px solid var(--line); font-size:13px; }
+  #list div .n { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #list div .r { color:var(--dim); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #list div.cur { background:#2a3240; }
+  #list div .mk { display:inline-block; width:16px; color:var(--dim); }
+  #list div.done .mk { color:var(--ok); }
+  #list div.skip .mk { color:var(--hint); }
+  main { overflow-y:auto; padding:14px 18px; }
+  h1 { font-size:18px; margin:0 0 2px; }
+  .sub { color:var(--dim); font-size:12px; margin-bottom:8px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+  button { background:#262a31; color:var(--fg); border:1px solid #3a3f48; border-radius:6px;
+           padding:6px 10px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  button.chosen { background:#1d5137; border-color:var(--ok); }
+  button.hinted { border-color:var(--hint); }
+  kbd { font:11px ui-monospace, monospace; background:#0e1013; border:1px solid #3a3f48;
+        border-radius:3px; padding:0 4px; color:var(--dim); margin-left:4px; }
+  select { background:#262a31; color:var(--fg); border:1px solid #3a3f48; border-radius:6px; padding:5px; font:inherit; }
+  #status { font:12px ui-monospace, monospace; color:var(--dim); }
+  #cols { display:grid; gap:12px; align-items:start; }
+  .col { background:var(--panel); border-radius:8px; padding:10px 12px; border:2px solid transparent; min-width:0; }
+  .col.playing { border-color:var(--ok); }
+  .col.kept { box-shadow: 0 0 0 2px #1d5137 inset; }
+  .col.dropped { opacity:.62; }
+  .col h2 { font-size:15px; margin:0; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+  .badge { font-size:11px; padding:1px 6px; border-radius:4px; background:#3a3f48; }
+  .badge.hint { background:#5a4416; color:#ffd99a; }
+  .path { font:11px ui-monospace, monospace; color:var(--dim); word-break:break-all; }
+  .cover { display:flex; gap:10px; align-items:flex-start; margin:8px 0; }
+  .cover img { width:110px; height:110px; object-fit:contain; background:#0e1013; border-radius:4px; }
+  .cover .none { width:110px; height:110px; background:#0e1013; border-radius:4px; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:12px; }
+  table { border-collapse:collapse; width:100%; font-size:12px; }
+  td { padding:2px 4px; border-bottom:1px solid var(--line); vertical-align:top; }
+  td:first-child { color:var(--dim); width:34%; white-space:nowrap; }
+  td.better { color:var(--ok); font-weight:600; }
+  .err { color:var(--bad); }
+  h3 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--dim); margin:10px 0 3px; }
+  audio, video { width:100%; display:block; margin-top:4px; }
+  video { max-height:220px; background:#000; }
+  .lyr { background:#0e1013; border-radius:6px; padding:6px 8px; margin-top:6px; min-height:52px; font-size:15px; }
+  .lyr .l { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .lyr .l.next { color:var(--dim); font-size:12px; }
+  .lyr .s.on { color:#ffd99a; } .lyr .s.past { color:#9be7b9; } .lyr .s.g { text-decoration:underline; }
+  .lyr .p2 { color:#9cc9ff; }
+  .diff { font-size:12px; margin-top:2px; }
+  .diff .same { color:var(--ok); } .diff .chg { color:var(--hint); }
+  pre { white-space:pre-wrap; font:11px/1.35 ui-monospace, monospace; color:var(--dim); margin:4px 0; max-height:260px; overflow:auto; background:#0e1013; padding:6px; border-radius:4px; }
+  .hd span { display:block; font:11px ui-monospace, monospace; }
+  .hd .m { color:#ff9b9b; } .hd .p { color:#9be7b9; }
+  .decide { background:var(--panel); border-radius:8px; padding:10px 12px; margin:10px 0; }
+  .hintbox { color:#ffd99a; font-size:13px; margin:4px 0; }
+  .now { color:var(--dim); font-size:12px; margin-top:4px; }
+  textarea { width:100%; min-height:36px; background:#0e1013; color:var(--fg); border:1px solid #3a3f48;
+             border-radius:6px; padding:6px; font:inherit; }
+  #help { color:var(--dim); font-size:12px; margin-top:12px; }
+  .note { color:var(--dim); font-size:12px; }
+  label { font-size:13px; color:var(--dim); cursor:pointer; }
+</style>
+</head>
+<body>
+<nav id="side">
+  <div class="top">
+    <div id="count"></div>
+    <div><label><input type="checkbox" id="onlyOpen"> only undecided</label></div>
+  </div>
+  <div id="list"></div>
+</nav>
+<main>
+  <h1 id="title">Loading…</h1>
+  <div class="sub" id="sub"></div>
+
+  <div class="row">
+    <button id="play">Play / pause<kbd>Space</kbd></button>
+    <button id="ab">A/B switch<kbd>X</kbd></button>
+    <button id="back">−5 s<kbd>←</kbd></button>
+    <button id="fwd">+5 s<kbd>→</kbd></button>
+    <button id="toFirst">First note<kbd>A</kbd></button>
+    <button id="toMid">Middle<kbd>S</kbd></button>
+    <button id="toEnd">Last note<kbd>D</kbd></button>
+    <label title="When switching, land on the same place in the chart: shift by the difference of the first-note times, so different intros line up"><input type="checkbox" id="align" checked> align by first note <kbd>G</kbd></label>
+    <label title="Sound of the chart played over the audio, to judge the sync">chart sound <kbd>T</kbd>
+      <select id="snd"><option value="off">off</option><option value="click">click on each note</option><option value="melody">melody (note pitches)</option></select></label>
+    <span id="status"></span>
+  </div>
+
+  <div id="cols"></div>
+
+  <div class="decide">
+    <div class="hintbox" id="hint"></div>
+    <div class="row" id="decide"></div>
+    <div class="now" id="now"></div>
+    <textarea id="note" placeholder="Optional note (N to focus, Esc to leave; saved with the choice)"></textarea>
+    <div class="row"><button id="prev">Previous<kbd>K</kbd></button><button id="next">Next<kbd>J</kbd></button>
+      <label><input type="checkbox" id="advance" checked> go to the next undecided group after choosing</label>
+      <span id="saved" class="note"></span></div>
+  </div>
+  <div id="help">Keys: <kbd>1</kbd>…<kbd>9</kbd> play that entry at the same place ·
+    <kbd>X</kbd> switch A ↔ B (or the next one) · <kbd>Space</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> ±5 s ·
+    <kbd>A</kbd>/<kbd>S</kbd>/<kbd>D</kbd> first note / middle / last note · <kbd>G</kbd> align by first note ·
+    <kbd>T</kbd> chart sound off / click / melody ·
+    <kbd>Q</kbd>/<kbd>W</kbd>/<kbd>E</kbd> keep only A / B / C · <kbd>B</kbd> keep both (all) · <kbd>P</kbd> skip (decide later) ·
+    <kbd>C</kbd> clear · <kbd>J</kbd>/<kbd>K</kbd> next/previous · <kbd>N</kbd> note.
+    <br>The lyric box under each player shows that chart's line at the audio's position (current syllable highlighted);
+    with "chart sound" on, the chart is also heard over the audio that is playing. The suggestion is only a hint; nothing is chosen for you.
+    <br>This page only records choices into <code id="cfile"></code>. Nothing in the library changes until you run
+    <code>apply_choices.py --in-library</code> (a dry run unless given <code>--apply</code>).</div>
+</main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+let groups = [], view = [], idx = 0, cur = null, active = 0;
+const LETTERS = "ABCDEFGHI";
+
+async function api(p, opt) { const r = await fetch(p, opt); if (!r.ok) throw new Error(p + " " + r.status); return r.json(); }
+async function loadList(keepId) {
+  const d = await api("/api/groups");
+  groups = d.groups;
+  $("#cfile").textContent = d.choices_file;
+  filter(keepId);
+}
+function filter(keepId) {
+  const only = $("#onlyOpen").checked;
+  view = groups.filter(g => !only || !g.choice || g.choice === "skip" || g.id === keepId);
+  const dec = groups.filter(g => g.choice && g.choice !== "skip").length, sk = groups.filter(g => g.choice === "skip").length;
+  $("#count").innerHTML = `<b>${groups.length}</b> songs in the library more than once · decided <b>${dec}</b> / ${groups.length}` + (sk ? ` · skipped ${sk}` : "");
+  let i = keepId != null ? view.findIndex(g => g.id === keepId) : -1;
+  if (i < 0) { i = view.findIndex(g => !g.choice); if (i < 0) i = 0; }
+  idx = i; renderList();
+  if (view.length && (!cur || cur.id !== view[i].id)) open(i);
+}
+function renderList() {
+  $("#list").innerHTML = "";
+  view.forEach((g, i) => {
+    const d = document.createElement("div");
+    d.className = (i === idx ? "cur " : "") + (g.choice === "skip" ? "skip" : g.choice ? "done" : "");
+    const ch = g.choice ? ` · <b>${esc(g.choice === "keep_all" ? "keep all" : g.choice === "skip" ? "skipped" : "keep " + (g.keepTxt || "one"))}</b>` : "";
+    d.innerHTML = `<div class="n"><span class="mk">${g.choice === "skip" ? "»" : g.choice ? "✓" : "·"}</span>${esc(g.name)}</div>
+      <div class="r">${g.n} entries${ch} · ${esc(g.dirs.join(" | "))}</div>`;
+    d.onclick = () => open(i);
+    $("#list").appendChild(d);
+  });
+  const c = $("#list .cur"); if (c) c.scrollIntoView({ block: "nearest" });
+}
+
+function fmtT(s) { if (s == null) return "–"; const neg = s < 0; s = Math.abs(s); const m = Math.floor(s / 60); return `${neg ? "−" : ""}${m}:${(s - m * 60).toFixed(1).padStart(4, "0")}`; }
+function mb(b) { return b == null ? "" : b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1)} MB`; }
+function audios() { return [...document.querySelectorAll("#cols audio")]; }
+function audioOf(k) { return document.querySelector(`#cols .col[data-i="${k}"] audio`); }
+function videoOf(k) { return document.querySelector(`#cols .col[data-i="${k}"] video`); }
+function playingAudio() { return audios().find(a => !a.paused) || null; }
+
+async function open(i) {
+  audios().forEach(a => a.pause());
+  stopTones();
+  idx = i; renderList();
+  const g = view[i];
+  $("#title").textContent = g.name; $("#sub").textContent = "loading…";
+  cur = await api("/api/group/" + g.id);
+  active = 0;
+  render();
+}
+
+function factRow(k, v, cls) { return `<tr><td>${esc(k)}</td><td class="${cls || ""}">${v}</td></tr>`; }
+function keptSet() { const c = cur.choice; return c && c.choice !== "skip" ? new Set(c.keep) : null; }
+
+function render() {
+  const c = cur, E = c.entries;
+  $("#sub").innerHTML = `${idx + 1} / ${view.length} · ${E.length} entries · ` + E.map(e => `${e.letter}: ${esc(e.dir)}`).join(" · ");
+  const box = $("#cols"); box.innerHTML = "";
+  box.style.gridTemplateColumns = `repeat(${E.length}, minmax(270px, 1fr))`;
+  const best = (f) => { const v = E.map(f).filter(x => x != null); return v.length > 1 && new Set(v).size > 1 ? Math.max(...v) : null; };
+  const bestK = best(e => e.kbps), bestH = best(e => e.video ? e.video.height : 0), bestN = best(e => e.notes);
+  const kept = keptSet();
+  E.forEach((e, k) => {
+    const d = document.createElement("div");
+    d.className = "col" + (kept ? (kept.has(e.rel) ? " kept" : " dropped") : "");
+    d.dataset.i = k;
+    const hint = c.suggestion.kind === "keep_one" && c.suggestion.entry === e.rel;
+    let h = `<h2><span>${e.letter}. ${esc(e.dir)}</span>` + (hint ? `<span class="badge hint">suggested</span>` : "") +
+      (kept ? `<span class="badge">${kept.has(e.rel) ? "keep" : "move away"}</span>` : "") + `</h2>`;
+    h += `<div class="path">${esc(e.chart_file)}${e.folder_charts && e.folder_charts.length ? ` · same folder also holds: ${e.folder_charts.map(esc).join(", ")}` : ""}</div>`;
+    if (e.error) { d.innerHTML = h + `<div class="err">${esc(e.error)}</div>`; box.appendChild(d); return; }
+    const m = e.media, ch = e.chart, t = e.tags;
+    h += `<table>` + factRow("origin / added by", esc(e.origin || "–") + (t.CREATOR || t.AUTHOR ? ` · chart by ${esc(t.CREATOR || t.AUTHOR)}` : "")) +
+      (t.EDITION || t.VERSION ? factRow("edition / version", esc([t.EDITION, t.VERSION].filter(Boolean).join(" / "))) : "") +
+      factRow("chart file date", esc(e.chart_mtime)) + `</table>`;
+    const cov = m.cover;
+    h += `<div class="cover">` + (cov && cov.url ? `<img src="${cov.url}" alt="cover" onload="this.nextElementSibling.querySelector('.px').textContent=this.naturalWidth+'×'+this.naturalHeight">`
+      : `<div class="none">${cov ? "cover file missing" : "no cover"}</div>`) +
+      `<div class="note">cover: <span class="px">${cov && cov.found ? "" : "–"}</span><br>${mb(cov && cov.size)}` +
+      (m.background ? `<br>background: ${m.background.found ? "yes" : "missing"}` : "") + `</div></div>`;
+    const a = m.audio, af = a && a.facts;
+    h += `<h3>Audio</h3><table>`;
+    if (!a) h += factRow("file", "<span class='err'>no #MP3/#AUDIO header</span>");
+    else if (!a.found) h += factRow("file", `<span class="err">${esc(a.declared)} not found</span>`);
+    else {
+      h += factRow("length", fmtT(af.duration_s)) +
+        factRow("codec / bitrate", `${esc(af.audio_codec || "?")} in ${esc((af.container || "?").split(",")[0])} · ${e.kbps ? e.kbps + " kbps" : "–"}`, e.kbps && e.kbps === bestK ? "better" : "") +
+        factRow("file", `${esc(a.file)} <span class="note">${mb(a.size)}</span>`) +
+        (a.playability === "playable" ? "" : factRow("plays in browser", `<span class="err">${esc(a.playability)}</span>`));
+    }
+    h += `</table>`;
+    if (a && a.url) h += `<audio controls preload="metadata" src="${a.url}"></audio>`;
+    h += `<div class="lyr"><div class="l cur">&nbsp;</div><div class="l next">&nbsp;</div></div>`;
+    const v = m.video, vf = v && v.facts;
+    h += `<h3>Video</h3>`;
+    if (!v) h += `<div class="note">none</div>`;
+    else if (!v.found) h += `<div class="err">${esc(v.declared)} not found</div>`;
+    else {
+      h += `<table>` + factRow("resolution", vf.width ? `${vf.width}×${vf.height}` : "–", e.video && e.video.height === bestH ? "better" : "") +
+        factRow("codec / length", `${esc(vf.video_codec || "?")} · ${fmtT(vf.duration_s)} · ${mb(v.size)}`) +
+        factRow("#VIDEOGAP", ch.videogap ?? "–") +
+        (v.playability === "playable" ? "" : factRow("plays in browser", `<span class="err">${esc(v.playability)}</span>`)) + `</table>`;
+      h += `<video muted preload="metadata" src="${v.url}" title="follows this entry's audio (muted, shifted by #VIDEOGAP)"></video>`;
+    }
+    const alen = e.audio_len_s, last = ch.last_note_s;
+    const fit = alen != null && last != null ? (last <= alen + 0.5 ? `fits (${fmtT(alen - last)} left)` : `<span class="err">runs ${fmtT(last - alen)} past the end</span>`) : "–";
+    h += `<h3>Chart</h3><table>` +
+      factRow("notes", `${e.notes} <span class="note">(${ch.golden} golden${ch.freestyle ? `, ${ch.freestyle} freestyle` : ""})</span>`, e.notes === bestN ? "better" : "") +
+      factRow("BPM / GAP", `${ch.bpm ?? "–"} / ${ch.gap_ms} ms${ch.relative ? " (relative)" : ""}`) +
+      factRow("duet", e.duet ? `yes (${ch.voices.length} voices)` : "no") +
+      factRow("first / last note", `${fmtT(ch.first_note_s)} / ${fmtT(last)}`) +
+      factRow("against audio", fit) + `</table>`;
+    if (e.diff) {
+      const df = e.diff;
+      h += `<h3>Chart vs A</h3><div class="diff"><span class="${df.kind === "identical" ? "same" : "chg"}">${esc(df.summary)}</span></div>`;
+      if (df.headers && df.headers.length) {
+        h += `<details><summary class="note">${df.headers.length} header(s) differ</summary><table class="hd">` + df.headers.map(x => `<tr><td>#${esc(x.key)}</td><td><span class="m">${x.winner == null ? "(none)" : esc(x.winner)}</span><span class="p">${x.this == null ? "(none)" : esc(x.this)}</span></td></tr>`).join("") + `</table><div class="note"><span style="color:#ff9b9b">red</span> = A, <span style="color:#9be7b9">green</span> = this one</div></details>`;
+      }
+      if (df.unified && df.unified.length) h += `<details><summary class="note">lyrics diff (words, 12 per line)</summary><pre>${esc(df.unified.join("\n"))}</pre></details>`;
+    }
+    if (E.length > 2) h += `<div class="row"><button data-only="${k}">Keep only ${e.letter}</button><button data-drop="${k}">Move only ${e.letter} away</button></div>`;
+    d.innerHTML = h;
+    box.appendChild(d);
+  });
+  box.querySelectorAll("button[data-only]").forEach(b => b.onclick = () => choose("keep_one", [E[+b.dataset.only].rel]));
+  box.querySelectorAll("button[data-drop]").forEach(b => b.onclick = () => choose("drop", E.filter((_, k) => k !== +b.dataset.drop).map(x => x.rel)));
+  audios().forEach(a => {
+    a.addEventListener("play", () => onPlay(a));
+    a.addEventListener("pause", () => { syncVideo(+a.closest(".col").dataset.i); stopTones(); status(); });
+    a.addEventListener("seeking", () => { lastT[+a.closest(".col").dataset.i] = null; stopTones(); });
+  });
+  lastT = {};
+  E.forEach(e => {   // charts write pitches in different octaves (0 = C4 in most, MIDI numbers in some)
+    const ps = (e.phrases || []).flatMap(p => p.s.map(x => x[4])).sort((a, b) => a - b);
+    const shift = ps.length ? -12 * Math.round(ps[ps.length >> 1] / 12) : 0;
+    (e.phrases || []).forEach(p => p.s.forEach(x => { x.shift = shift; }));
+  });
+  E.forEach((_, k) => drawLyrics(k, 0));
+  renderDecide(); status();
+}
+
+function onPlay(a) {
+  audios().forEach(o => { if (o !== a) o.pause(); });
+  const col = a.closest(".col"); active = +col.dataset.i;
+  document.querySelectorAll("#cols .col").forEach(c => c.classList.toggle("playing", c === col));
+  ensureAudioCtx();
+}
+
+function renderDecide() {
+  const c = cur, ch = c.choice, E = c.entries, box = $("#decide");
+  const sg = c.suggestion;
+  $("#hint").textContent = "Suggestion (hint only): " + sg.text;
+  const isOne = (rel) => ch && (ch.choice === "keep_one" || ch.choice === "drop") && ch.keep.length === 1 && ch.keep[0] === rel;
+  let h = "";
+  E.forEach((e, k) => {
+    if (k > 2) return;
+    const hinted = sg.kind === "keep_one" && sg.entry === e.rel;
+    h += `<button data-c="keep_one" data-k="${k}" class="${isOne(e.rel) ? "chosen" : ""} ${hinted ? "hinted" : ""}">Keep ${e.letter}${E.length > 2 ? " only" : ""}<kbd>${"QWE"[k]}</kbd></button>`;
+  });
+  h += `<button data-c="keep_all" class="${ch && ch.choice === "keep_all" ? "chosen" : ""} ${sg.kind === "keep_all" ? "hinted" : ""}">Keep ${E.length > 2 ? "all" : "both"} (really different versions)<kbd>B</kbd></button>`;
+  h += `<button data-c="skip" class="${ch && ch.choice === "skip" ? "chosen" : ""}">Skip<kbd>P</kbd></button>`;
+  h += `<button data-c="clear">Clear<kbd>C</kbd></button>`;
+  box.innerHTML = h;
+  box.querySelectorAll("button").forEach(b => b.onclick = () => b.dataset.c === "keep_one" ? choose("keep_one", [E[+b.dataset.k].rel]) : choose(b.dataset.c));
+  let now = "No choice yet.";
+  if (ch) {
+    const L = (rels) => rels.map(r => E.find(e => e.rel === r)?.letter || "?").join(", ");
+    now = ch.choice === "keep_all" ? "Saved: <b>keep all</b>" : ch.choice === "skip" ? "Saved: <b>skip</b> (decide later)"
+      : `Saved: <b>keep ${L(ch.keep)}</b>, move ${L(ch.drop)} to the extras folder when applied`;
+    now += ` (${esc(ch.time)})`;
+  }
+  $("#now").innerHTML = now;
+  if (document.activeElement !== $("#note")) $("#note").value = ch ? ch.note || "" : "";
+}
+
+async function choose(kind, keep) {
+  if (!cur) return;
+  if (kind === "keep_one" && (!keep || !keep[0])) return;
+  const body = { group: cur.id, choice: kind, keep: keep || [], note: $("#note").value, suggestion: cur.suggestion.text };
+  const r = await api("/api/choice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  cur.choice = r.choice;
+  const g = groups.find(x => x.id === cur.id);
+  g.choice = r.choice ? r.choice.choice : null;
+  g.keepTxt = r.choice && r.choice.keep ? r.choice.keep.map(x => cur.entries.find(e => e.rel === x)?.letter).join("+") : null;
+  $("#saved").textContent = (kind === "clear" ? "cleared " : "saved ") + new Date().toLocaleTimeString();
+  const dec = groups.filter(x => x.choice && x.choice !== "skip").length, sk = groups.filter(x => x.choice === "skip").length;
+  $("#count").innerHTML = `<b>${groups.length}</b> songs in the library more than once · decided <b>${dec}</b> / ${groups.length}` + (sk ? ` · skipped ${sk}` : "");
+  renderList(); render();
+  if (kind !== "clear" && $("#advance").checked) {
+    let j = view.findIndex((x, i) => i > idx && !x.choice);
+    if (j < 0) j = view.findIndex(x => !x.choice);
+    if (j >= 0 && j !== idx) open(j);
+  }
+}
+
+// ------------------------------------------------------------------ playback
+function firstNote(k) { return cur.entries[k].chart?.first_note_s || 0; }
+function switchTo(k, t) {
+  const target = audioOf(k);
+  if (!target) return;
+  const from = playingAudio() || audioOf(active);
+  let pos = t != null ? t : (from ? from.currentTime : 0);
+  if (t == null && $("#align").checked && from && k !== active) pos = pos - firstNote(active) + firstNote(k);
+  pos = Math.max(0, pos);
+  audios().forEach(a => { if (a !== target) a.pause(); });
+  target.currentTime = pos;
+  active = k;
+  document.querySelectorAll("#cols .col").forEach(c => c.classList.toggle("playing", +c.dataset.i === k));
+  target.play().catch(() => {});
+  status();
+}
+function togglePlay() {
+  const p = playingAudio();
+  if (p) { p.pause(); return; }
+  const a = audioOf(active); if (a) a.play().catch(() => {});
+}
+function seek(dt) { const a = playingAudio() || audioOf(active); if (a) a.currentTime = Math.max(0, a.currentTime + dt); status(); }
+function jump(which) {
+  const ch = cur.entries[active].chart; if (!ch) return;
+  const first = ch.first_note_s || 0, last = ch.last_note_s || first;
+  const t = which === "first" ? first - 3 : which === "end" ? last - 15 : (first + last) / 2 - 5;
+  switchTo(active, Math.max(0, t));
+}
+function status() {
+  if (!cur) return;
+  const a = playingAudio() || audioOf(active);
+  $("#status").textContent = a ? `${fmtT(a.currentTime)} · ${a.paused ? "paused" : "playing"} ${cur.entries[active].letter}` : "";
+}
+
+// lyric display: the phrase at time t of entry k (phrases: {v, s: [[t, d, text, kind], ...]})
+function phraseAt(k, t) {
+  const P = cur.entries[k].phrases || [];
+  let best = -1;
+  for (let i = 0; i < P.length; i++) {
+    const s = P[i].s; if (!s.length) continue;
+    if (s[0][0] - 1.0 <= t) best = i; else break;
+  }
+  return best;
+}
+function drawLyrics(k, t) {
+  const col = document.querySelector(`#cols .col[data-i="${k}"] .lyr`); if (!col) return;
+  const P = cur.entries[k].phrases || [];
+  const i = phraseAt(k, t);
+  const line = (p, live) => !p ? "&nbsp;" : `<span class="${p.v > 1 ? "p2" : ""}">` + p.s.map(s => {
+    const cls = !live ? "" : t >= s[0] + s[1] ? "past" : t >= s[0] ? "on" : "";
+    return `<span class="s ${cls} ${s[3] === "*" || s[3] === "G" ? "g" : ""}">${esc(s[2])}</span>`;
+  }).join("") + "</span>";
+  const curP = i >= 0 ? P[i] : null, nextP = P[i + 1];
+  const idle = curP && t > curP.s[curP.s.length - 1][0] + curP.s[curP.s.length - 1][1] + 2 && nextP && nextP.s[0][0] - t > 3;
+  col.querySelector(".cur").innerHTML = idle ? `<span class="note">… next line in ${(nextP.s[0][0] - t).toFixed(0)} s</span>` : line(curP, true);
+  col.querySelector(".next").innerHTML = line(nextP, false);
+}
+
+// chart sound: a click or a tone for every note that starts while the audio plays
+let actx = null, lastT = {}, tones = [];
+function ensureAudioCtx() { if (!actx) { try { actx = new AudioContext(); } catch (e) { actx = null; } } if (actx && actx.state === "suspended") actx.resume(); }
+function stopTones() { tones.forEach(o => { try { o.stop(); } catch (e) {} }); tones = []; }
+function beep(note, kind) {
+  if (!actx) return;
+  const o = actx.createOscillator(), g = actx.createGain(), now = actx.currentTime;
+  if (kind === "click") {
+    o.type = "square"; o.frequency.value = note[3] === "*" || note[3] === "G" ? 2400 : 1600;
+    g.gain.setValueAtTime(0.18, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+    o.connect(g).connect(actx.destination); o.start(now); o.stop(now + 0.04);
+  } else {
+    const pitch = (note[4] ?? 0) + (note.shift || 0);   // moved by octaves into a comfortable range
+    o.type = "triangle"; o.frequency.value = 261.63 * Math.pow(2, pitch / 12);
+    const dur = Math.max(0.06, Math.min(note[1], 4));
+    g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(0.16, now + 0.01);
+    g.gain.setValueAtTime(0.16, now + dur - 0.03); g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    o.connect(g).connect(actx.destination); o.start(now); o.stop(now + dur + 0.01);
+  }
+  tones.push(o); if (tones.length > 64) tones.shift();
+}
+function tick() {
+  requestAnimationFrame(tick);
+  if (!cur) return;
+  const mode = $("#snd").value;
+  cur.entries.forEach((e, k) => {
+    const a = audioOf(k); if (!a) return;
+    const t = a.currentTime;
+    drawLyrics(k, t);
+    if (!a.paused) {
+      syncVideo(k);
+      const prev = lastT[k];
+      if (mode !== "off" && prev != null && t > prev && t - prev < 0.5) {
+        for (const p of e.phrases || []) {
+          if (!p.s.length || p.s[p.s.length - 1][0] < prev) continue;
+          if (p.s[0][0] > t) break;
+          for (const s of p.s) if (s[0] > prev && s[0] <= t && s[3] !== "F" && s[3] !== "R") beep(s, mode);
+        }
+      }
+      lastT[k] = t;
+    }
+    if (k === active) status();
+  });
+}
+function syncVideo(k) {
+  const v = videoOf(k), a = audioOf(k); if (!v || !a) return;
+  const want = a.currentTime + (cur.entries[k].chart.videogap || 0);
+  if (a.paused) { if (!v.paused) v.pause(); return; }
+  if (want < 0 || (v.duration && want > v.duration)) { if (!v.paused) v.pause(); return; }
+  if (Math.abs(v.currentTime - want) > 0.25) v.currentTime = want;
+  if (v.paused) v.play().catch(() => {});
+}
+requestAnimationFrame(tick);
+
+$("#play").onclick = togglePlay;
+$("#ab").onclick = () => { const n = cur.entries.length; switchTo(active === 0 ? 1 : (active + 1) % n); };
+$("#back").onclick = () => seek(-5); $("#fwd").onclick = () => seek(5);
+$("#toFirst").onclick = () => jump("first"); $("#toMid").onclick = () => jump("mid"); $("#toEnd").onclick = () => jump("end");
+$("#next").onclick = () => open(Math.min(view.length - 1, idx + 1));
+$("#prev").onclick = () => open(Math.max(0, idx - 1));
+$("#onlyOpen").onchange = () => filter(cur ? cur.id : null);
+$("#snd").onchange = () => { ensureAudioCtx(); $("#snd").blur(); };
+$("#note").addEventListener("keydown", e => {
+  if (e.key === "Escape") { e.target.blur(); e.preventDefault(); }
+  if (e.key === "Enter" && e.ctrlKey && cur.choice) choose(cur.choice.choice, cur.choice.keep);
+  e.stopPropagation();
+});
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT" || e.ctrlKey || e.metaKey || e.altKey || !cur) return;
+  const k = e.key.toLowerCase(), E = cur.entries;
+  if (k === " ") togglePlay();
+  else if (k >= "1" && k <= "9") { const n = +k - 1; if (n < E.length) switchTo(n); }
+  else if (k === "x") $("#ab").onclick();
+  else if (k === "arrowleft") seek(-5);
+  else if (k === "arrowright") seek(5);
+  else if (k === "a") jump("first");
+  else if (k === "s") jump("mid");
+  else if (k === "d") jump("end");
+  else if (k === "g") $("#align").checked = !$("#align").checked;
+  else if (k === "t") { const s = $("#snd"); s.selectedIndex = (s.selectedIndex + 1) % s.options.length; ensureAudioCtx(); }
+  else if (k === "q" || k === "w" || k === "e") { const n = "qwe".indexOf(k); if (n < E.length) choose("keep_one", [E[n].rel]); }
+  else if (k === "b") choose("keep_all");
+  else if (k === "p") choose("skip");
+  else if (k === "c") choose("clear");
+  else if (k === "j") $("#next").onclick();
+  else if (k === "k") $("#prev").onclick();
+  else if (k === "n") { $("#note").focus(); }
+  else return;
+  e.preventDefault();
+});
+loadList();
+</script>
+</body>
+</html>

@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library duplicates: compare copies</title>
+<style>
+  :root { --bg:#14161a; --panel:#1d2026; --line:#2c3038; --fg:#e6e8eb; --dim:#8b919c;
+          --acc:#4fa3ff; --win:#f0b44c; --other:#53c98b; --bad:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--fg);
+         display:grid; grid-template-columns: 290px 1fr; height:100vh; }
+  #side { display:flex; flex-direction:column; border-right:1px solid var(--line); background:var(--panel); min-height:0; }
+  #side .top { padding:8px 10px; border-bottom:1px solid var(--line); font-size:12px; color:var(--dim); }
+  #list { overflow-y:auto; flex:1; }
+  #list div { padding:6px 10px; cursor:pointer; border-bottom:1px solid var(--line); font-size:13px; }
+  #list div .n { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #list div .r { color:var(--dim); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #list div.cur { background:#2a3240; }
+  #list div .mk { display:inline-block; width:16px; color:var(--dim); }
+  #list div.done .mk { color:var(--other); }
+  main { overflow-y:auto; padding:14px 18px; }
+  h1 { font-size:18px; margin:0 0 2px; }
+  .sub { color:var(--dim); font-size:12px; margin-bottom:8px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+  button { background:#262a31; color:var(--fg); border:1px solid #3a3f48; border-radius:6px;
+           padding:6px 10px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  button.on { background:#24405e; border-color:var(--acc); }
+  button.chosen { background:#1d5137; border-color:var(--other); }
+  button:disabled { opacity:.4; cursor:default; }
+  kbd { font:11px ui-monospace, monospace; background:#0e1013; border:1px solid #3a3f48;
+        border-radius:3px; padding:0 4px; color:var(--dim); margin-left:4px; }
+  #status { font:12px ui-monospace, monospace; color:var(--dim); }
+  #cols { display:grid; gap:12px; align-items:start; }
+  .col { background:var(--panel); border-radius:8px; padding:10px 12px; border:2px solid transparent; min-width:0; }
+  .col.focus { border-color:var(--acc); }
+  .col.playing { box-shadow: 0 0 0 2px var(--other) inset; }
+  .col h2 { font-size:15px; margin:0; display:flex; gap:8px; align-items:baseline; }
+  .badge { font-size:11px; padding:1px 6px; border-radius:4px; background:#3a3f48; }
+  .badge.win { background:#5a4416; color:#ffd99a; } .badge.lost { background:#24405e; }
+  .reason { font-size:12px; margin:4px 0 6px; color:var(--fg); }
+  .reason.lost { color:#9cc9ff; } .reason.win { color:#ffd99a; }
+  .path { font:11px ui-monospace, monospace; color:var(--dim); word-break:break-all; }
+  .cover { display:flex; gap:10px; align-items:flex-start; margin:8px 0; }
+  .cover img { width:120px; height:120px; object-fit:contain; background:#0e1013; border-radius:4px; }
+  .cover .none { width:120px; height:120px; background:#0e1013; border-radius:4px; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:12px; }
+  table { border-collapse:collapse; width:100%; font-size:12px; }
+  td { padding:2px 4px; border-bottom:1px solid var(--line); vertical-align:top; }
+  td:first-child { color:var(--dim); width:38%; white-space:nowrap; }
+  td.better { color:var(--other); font-weight:600; }
+  td.warn { color:var(--bad); }
+  h3 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--dim); margin:10px 0 3px; }
+  audio, video { width:100%; display:block; margin-top:4px; }
+  video { max-height:200px; background:#000; }
+  .diff { font-size:12px; }
+  .diff .same { color:var(--other); } .diff .chg { color:var(--win); }
+  pre { white-space:pre-wrap; font:11px/1.35 ui-monospace, monospace; color:var(--dim); margin:4px 0; max-height:300px; overflow:auto; background:#0e1013; padding:6px; border-radius:4px; }
+  .hd span { display:block; font:11px ui-monospace, monospace; }
+  .hd .m { color:#ff9b9b; } .hd .p { color:#9be7b9; }
+  .decide { background:var(--panel); border-radius:8px; padding:10px 12px; margin:10px 0; }
+  .decide .now { color:var(--dim); font-size:12px; margin-top:4px; }
+  textarea { width:100%; min-height:36px; background:#0e1013; color:var(--fg); border:1px solid #3a3f48;
+             border-radius:6px; padding:6px; font:inherit; }
+  #help { color:var(--dim); font-size:12px; margin-top:12px; }
+  .note { color:var(--dim); font-size:12px; }
+  .err { color:var(--bad); }
+  label { font-size:13px; color:var(--dim); cursor:pointer; }
+</style>
+</head>
+<body>
+<nav id="side">
+  <div class="top">
+    <div><label><input type="checkbox" id="all"> show every group with a quality decision <kbd>H</kbd></label></div>
+    <div id="count"></div>
+  </div>
+  <div id="list"></div>
+</nav>
+<main>
+  <h1 id="title">Loading…</h1>
+  <div class="sub" id="sub"></div>
+
+  <div class="row">
+    <button id="play">Play / pause<kbd>Space</kbd></button>
+    <button id="ab">A/B switch<kbd>X</kbd></button>
+    <button id="back">−5 s<kbd>←</kbd></button>
+    <button id="fwd">+5 s<kbd>→</kbd></button>
+    <button id="toFirst">First note<kbd>A</kbd></button>
+    <button id="toMid">Middle<kbd>S</kbd></button>
+    <button id="toEnd">Last note<kbd>D</kbd></button>
+    <label title="Switch at the same chart position: shift by the difference of the two #GAP values, so different lead-ins line up"><input type="checkbox" id="gapAlign"> align by #GAP <kbd>G</kbd></label>
+    <span id="status"></span>
+  </div>
+
+  <div id="cols"></div>
+
+  <div class="decide">
+    <div class="row" id="decide"></div>
+    <div class="now" id="now"></div>
+    <textarea id="note" placeholder="Optional note (N to focus, Esc to leave; saved with the choice)"></textarea>
+    <div class="row"><button id="prev">Previous<kbd>K</kbd></button><button id="next">Next<kbd>J</kbd></button>
+      <span id="saved" class="note"></span></div>
+  </div>
+  <div id="help">Keys: <kbd>1</kbd>…<kbd>9</kbd> play that copy at the current position (and focus it) ·
+    <kbd>X</kbd> switch between the winner and the focused copy at the same position · <kbd>F</kbd> focus the next other copy ·
+    <kbd>Space</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> ±5 s · <kbd>A</kbd>/<kbd>S</kbd>/<kbd>D</kbd> first note / middle / last note ·
+    <kbd>W</kbd> keep current winner · <kbd>U</kbd> use the focused copy instead · <kbd>B</kbd> keep both (focused copy added as a second version) ·
+    <kbd>C</kbd> clear the choice · <kbd>J</kbd>/<kbd>K</kbd> next/previous group · <kbd>H</kbd> all groups.
+    <br>This page only records choices into <code id="cfile"></code>. Nothing in library/ changes until you run
+    <code>python3 tools/library-compare/apply_choices.py --dry-run</code> and then without <code>--dry-run</code>.</div>
+</main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+let groups = [], idx = 0, cur = null, focus = 1, active = 0, showAll = false;
+const LABEL = { keep_winner: "Keep current winner", use_other: "Use the other copy", keep_both: "Keep both" };
+
+async function api(p, opt) { const r = await fetch(p, opt); if (!r.ok) throw new Error(p + " " + r.status); return r.json(); }
+
+async function loadList(keepId) {
+  const d = await api("/api/groups" + (showAll ? "?all=1" : ""));
+  groups = d.groups;
+  $("#cfile").textContent = d.choices_file;
+  $("#all").parentElement.style.display = d.focus ? "" : "none";
+  $("#count").textContent = d.all
+    ? `${groups.length} groups where the planner chose between different copies`
+    : `${groups.length} groups where a copy of ${d.focus} lost to another origin's copy`;
+  let i = keepId != null ? groups.findIndex(g => g.id === keepId) : -1;
+  if (i < 0) { i = groups.findIndex(g => !g.choice); if (i < 0) i = 0; }
+  renderList(); if (groups.length) open(i);
+}
+function renderList() {
+  $("#list").innerHTML = "";
+  groups.forEach((g, i) => {
+    const d = document.createElement("div");
+    d.className = (i === idx ? "cur " : "") + (g.choice ? "done" : "");
+    const ch = g.choice ? ` · <b>${esc(LABEL[g.choice])}${g.choice_copy ? "" : ""}</b>` : "";
+    d.innerHTML = `<div class="n"><span class="mk">${g.choice ? "✓" : "·"}</span>${esc(g.name)}</div>
+      <div class="r">winner ${esc(g.winner_origin)}${ch} · ${esc(g.reasons[0] || "")}</div>`;
+    d.onclick = () => open(i);
+    $("#list").appendChild(d);
+  });
+}
+
+function fmtT(s) { if (s == null) return "–"; const m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(1).padStart(4, "0")}`; }
+function kbps(b) { return b ? `${Math.round(b / 1000)} kbps` : "–"; }
+function mb(b) { return b == null ? "" : b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1)} MB`; }
+
+function audios() { return [...document.querySelectorAll("#cols audio")]; }
+function audioOf(k) { return document.querySelector(`#cols .col[data-i="${k}"] audio`); }
+function playingAudio() { return audios().find(a => !a.paused) || null; }
+
+async function open(i) {
+  audios().forEach(a => a.pause());
+  idx = i; renderList();
+  const g = groups[i];
+  $("#title").textContent = g.name; $("#sub").textContent = "loading…";
+  cur = await api("/api/group/" + g.id);
+  focus = cur.copies.length > 1 ? 1 : 0; active = 0;
+  render();
+}
+
+function factRow(k, v, cls) { return `<tr><td>${esc(k)}</td><td class="${cls || ""}">${v}</td></tr>`; }
+
+function render() {
+  const c = cur;
+  const w = c.copies[0];
+  const extras = [];
+  if (c.identical.length) extras.push(`identical copies not kept separately: ${c.identical.map(x => esc(x.origin)).join(", ")}`);
+  c.borrowed.forEach(b => extras.push("combined: " + esc(b)));
+  c.not_borrowed.forEach(b => extras.push(esc(b)));
+  $("#sub").innerHTML = `group ${c.id} · ${esc(c.class.replace(/_/g, " "))} · ${idx + 1} / ${groups.length}` + (extras.length ? "<br>" + extras.join("<br>") : "");
+  const box = $("#cols"); box.innerHTML = "";
+  box.style.gridTemplateColumns = `repeat(${c.copies.length}, minmax(260px, 1fr))`;
+  const bestKbps = Math.max(...c.copies.map(cp => cp.media?.audio?.facts?.audio_bit_rate || cp.media?.audio?.facts?.bit_rate || 0));
+  c.copies.forEach((cp, k) => {
+    const d = document.createElement("div");
+    d.className = "col" + (k === focus && k > 0 ? " focus" : "");
+    d.dataset.i = k;
+    let h = `<h2><span>${k + 1}. ${esc(cp.origin)}</span>` +
+      (cp.role === "winner" ? `<span class="badge win">winner, in library</span>` : `<span class="badge lost">${esc(cp.label)} · lost</span>`) + `</h2>`;
+    if (cp.role === "winner") {
+      const why = c.copies.slice(1).map(o => `vs ${esc(o.label)}: ${esc(o.reason)}`).join("<br>");
+      h += `<div class="reason win">won — ${why || "(only identical copies)"}</div>`;
+    } else {
+      h += `<div class="reason lost">lost — ${esc(cp.reason)}</div>`;
+    }
+    h += `<div class="path">${esc(cp.folder || "?")}/${esc(cp.chart_file || "")}</div>`;
+    h += `<div class="path">from ${esc(cp.source_txt)}</div>`;
+    if (cp.error) { h += `<div class="err">${esc(cp.error)}</div>`; d.innerHTML = h; box.appendChild(d); return; }
+    const m = cp.media, q = cp.quality, ch = cp.chart;
+    // cover + chart
+    const cov = m.cover;
+    h += `<div class="cover">` + (cov && cov.url ? `<img src="${cov.url}" alt="cover" onload="this.nextElementSibling.querySelector('.px').textContent=this.naturalWidth+'×'+this.naturalHeight">`
+      : `<div class="none">${cov ? "cover file missing" : "no cover"}</div>`) +
+      `<div class="note">cover: <span class="px">${cov && cov.found ? "" : "–"}</span><br>${esc(cov ? cov.file || cov.declared : "")}<br>${mb(cov && cov.size)}` +
+      (m.background ? `<br>background: ${esc(m.background.file || m.background.declared + " (missing)")}` : "") + `</div></div>`;
+    // audio
+    const a = m.audio, af = a && a.facts;
+    h += `<h3>Audio</h3><table>`;
+    if (!a) h += factRow("file", "<span class='err'>no #MP3/#AUDIO header</span>");
+    else if (!a.found) h += factRow("file", `<span class="err">${esc(a.declared)} not found</span>`);
+    else {
+      const br = af.audio_bit_rate || af.bit_rate;
+      h += factRow("file", `${esc(a.file)} <span class="note">${mb(a.size)}</span>`) +
+        factRow("codec", `${esc(af.audio_codec || "?")} in ${esc((af.container || "?").split(",")[0])}`) +
+        factRow("bitrate", kbps(br), br && br === bestKbps && c.copies.length > 1 ? "better" : "") +
+        factRow("duration", fmtT(af.duration_s)) +
+        factRow("plays in browser", a.playability === "playable" ? "yes" : `<span class="err">${esc(a.playability)}${af.error ? ": " + esc(af.error) : ""}</span>`);
+    }
+    h += `</table>`;
+    if (a && a.url) h += `<audio controls preload="auto" src="${a.url}"></audio>`;
+    // video
+    const v = m.video, vf = v && v.facts;
+    h += `<h3>Video</h3>`;
+    if (!v) h += `<div class="note">none</div>`;
+    else if (!v.found) h += `<div class="err">${esc(v.declared)} not found</div>`;
+    else {
+      h += `<table>` + factRow("file", `${esc(v.file)} <span class="note">${mb(v.size)}</span>`) +
+        factRow("resolution", vf.width ? `${vf.width}×${vf.height}` : "–") +
+        factRow("codec", `${esc(vf.video_codec || "?")} in ${esc((vf.container || "?").split(",")[0])}`) +
+        factRow("duration", fmtT(vf.duration_s)) +
+        factRow("#VIDEOGAP", ch.videogap ?? "–") +
+        factRow("plays in browser", v.playability === "playable" ? "yes" : `<span class="err">${esc(v.playability)}</span>`) + `</table>`;
+      h += `<video controls muted preload="metadata" src="${v.url}"></video>`;
+    }
+    // chart
+    const alen = cp.audio_len_s, last = ch.last_note_s;
+    const fit = alen != null && last != null ? (last <= alen ? `fits (${fmtT(alen - last)} left)` : `<span class="err">runs ${fmtT(last - alen)} past the end</span>`) : "–";
+    h += `<h3>Chart</h3><table>` +
+      factRow("notes", `${ch.notes} <span class="note">(${ch.golden} golden; planner: ${q.note_count})</span>`) +
+      factRow("BPM", ch.bpm ?? "–") + factRow("GAP", ch.gap_ms != null ? `${ch.gap_ms} ms` : "–") +
+      factRow("duet", (q.duet ? "yes" : "no") + (q.duet && !ch.duet_markers ? ` <span class="err">(no P1/P2 lines in this file)</span>` : ch.duet_markers ? ` (${ch.duet_markers} P markers)` : "")) +
+      factRow("diagnostics", `${q.errors} errors, ${q.warnings} warnings`, q.errors ? "warn" : "") +
+      factRow("last note", `${fmtT(last)} vs audio ${fmtT(alen)} · ${fit}`) +
+      factRow("encoding", esc(cp.encoding)) +
+      (cp.role === "winner" && ch.origin ? factRow("origin header", esc(ch.origin)) : "") + `</table>`;
+    if (cp.role === "winner" && cp.fixes && cp.fixes.length) {
+      h += `<details><summary class="note">planner's fixes to this chart (${cp.fixes.length})</summary><pre>${cp.fixes.map(f => `[${f.rule}] ${f.before} → ${f.after}`).map(esc).join("\n")}</pre></details>`;
+    }
+    if (cp.diff) {
+      const df = cp.diff;
+      h += `<h3>Chart vs winner</h3><div class="diff">` + (df.identical ? `<span class="same">identical</span> to the ${esc(df.against)} (ignoring line endings, header order and the origin header)`
+        : `<span class="chg">differs in ${df.changed} lines</span>: ${df.headers.length} header lines, ${df.body_changed} note/lyric lines (${df.removed} removed, ${df.added} added; ${df.body_lines_winner} vs ${df.body_lines_this} body lines), against the ${esc(df.against)}`) + `</div>`;
+      if (df.headers.length) {
+        h += `<table class="hd">` + df.headers.map(x => `<tr><td>#${esc(x.key)}</td><td><span class="m">${x.winner == null ? "(none)" : esc(x.winner)}</span><span class="p">${x.this == null ? "(none)" : esc(x.this)}</span></td></tr>`).join("") + `</table><div class="note"><span style="color:#ff9b9b">red</span> = winner, <span style="color:#9be7b9">green</span> = this copy</div>`;
+      }
+      if (!df.identical) h += `<details><summary class="note">full diff</summary><pre>${esc(df.unified.join("\n"))}${df.truncated ? "\n…" : ""}</pre></details>`;
+    }
+    d.innerHTML = h;
+    d.addEventListener("click", e => { if (k > 0 && !["AUDIO", "VIDEO", "SUMMARY", "BUTTON"].includes(e.target.tagName)) setFocus(k); });
+    box.appendChild(d);
+  });
+  audios().forEach(a => { a.addEventListener("play", () => onPlay(a)); a.addEventListener("timeupdate", status); a.addEventListener("pause", status); });
+  renderDecide(); status();
+}
+
+function onPlay(a) {
+  audios().forEach(o => { if (o !== a) o.pause(); });
+  const col = a.closest(".col"); active = +col.dataset.i;
+  document.querySelectorAll("#cols .col").forEach(c => c.classList.toggle("playing", c === col));
+}
+
+function setFocus(k) {
+  if (!cur || k < 1 || k >= cur.copies.length) return;
+  focus = k;
+  document.querySelectorAll("#cols .col").forEach(c => c.classList.toggle("focus", +c.dataset.i === focus));
+  renderDecide();
+}
+
+function renderDecide() {
+  const c = cur, ch = c.choice, box = $("#decide");
+  const others = c.copies.slice(1);
+  const fo = c.copies[focus];
+  let h = `<button data-c="keep_winner" class="${ch && ch.choice === "keep_winner" ? "chosen" : ""}">Keep current winner (${esc(c.copies[0].origin)})<kbd>W</kbd></button>`;
+  if (fo && focus > 0) {
+    h += `<button data-c="use_other" class="${ch && ch.choice === "use_other" && ch.copy === fo.key ? "chosen" : ""}">Use ${esc(fo.label)} instead<kbd>U</kbd></button>`;
+    h += `<button data-c="keep_both" class="${ch && ch.choice === "keep_both" && ch.copy === fo.key ? "chosen" : ""}">Keep both (add ${esc(fo.label)})<kbd>B</kbd></button>`;
+  }
+  if (others.length > 1) h += `<span class="note">focused: ${esc(fo.label)} (<kbd>F</kbd> or click a column to change)</span>`;
+  h += `<button data-c="clear">Clear<kbd>C</kbd></button>`;
+  box.innerHTML = h;
+  box.querySelectorAll("button").forEach(b => b.onclick = () => choose(b.dataset.c));
+  $("#now").innerHTML = ch ? `Saved: <b>${esc(LABEL[ch.choice])}</b>${ch.other ? " — " + esc(ch.other.label) : ""} (${esc(ch.time)})` : "No choice yet.";
+  if (document.activeElement !== $("#note")) $("#note").value = ch ? ch.note || "" : "";
+}
+
+async function choose(kind) {
+  const body = { group: cur.id, choice: kind, note: $("#note").value };
+  if (kind === "use_other" || kind === "keep_both") { if (focus < 1) return; body.copy = cur.copies[focus].key; }
+  const r = await api("/api/choice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  cur.choice = r.choice;
+  groups[idx].choice = r.choice ? r.choice.choice : null; groups[idx].choice_copy = r.choice ? r.choice.copy : null;
+  renderList(); renderDecide();
+  $("#saved").textContent = (kind === "clear" ? "cleared " : "saved ") + new Date().toLocaleTimeString();
+}
+
+// ------------------------------------------------------------------ playback
+function curPos() {
+  const a = playingAudio() || audioOf(active);
+  return a ? a.currentTime : 0;
+}
+function gapOf(k) { return (cur.copies[k].chart?.gap_ms || 0) / 1000; }
+function switchTo(k, t) {
+  const target = audioOf(k);
+  if (!target) return;
+  const from = playingAudio() || audioOf(active);
+  let pos = t != null ? t : (from ? from.currentTime : 0);
+  if (t == null && $("#gapAlign").checked && from) pos = pos - gapOf(active) + gapOf(k);
+  pos = Math.max(0, pos);
+  const wasPlaying = t != null || !!playingAudio();
+  audios().forEach(a => { if (a !== target) a.pause(); });
+  target.currentTime = pos;
+  active = k;
+  if (k > 0) setFocus(k);
+  document.querySelectorAll("#cols .col").forEach(c => c.classList.toggle("playing", +c.dataset.i === k));
+  if (wasPlaying || t == null) target.play().catch(() => {});
+  status();
+}
+function togglePlay() {
+  const p = playingAudio();
+  if (p) { p.pause(); return; }
+  const a = audioOf(active); if (a) a.play().catch(() => {});
+}
+function seek(dt) { const a = playingAudio() || audioOf(active); if (a) a.currentTime = Math.max(0, a.currentTime + dt); status(); }
+function jump(which) {
+  const ch = cur.copies[active].chart; if (!ch) return;
+  const first = ch.gap_ms / 1000, last = ch.last_note_s || first;
+  const t = which === "first" ? first - 2 : which === "end" ? last - 15 : (first + last) / 2 - 5;
+  switchTo(active, Math.max(0, t));
+}
+function status() {
+  if (!cur) return;
+  const a = playingAudio() || audioOf(active);
+  $("#status").textContent = a ? `${fmtT(a.currentTime)} · ${a.paused ? "paused" : "playing"} copy ${active + 1} (${cur.copies[active].label})` : "";
+}
+
+$("#play").onclick = togglePlay;
+$("#ab").onclick = () => switchTo(active === 0 ? focus : 0);
+$("#back").onclick = () => seek(-5); $("#fwd").onclick = () => seek(5);
+$("#toFirst").onclick = () => jump("first"); $("#toMid").onclick = () => jump("mid"); $("#toEnd").onclick = () => jump("end");
+$("#next").onclick = () => open(Math.min(groups.length - 1, idx + 1));
+$("#prev").onclick = () => open(Math.max(0, idx - 1));
+$("#all").onchange = () => { showAll = $("#all").checked; loadList(cur ? cur.id : null); };
+$("#note").addEventListener("keydown", e => {
+  if (e.key === "Escape") { e.target.blur(); e.preventDefault(); }
+  if (e.key === "Enter" && e.ctrlKey && cur.choice) choose(cur.choice.choice);
+  e.stopPropagation();
+});
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "TEXTAREA" || e.ctrlKey || e.metaKey || e.altKey || !cur) return;
+  const k = e.key.toLowerCase();
+  if (k === " ") togglePlay();
+  else if (k >= "1" && k <= "9") { const n = +k - 1; if (n < cur.copies.length) switchTo(n); }
+  else if (k === "x") $("#ab").onclick();
+  else if (k === "f") setFocus(focus + 1 < cur.copies.length ? focus + 1 : 1);
+  else if (k === "arrowleft") seek(-5);
+  else if (k === "arrowright") seek(5);
+  else if (k === "a") jump("first");
+  else if (k === "s") jump("mid");
+  else if (k === "d") jump("end");
+  else if (k === "g") $("#gapAlign").checked = !$("#gapAlign").checked;
+  else if (k === "w") choose("keep_winner");
+  else if (k === "u") choose("use_other");
+  else if (k === "b") choose("keep_both");
+  else if (k === "c") choose("clear");
+  else if (k === "j") $("#next").onclick();
+  else if (k === "k") $("#prev").onclick();
+  else if (k === "h") { $("#all").checked = !$("#all").checked; $("#all").onchange(); }
+  else if (k === "n") { $("#note").focus(); }
+  else return;
+  e.preventDefault();
+});
+loadList();
+</script>
+</body>
+</html>

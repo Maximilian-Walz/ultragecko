@@ -1,0 +1,2 @@
+# Fixtures contain exact bytes (CRLF, BOM, CP1252, trailing spaces): never normalise.
+* -text

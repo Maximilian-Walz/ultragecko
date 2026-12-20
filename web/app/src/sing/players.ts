@@ -1,0 +1,118 @@
+/**
+ * Per-player state on the sing screen: the seam between inputs/scoring and drawing.
+ *
+ *  - `pitchSource` delivers detected pitch frames already mapped to *song time* (the
+ *    audio clock, not display time); see sing/scoring.ts and docs/mic-timing.md.
+ *  - the player's scorer consumes them each frame and fills `sung`/`provisional`
+ *    (drawn as bars over the target notes), `score` and `popups`.
+ *  - `mic` is the live input state for the lane's indicator.
+ * The highway and lane labels only read this structure; they never talk to inputs.
+ */
+import type { Difficulty, PlayerSlot } from "../settings";
+import { PLAYER_LOOKS } from "../theme/geckos";
+
+/** A stretch of sung pitch, already judged against the target note. */
+export interface SungSegment {
+  startMs: number;
+  endMs: number;
+  /** Sung pitch, fractional MIDI note, folded by the scorer to the octave nearest the target. */
+  midi: number;
+  /** The same pitch in the lane's coordinates (see chart.ts `Note.lanePitch`). */
+  lanePitch: number;
+  /** True when it matched the target note's pitch. */
+  hit: boolean;
+  golden: boolean;
+}
+
+/** One detected pitch sample in song time. */
+export interface PitchSample {
+  songMs: number;
+  /** Fractional MIDI note, or null when unvoiced. */
+  midi: number | null;
+  level: number;
+}
+
+/** Source of a player's pitch samples. */
+export interface PitchSource {
+  /** Returns the samples that arrived since the last call. */
+  drain(): PitchSample[];
+}
+
+/** A line rating popup ("Unreal") shown in the lane. */
+export interface Popup {
+  text: string;
+  /** The scorer's line rating 0..8. */
+  rating: number;
+  /** performance.now() when it appeared. */
+  born: number;
+}
+
+export type MicStatus = "ok" | "silent" | "lost" | "none";
+
+export interface MicIndicator {
+  status: MicStatus;
+  /** Smoothed level 0..1 (meter scale, not RMS). */
+  level: number;
+  /** True while the mic hears a voiced pitch. */
+  voice: boolean;
+  label: string;
+}
+
+export interface PlayerState {
+  /** 0-based player slot. */
+  slot: number;
+  name: string;
+  /** CSS colour of the player's lane accents. */
+  color: string;
+  /** Index into the song's tracks (duets: which voice this player sings). */
+  track: number;
+  difficulty: Difficulty;
+  micKey: string | null;
+  pitchSource: PitchSource | null;
+  /** The scorer's decided segments (scoring; the lanes draw `display`). */
+  sung: SungSegment[];
+  /** The scorer's segments not decided yet (redrawn every frame). */
+  provisional: SungSegment[];
+  /** What the lane draws: bars from the newest frames, coloured by the scorer (sung-display.ts). */
+  display: SungSegment[];
+  /** null when the player has no mic (not scored). */
+  score: number | null;
+  popups: Popup[];
+  mic: MicIndicator;
+  /** Completed lines by chart line index (`Line.chartIndex`): how well each was sung. */
+  lineResults: Map<number, LineGrade>;
+}
+
+/** Outcome of one sung line, for the song overview. */
+export interface LineGrade {
+  /** Share of the line's beats hit, 0..1. */
+  perfection: number;
+  /** 0..8 (awful..perfect). */
+  rating: number;
+}
+
+/** Lane colours: from the player geckos (theme/geckos.ts). */
+export const PLAYER_COLORS = PLAYER_LOOKS.map((l) => l.color);
+
+/**
+ * Players from the configured slots. `tracks` gives each player's voice (duets); by
+ * default players alternate between the voices.
+ */
+export function createPlayers(slots: PlayerSlot[], count: number, trackCount: number, tracks?: number[]): PlayerState[] {
+  return slots.slice(0, count).map((s, slot) => ({
+    slot,
+    name: s.name.trim() || `Player ${slot + 1}`,
+    color: PLAYER_COLORS[slot % PLAYER_COLORS.length],
+    track: tracks?.[slot] ?? (trackCount > 0 ? slot % trackCount : 0),
+    difficulty: s.difficulty,
+    micKey: s.mic,
+    pitchSource: null,
+    sung: [],
+    provisional: [],
+    display: [],
+    score: null,
+    popups: [],
+    lineResults: new Map(),
+    mic: { status: s.mic ? "lost" : "none", level: 0, voice: false, label: "" },
+  }));
+}

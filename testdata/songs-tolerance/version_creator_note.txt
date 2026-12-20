@@ -1,0 +1,14 @@
+#TITLE:Second Draft
+#ARTIST:The Revisions
+#MP3:Second Draft.mp3
+#BPM:200
+#GAP:1500
+#VERSION:1,00 (by Somebody)
+: 0 2 5 Ink
+: 3 2 7  on
+: 6 4 9  the
+- 12
+: 14 2 7 page
+: 17 3 5  a~
+* 21 4 4 gain
+E

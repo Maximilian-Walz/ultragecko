@@ -1,0 +1,14 @@
+#TITLE:Relative Test
+#ARTIST:Old Tool
+#MP3:rel.mp3
+#BPM:150
+#GAP:3000
+#RELATIVE:yes
+: 0 4 0 one
+: 4 4 2  two
+- 10 12
+: 0 4 4 three
+: 6 2 4 four
+- 9 10
+: 2 4 0 five
+E

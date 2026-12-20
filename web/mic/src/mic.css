@@ -1,0 +1,306 @@
+/*
+ * Phone page theme ("Glowtank": a blacklight terrarium at night). Every colour, radius and
+ * font the page uses is a variable here, so a new visual identity only needs to replace
+ * this block (guest.css uses the same variables).
+ *
+ * Fonts are bundled (no CDN): Tilt Neon for the wordmark, the note name and headings;
+ * Atkinson Hyperlegible Next for all other text. Latin and Latin Extended subsets only.
+ */
+@import "@fontsource/tilt-neon/latin-400.css";
+@import "@fontsource/tilt-neon/latin-ext-400.css";
+@import "@fontsource-variable/atkinson-hyperlegible-next/wght.css";
+
+:root {
+  /* Night, glass and text */
+  --bg: #0b0616;
+  --surface: #140b26;
+  --surface-2: #1d1236;
+  --glass-edge: rgba(200, 175, 255, 0.16);
+  --glass-hi: rgba(225, 210, 255, 0.3);
+  --hairline: rgba(157, 107, 255, 0.2);
+  --text: #f5f0ff;
+  --text-2: #c4b8e4;
+  --text-3: #8f81b3; /* 5.4:1 on --surface */
+  /* Neon */
+  --cyan: #3ff2ff;
+  --cyan-ink: #04121a;
+  --cyan-glow: rgba(63, 242, 255, 0.35);
+  --cyan-wash: rgba(63, 242, 255, 0.06);
+  --pink: #ff4fd8;
+  --pink-glow: rgba(255, 79, 216, 0.55);
+  --violet: #9d6bff;
+  --amber: #ffb347;
+  --danger: #ff5c7a;
+  /* Players: the four gecko mascots */
+  --p1: #4a86ff; /* tokay, blue gecko */
+  --p2: #ffe04a; /* leopard, yellow gecko */
+  --p3: #22d68a; /* day gecko, green gecko */
+  --p4: #ff6b2b; /* crested, orange gecko */
+  /* Roles (guest.css uses these) */
+  --accent: var(--cyan);
+  --accent-ink: var(--cyan-ink);
+  --warn: var(--amber);
+  --border: var(--glass-edge);
+  --scrim: rgba(5, 2, 12, 0.75);
+  --shadow: 0 0.4rem 1rem rgba(0, 0, 0, 0.5);
+  --cover-ink: rgba(255, 255, 255, 0.78);
+  --radius: 0.9rem;
+  --radius-s: 0.35rem;
+  --font: "Atkinson Hyperlegible Next Variable", system-ui, -apple-system, sans-serif;
+  --font-neon: "Tilt Neon", var(--font);
+  color-scheme: dark;
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  min-height: 100vh;
+  /* A faint violet haze at the top of the tank (painted once, no blur filters). */
+  background: radial-gradient(120% 22rem at 50% -6rem, rgba(157, 107, 255, 0.2), transparent 70%) no-repeat, var(--bg);
+}
+main {
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 1rem 1rem 2rem;
+}
+h1,
+h2 {
+  font-family: var(--font-neon);
+  font-weight: 400;
+}
+h1 {
+  margin: 0.4rem 0 0.75rem;
+  font-size: 1.35rem;
+  color: var(--text-2);
+}
+label {
+  display: block;
+  margin-bottom: 0.4rem;
+  color: var(--text-2);
+  font-size: 0.95rem;
+}
+input,
+button {
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: var(--radius-s);
+}
+input {
+  padding: 0.75rem 0.85rem;
+  font-size: 1.15rem; /* >= 16px keeps iOS from zooming on focus */
+  border: 1px solid var(--glass-edge);
+  background: var(--bg);
+  color: inherit;
+}
+input::placeholder {
+  color: var(--text-3);
+}
+input:focus {
+  outline: none;
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 1px var(--cyan), 0 0 0.6rem var(--cyan-glow);
+}
+:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+/* Primary action: a lit neon tube. */
+button {
+  margin-top: 1rem;
+  padding: 1.05rem 1rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  border: 2px solid var(--cyan);
+  background: var(--bg);
+  color: var(--cyan);
+  box-shadow: 0 0 0.6rem var(--cyan-glow), inset 0 0 0.6rem rgba(63, 242, 255, 0.12);
+  touch-action: manipulation;
+}
+button:active {
+  background: rgba(63, 242, 255, 0.12);
+}
+button:disabled {
+  opacity: 0.45;
+  box-shadow: none;
+}
+
+/* A glass card: lighter violet, 1px glass edge, a lit top edge. */
+.glass {
+  background: var(--surface);
+  border: 1px solid var(--glass-edge);
+  border-top-color: var(--glass-hi);
+  border-radius: var(--radius);
+}
+
+.setup {
+  margin-top: 0.75rem;
+  padding: 1rem;
+}
+.setup button {
+  margin-top: 0.9rem;
+}
+.hint {
+  font-size: 0.9rem;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+.setup .hint {
+  margin: 0.9rem 0 0;
+}
+
+/* ---------------------------------------------------------------- who am I */
+
+.seat {
+  --player: var(--cyan);
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.9rem 1rem;
+  border-left: 3px solid var(--player);
+}
+.seat-gecko {
+  flex: none;
+  height: 7rem;
+  width: auto;
+  max-width: 7.5rem;
+  object-fit: contain;
+}
+.seat.unassigned {
+  border-left-color: var(--glass-edge);
+}
+.seat.unassigned .seat-gecko {
+  height: 5.5rem;
+  opacity: 0.45;
+}
+.seat-text {
+  min-width: 0;
+}
+.seat-text p {
+  margin: 0;
+}
+.seat-player {
+  display: inline-block;
+  margin-bottom: 0.35rem !important;
+  padding: 0.1rem 0.45rem;
+  border: 1px solid var(--player);
+  border-radius: var(--radius-s);
+  color: var(--player);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.seat-title {
+  font-family: var(--font-neon);
+  font-size: 1.5rem;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.seat.unassigned .seat-title {
+  font-family: var(--font);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.seat-sub {
+  margin-top: 0.3rem !important;
+  color: var(--text-2);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+/* ---------------------------------------------------------------- live mic */
+
+.live {
+  margin-top: 0.5rem;
+}
+.live > .hint {
+  margin: 1rem 0 0;
+}
+.note {
+  font-family: var(--font-neon);
+  font-size: 6rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  margin-top: 0.5rem;
+  color: var(--player, var(--cyan));
+  text-shadow: 0 0 0.5rem color-mix(in srgb, currentColor 50%, transparent);
+}
+.cents {
+  text-align: center;
+  font-size: 1.15rem;
+  color: var(--text-2);
+  min-height: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+/* The level meter: a glass tube with a neon fill. */
+.meter {
+  height: 0.9rem;
+  margin: 1.25rem 0;
+  padding: 2px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  overflow: hidden;
+}
+.meter > div {
+  height: 100%;
+  width: 0;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--cyan), var(--violet) 60%, var(--pink) 85%, var(--danger));
+  transition: width 50ms linear;
+}
+
+.status {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.45rem 1rem;
+  margin: 1rem 0 0;
+  padding: 0.85rem 1rem;
+  font-size: 0.95rem;
+}
+.status dt {
+  color: var(--text-3);
+}
+.status dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+#conn[data-state="on"] {
+  color: var(--cyan);
+  font-weight: 700;
+}
+#conn[data-state="off"] {
+  color: var(--amber);
+}
+.error {
+  color: var(--danger);
+  white-space: pre-wrap;
+}
+
+/* Connected: the status and the gecko card switch on like a neon sign. */
+@keyframes neon-on {
+  0% { opacity: 0.25; }
+  12% { opacity: 1; }
+  20% { opacity: 0.35; }
+  34% { opacity: 1; }
+  42% { opacity: 0.6; }
+  56%, 100% { opacity: 1; }
+}
+.flicker {
+  animation: neon-on 0.6s steps(1, end) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flicker {
+    animation: none;
+  }
+  .meter > div {
+    transition: none;
+  }
+}

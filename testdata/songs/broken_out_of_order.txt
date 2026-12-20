@@ -1,0 +1,11 @@
+#TITLE:Out Of Order
+#ARTIST:Messy
+#MP3:x.mp3
+#BPM:300
+#GAP:100
+: 10 4 0 late
+: 2 4 0 early
+: 3 4 0 overlap
+- 8
+- 9
+E

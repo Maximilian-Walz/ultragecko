@@ -1,0 +1,190 @@
+/**
+ * The party song queue in the game UI. Self-contained: main.ts installs it and calls the
+ * three song hooks; everything else (song select card and keys, queue manager, results
+ * hand-off, live lane scores for the phones, pushing the queue settings and the seats
+ * (which phone is which player) to the server)
+ * happens here.
+ *
+ * Keys (Ctrl+letter, see input.ts): Ctrl+A adds the focused song, Ctrl+N sings the next
+ * queued song (song select and results), Ctrl+L opens the queue list.
+ */
+import { exposeForAutomation } from "@ultragecko/pitch/automation.ts";
+import type { LaneReport, QueueConfig, QueueEntry, SeatReport } from "@ultragecko/pitch/queue.ts";
+import type { SongSummary } from "../api";
+import type { InputEvent } from "../input";
+import { addInputLayer, type Screen } from "../screens/screen";
+import { SingScreen } from "../screens/sing";
+import { settings } from "../settings";
+import { QueueApiError, QueueClient } from "./client";
+import { Handoff } from "./handoff";
+import { QueueIndicator, QueueManager } from "./indicator";
+import "./queue.css";
+
+/** What the queue needs from the app. */
+export interface QueueApp {
+  readonly current: Screen | null;
+  readonly select: Screen & { focused(): SongSummary | null };
+  /** Starts singing a queued song. */
+  singQueued(entry: QueueEntry): void;
+}
+
+export const queue = new QueueClient();
+let installed: QueueApp | null = null;
+let lastLanes = "";
+let lastSeats: string | null = null;
+let seatsTimer: number | undefined;
+
+function enabled(): boolean {
+  return settings.value.queueEnabled;
+}
+
+/** Wires the queue into the app (not used by tools such as the sync check). */
+export function installQueue(app: QueueApp): void {
+  installed = app;
+  queue.start();
+  // Nothing plays right after (re)start: a song still marked as playing was interrupted
+  // (UI reload or crash), so it goes back to the front of the queue.
+  void queue.stopped(true).catch((e: unknown) => console.error("queue", e));
+  syncConfig();
+  settings.subscribe(() => syncConfig());
+  pushSeats();
+  settings.subscribe(() => {
+    window.clearTimeout(seatsTimer);
+    seatsTimer = window.setTimeout(pushSeats, 300);
+  });
+
+  const manager = new QueueManager(queue, (e) => app.singQueued(e));
+  const indicator = new QueueIndicator(
+    queue,
+    () => {
+      if (enabled()) manager.show();
+    },
+    () => singNext(app),
+  );
+  const applyVisible = () => {
+    indicator.visible = enabled();
+    app.select.el.classList.toggle("has-queue", enabled());
+    if (!enabled() && manager.open) manager.close();
+  };
+  applyVisible();
+  settings.subscribe(applyVisible);
+  app.select.el.append(indicator.el, manager.el);
+  new ResizeObserver(() => {
+    app.select.el.style.setProperty("--queue-card-h", `${indicator.el.offsetHeight}px`);
+  }).observe(indicator.el);
+
+  // Song select sees queue keys first; the manager overlay takes all input while open.
+  const select = app.select;
+  addInputLayer(select, {
+    handleInput: (e: InputEvent) => {
+      if (manager.open) return manager.handleInput(e);
+      if (!enabled()) return false;
+      switch (e.action) {
+        case "queueOpen":
+          manager.show();
+          return true;
+        case "queueNext":
+          singNext(app);
+          return true;
+        case "queueAdd":
+          void addFocused(select.focused(), indicator);
+          return true;
+        default:
+          return false;
+      }
+    },
+  });
+
+  // Live lanes for the phones' "now playing" header (name, colour, score).
+  window.setInterval(() => {
+    const cur = app.current;
+    if (!(cur instanceof SingScreen) || !queue.view?.now_playing) return;
+    const lanes: LaneReport[] = cur.players.map((p) => ({
+      name: p.name,
+      color: p.color,
+      score: p.score === null ? null : Math.round(p.score),
+      mic_key: p.micKey,
+    }));
+    const key = JSON.stringify(lanes);
+    if (key === lastLanes) return;
+    lastLanes = key;
+    void queue.lanes(lanes).catch(() => {});
+  }, 1000);
+
+  exposeForAutomation("ugQueue", queue);
+}
+
+function syncConfig(): void {
+  const s = settings.value;
+  const want: QueueConfig = {
+    enabled: s.queueEnabled,
+    auto_advance: s.queueAutoAdvance,
+    max_per_guest: s.queueMaxPerGuest,
+  };
+  const have = queue.view?.config;
+  if (have && have.enabled === want.enabled && have.auto_advance === want.auto_advance && have.max_per_guest === want.max_per_guest) {
+    return;
+  }
+  void queue.config(want).catch((e: unknown) => console.error("queue config", e));
+}
+
+/** Tells the server which player sings with which phone ("You are the blue gecko"). */
+function pushSeats(): void {
+  const s = settings.value;
+  const seats: SeatReport[] = [];
+  s.slots.slice(0, s.players).forEach((slot, i) => {
+    if (slot.mic?.startsWith("phone:")) seats.push({ player: i + 1, mic_key: slot.mic });
+  });
+  const key = JSON.stringify(seats);
+  if (key === lastSeats) return;
+  lastSeats = key;
+  // On failure, forget it so the next settings change (or reload) tries again.
+  void queue.seats(seats).catch(() => {
+    if (lastSeats === key) lastSeats = null;
+  });
+}
+
+function singNext(app: QueueApp): void {
+  const next = queue.next();
+  if (next) app.singQueued(next);
+}
+
+async function addFocused(song: SongSummary | null, indicator: QueueIndicator): Promise<void> {
+  if (!song) return;
+  if (!song.playable) {
+    indicator.flash("This song can't be played", "error");
+    return;
+  }
+  try {
+    await queue.add(song.id);
+    indicator.flash(`Added: ${song.title}`);
+  } catch (e) {
+    indicator.flash(e instanceof QueueApiError ? e.message.charAt(0).toUpperCase() + e.message.slice(1) : String(e), "error");
+  }
+}
+
+// --- hooks called by main.ts -------------------------------------------------------------
+
+/**
+ * A song starts singing (`entryId`: it was started from the queue). The client sends its
+ * commands one at a time, in order, so a quick quit (Esc while loading) can never reach the
+ * server before this start and leave a stale "now playing" on the phones.
+ */
+export function queueSongStarted(songId: string, entryId?: number): void {
+  if (!installed) return;
+  lastLanes = "";
+  void queue.playing(songId, entryId).catch((e: unknown) => console.error("queue", e));
+}
+
+/** The song ended: finished, finished early or quit (sent after the start, see above). */
+export function queueSongEnded(): void {
+  if (!installed) return;
+  void queue.stopped(false).catch((e: unknown) => console.error("queue", e));
+}
+
+/** Adds the "next in the queue" hand-off (with auto-advance countdown) to a results screen. */
+export function queueHandoff(results: Screen): void {
+  const app = installed;
+  if (!app || !enabled()) return;
+  new Handoff(queue, settings.value.queueAutoAdvance, (e) => app.singQueued(e)).attach(results);
+}

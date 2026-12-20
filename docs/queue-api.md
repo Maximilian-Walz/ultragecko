@@ -1,0 +1,189 @@
+# Party song queue
+
+Guests at a party join with their phone (the QR code in the game's microphone setup opens
+`https://<lan-ip>:8443/mic`). Besides the microphone, the phone page has a **Songs** tab
+(search the library, song details, "Add to queue") and a **Queue** tab (what plays now, what
+comes next, who added it). The game UI shows the queue in song select, starts the next song
+and offers it after the results screen.
+
+Source of truth: `crates/server/src/queue/` (`mod.rs`: state, rules, persistence;
+`routes.rs`: HTTP). The TypeScript mirror of the JSON types is `web/pitch/src/queue.ts`.
+
+## Two listeners, two APIs
+
+| Listener | Prefix | Who | Can do |
+| --- | --- | --- | --- |
+| HTTPS, all interfaces (phones) | `/guest/v1` | any device on the LAN | search the library, one song's summary and cover image; read the queue; add, move and remove **its own** entries |
+| HTTP, `127.0.0.1` only | `/api/v1/queue` | the game UI | everything: add without caps, move/remove any entry, clear, start/stop songs, report lane scores, settings |
+
+The full `/api/v1` (song files including `.txt`, audio and video, settings, highscores, scan
+control, problems, stats) is **not** served on the HTTPS listener. Everything the HTTPS
+listener answers: `/` (redirect to `/mic`), `/mic`, the phone page's static assets, `/ws/mic`
+and `/guest/v1/…` below. The mic debug page (`host.html`) is refused there. A server test
+(`lan_listener_exposes_only_the_phone_surface` in `crates/server/src/main.rs`) requests the
+loopback-only endpoints on the LAN router and expects every one to fail.
+
+## Identity
+
+Each phone page keeps a random device id in local storage (`ultragecko.deviceId`, 24 hex
+characters; the server accepts 8–64 of `[A-Za-z0-9_-]`). It is the same id the microphone
+sends in `hello`, so the game can tell which lane a guest sings. Guest requests send it in
+the `X-Device-Id` header; the event stream, which cannot send headers, as `?device=`.
+
+- The id is never sent to other guests. Views are rendered per guest with `mine` flags.
+- The guest's name is sent with each add (1–24 characters after trimming, collapsing
+  whitespace and dropping control and invisible formatting characters such as bidi
+  overrides) and stored on the entry.
+- This is identification, not authentication: on a home network that is enough to stop one
+  guest from removing another's song by accident or casually. Anyone who can read another
+  phone's local storage could act as that phone.
+
+## Rules
+
+- **Order:** arrival order; the host may move any entry anywhere. A guest may only swap one
+  of their entries with their own previous or next entry (`up`/`down`), so nobody can jump
+  ahead of other guests.
+- **Ownership:** guests remove and move only their own entries (`403 not_yours` otherwise).
+  The host can change everything.
+- **Per-guest cap:** a guest may have at most `max_per_guest` songs waiting (default 3,
+  1–20, set in the game's settings: "Songs per guest"). Songs that were sung or removed no
+  longer count. `409 limit_reached`. The host has no cap.
+- **No duplicates:** a song can be in the queue once (`409 already_queued`); guests also
+  cannot queue the song that is playing.
+- **Only playable songs** can be added (`422 not_playable`).
+- **Queue size:** at most 100 entries (`409 queue_full`).
+- **Queue off:** with "Song queue" off in the game's settings, guests get
+  `403 queue_disabled` when adding; browsing still works.
+- **Rate limit:** adds per client address are a token bucket (burst 5, one more every
+  10 s): `429 rate_limited` with `Retry-After`. Different device ids from one address share
+  the budget. Removes and moves have their own bucket per address (burst 20, one more every
+  0.5 s). At most 4 guest library requests (search, song, cover) run at once; more wait.
+- **Live streams:** at most 4 open event streams per address; a fifth closes the oldest
+  (phones that slept or reloaded leave stale connections behind).
+- **Input:** bodies must be `Content-Type: application/json` (`415` otherwise, so a plain
+  HTML form on another site cannot post) and at most 4 KiB (`413`, refused before the body
+  is read); song ids must be 24 hex
+  characters; search text at most 100 characters; page size at most 60.
+
+## Now playing
+
+The game reports what it plays:
+
+- When a song starts, `POST /api/v1/queue/playing {song_id, entry_id?}`. With `entry_id`
+  (started from the queue) that entry leaves the queue and becomes "now playing" with its
+  "added by". Without, the first entry for the same song leaves the queue if there is one
+  (a queued song started from song select counts as sung); otherwise the song plays
+  without an entry.
+- While singing, about once a second, `PUT /api/v1/queue/playing/lanes` with each lane's
+  player name, colour, score and mic key. Guests see all lanes; the lane sung with their
+  phone (`mic_key` = `phone:<device id>`) has `mine: true`. Lanes are not persisted.
+- Independently of songs, the game reports its **seats** (each player and the microphone
+  they sing with, from its settings) with `PUT /api/v1/queue/seats` whenever they change.
+  A guest whose phone is a player's microphone (`mic_key` = `phone:<device id>`) gets
+  `you.player` (the lowest player number if the phone is several players), so the phone
+  page can say "You are the blue gecko" before a song starts. Seats are not persisted.
+- When the song ends (finished, finished early or quit), `DELETE /api/v1/queue/playing`.
+  When the game UI starts, it calls `DELETE /api/v1/queue/playing?requeue=true`: a song
+  still marked as playing was interrupted (UI reload or crash) and goes back to the front
+  of the queue.
+
+## Persistence
+
+The state (entries with their owners, now playing, settings) is written atomically to
+`<data-dir>/queue.json` after every change, so the queue survives a reload of the game UI
+and a restart of the server. An unreadable file is renamed to `queue.json.bad` and the
+queue starts empty.
+
+When the song folder is switched at runtime (`PUT /api/v1/library`, see
+`docs/library-api.md`), the queue follows the new library: once its first scan
+ends, entries and the song playing now whose song id is not in it are dropped
+(ids are content hashes, so a song present in both libraries stays).
+
+## Guest API (`/guest/v1`, HTTPS listener)
+
+Errors use the library API's body: `{"error": {"code", "message"}}`.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /songs?q=&sort=&order=&limit=&offset=&duet=&origin=` | Search; same matching, sorts and `origin` filter as `/api/v1/songs` (`origin` at most 100 characters; empty means all). `limit` 1–60 (default 30). Returns `Page<GuestSong>`. |
+| `GET /origins` | Every origin with its song count, as `GET /api/v1/origins`: `{"items": [{value, count}]}`, empty when the library has none. The phone page shows them as filter chips. |
+| `GET /songs/{id}` | One `GuestSong`. |
+| `GET /songs/{id}/cover` | The cover image (index-resolved, like `/api/v1/songs/{id}/cover`; `Cache-Control: private, max-age=3600`); `?w=<px>` returns a cached thumbnail as described in `docs/library-api.md`, and the phone page adds `&v=<cover_version>` so a replaced cover gets a new URL. No other file kind exists here. |
+| `GET /queue` | `QueueView` for the device in `X-Device-Id` (without the header: no `mine`, no `you`). |
+| `GET /queue/events?device=ID` | Server-Sent Events: an event `queue` with the `QueueView` now and after every change; keep-alive comments every 15 s. |
+| `POST /queue` `{song_id, name}` | Add (needs `X-Device-Id`). `201` with the `QueueEntry`. |
+| `DELETE /queue/{entry_id}` | Remove one of your entries. Returns the `QueueView`. |
+| `POST /queue/{entry_id}/move` `{direction: "up" \| "down"}` | Swap with your own previous/next entry (no-op at the ends). Returns the `QueueView`. |
+
+`GuestSong` is a reduced `SongSummary` (no paths, library ids, problem counts or codecs;
+`cover_version` and `variant` as in `docs/library-api.md`):
+
+```json
+{"id": "e1becfe1ca852dce46819223", "title": "Waterloo", "artist": "ABBA", "year": null,
+ "languages": [], "genres": [], "editions": [], "origins": ["Juno", "Felix"],
+ "duet": false, "playable": true, "needs_conversion": false,
+ "has_cover": true, "cover_version": "9f1c03ab", "has_video": true, "length_ms": 158072.9,
+ "variant": null}
+```
+
+`QueueView`:
+
+```json
+{
+  "revision": 1797602477001,
+  "config": {"enabled": true, "auto_advance": true, "max_per_guest": 3},
+  "now_playing": {
+    "entry_id": 1, "added_by": "Anna", "by_host": false, "started_at": 1797602477, "mine": true,
+    "song": {"id": "1debc6d27fce22b450e95b55", "title": "Dancing Queen", "artist": "ABBA",
+             "year": null, "duet": false, "has_cover": true, "cover_version": "41d0e7c2",
+             "variant": null},
+    "lanes": [{"player": 1, "name": "Anna", "color": "#4fe3c1", "score": 4320, "mine": true}]
+  },
+  "entries": [
+    {"id": 2, "song": {"id": "e1becfe1ca852dce46819223", "title": "Waterloo", "artist": "ABBA",
+     "year": null, "duet": false, "has_cover": true},
+     "added_by": "Ben", "by_host": false, "added_at": 1797602431, "mine": false}
+  ],
+  "you": {"queued": 0, "max": 3, "player": 1}
+}
+```
+
+A queue song keeps `cover_version` and `variant` as they were when it was added (missing in
+a `queue.json` written by an older version: read as `null`).
+
+`by_host` (entries and now playing) marks songs added from the game UI; their `added_by` is
+"Host" unless the game sent a name, and the clients show no name for them. Now playing has
+`by_host: false` and `added_by: null` when the song was started directly, not from the queue.
+
+`revision` increases with every change (seeded from the clock, so also across server
+restarts); clients ignore views older than the one they have. `you` is present for guests
+only; `you.player` (1-based) only when the game has seated the guest's phone as a player's
+microphone (see `PUT /seats`).
+
+## Host API (`/api/v1/queue`, loopback listener)
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /` | `QueueView` (all `mine` false, no `you`). |
+| `GET /events` | Server-Sent Events, as for guests. |
+| `POST /` `{song_id, name?}` | Add (no cap; `added_by` defaults to "Host", `by_host: true`). `201`. |
+| `DELETE /` | Clear the queue (now playing stays). |
+| `DELETE /{entry_id}` | Remove any entry. |
+| `POST /{entry_id}/move` `{to}` | Move to position `to` (0 = next; clamped). |
+| `PUT /config` `{enabled, auto_advance, max_per_guest}` | Settings (the game UI pushes its settings here). |
+| `POST /playing` `{song_id, entry_id?}` | A song started (see above). Returns the now-playing view. |
+| `PUT /playing/lanes` `{lanes: [{name, color, score, mic_key}]}` | Live lanes (max 8; colour must be `#rgb`/`#rrggbb`/`#rrggbbaa`, scores are clamped to 10000). `204`. |
+| `DELETE /playing?requeue=bool` | The song ended. |
+| `PUT /seats` `{seats: [{player, mic_key}]}` | Players and their microphones (max 8; `player` 1–8, `mic_key` at most 96 bytes). Bumps the revision only when they changed. `204`. Not persisted. |
+
+## Clients
+
+- Phone page (`web/mic`): `src/guest/` (tabs, Songs, Queue, sheets), `src/identity.ts`
+  (device id and name, shared with the microphone in `src/mic.ts`). Switching tabs only
+  hides sections, so the microphone keeps streaming (and keeps its wake lock and reconnect
+  logic) while the guest browses.
+- Game UI (`web/app`): `src/queue/`, see `docs/game-ui.md`.
+- Tests: `crates/server/tests/queue_api.rs` (rules, caps, validation, rate limit,
+  persistence, live events), the LAN exposure test in `crates/server/src/main.rs`, and
+  `pnpm queue-e2e --library DIR` (`shell/e2e/queue-e2e.mts`: the real app in Electron and
+  two headless Chromium phones).

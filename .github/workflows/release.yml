@@ -1,0 +1,170 @@
+# Release builds: runs ONLY for version tags (v*) and when started by hand, never on push or PR.
+#
+#   git tag v0.2.0 && git push origin v0.2.0     (after `pnpm bump 0.2.0`; docs/releasing.md)
+#
+# Builds the Linux packages (AppImage, .deb) and the Windows installer (NSIS .exe), after the
+# Rust tests, the typecheck and the unit tests (not the Electron e2e suites: they need a display
+# and take long; they are part of the manual test checklist). For a tag it then creates a DRAFT
+# pre-release with the files and SHA256SUMS attached; a human tests and publishes it.
+# Started by hand on a branch it only builds (the files are kept as workflow artifacts);
+# started by hand on a tag it also creates the draft (if that tag has no release yet).
+#
+# Actions are pinned to commit SHAs (the comment names the version). Nothing here uses secrets
+# except the automatic GITHUB_TOKEN, which can write only in the `release` job.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux on the oldest supported runner: the server binary then needs only glibc 2.35
+          # (Ubuntu 22.04, Debian 12 and newer). Built on 24.04 it would need 2.39.
+          - os: ubuntu-22.04
+            packages: --linux AppImage deb
+          - os: windows-2022
+            packages: --win nsis
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        # Also on Windows (Git Bash): every failing command fails the step.
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      # electron-builder would publish from CI when it sees a tag; scripts/package-app.mts also
+      # passes --publish never. No signing on any platform yet (docs/releasing.md).
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown --no-self-update
+          rustup default stable
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Release builds only: tags are rare, so one cache per OS, refreshed by every run.
+          shared-key: release
+          cache-on-failure: false
+
+      - name: wasm-bindgen-cli (version pinned in Cargo.toml)
+        run: |
+          want=$(sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' Cargo.toml)
+          have=$(wasm-bindgen --version 2>/dev/null | cut -d' ' -f2 || true)
+          if [ "$have" != "$want" ]; then cargo install wasm-bindgen-cli --version "$want" --locked; fi
+          wasm-bindgen --version
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.30.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Version matches the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node scripts/version.mts --tag "$GITHUB_REF_NAME"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Rust tests
+        run: cargo test --workspace --locked
+
+      - name: Typecheck and unit tests
+        run: |
+          pnpm wasm
+          pnpm typecheck
+          pnpm test
+
+      - name: Build and package
+        run: |
+          pnpm --dir web/mic build
+          pnpm --dir web/app build
+          cargo build --profile dist -p ultragecko-server --locked
+          node scripts/third-party-notices.mts --full
+          pnpm --dir shell build
+          node scripts/package-app.mts ${{ matrix.packages }}
+
+      - name: Collect the packages
+        run: |
+          shopt -s nullglob
+          files=(shell/release/*.AppImage shell/release/*.deb shell/release/*.exe)
+          test ${#files[@]} -gt 0
+          mkdir -p out
+          cp -- "${files[@]}" out/
+          ls -l out
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.os }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: draft pre-release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      # Create the draft release and upload its files. Nothing else.
+      contents: write
+      # For build provenance (see the commented step below and docs/releasing.md):
+      # id-token: write
+      # attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      # Build provenance (SLSA, signed by GitHub): free for public repositories; a private one
+      # needs GitHub Enterprise Cloud. Enable once the repository is public (docs/releasing.md).
+      # - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      #   with:
+      #     subject-path: dist/*
+
+      - name: Create the draft pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::a release for $TAG exists already; delete it (or upload by hand) and run again"
+            exit 1
+          fi
+          gh release create "$TAG" dist/* \
+            --draft --prerelease --verify-tag \
+            --title "ultragecko ${TAG#v}" \
+            --notes "Early test release. Install notes: README (Install). Check the files with \`sha256sum -c SHA256SUMS\`."

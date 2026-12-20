@@ -1,0 +1,23 @@
+{
+  "name": "@ultragecko/game-wasm",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Song parsing and scoring for the game UI (wasm-bindgen build of crates/game-wasm)",
+  "exports": {
+    ".": {
+      "types": "./pkg/game.d.ts",
+      "default": "./pkg/game.js"
+    },
+    "./game_bg.wasm": "./pkg/game_bg.wasm"
+  },
+  "files": [
+    "pkg"
+  ],
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "build:debug": "node scripts/build.ts --debug",
+    "test": "node --test \"test/*.test.ts\""
+  }
+}

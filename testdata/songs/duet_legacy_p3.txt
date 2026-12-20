@@ -1,0 +1,17 @@
+#TITLE:Legacy Both Test
+#ARTIST:Old Duo
+#MP3:old.mp3
+#BPM:200
+#GAP:0
+#DUETSINGERP1:Old One
+#DUETSINGERP2:Old Two
+P1
+: 0 4 0 one
+- 6
+: 30 4 0 one again
+P2
+: 10 4 2 two
+P3
+: 20 4 4 both
+- 26
+E

@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<!-- Built by scripts/build-icon.mts from assets/icon/ug/ - do not edit. -->
+<style>
+.t16 { display: none }
+@media (max-width: 20.5px) { .ticon { display: none } .t16 { display: inline } }
+.t24 { display: none }
+@media (min-width: 20.5px) and (max-width: 28.5px) { .ticon { display: none } .t24 { display: inline } }
+.t32 { display: none }
+@media (min-width: 28.5px) and (max-width: 40.5px) { .ticon { display: none } .t32 { display: inline } }
+</style>
+<svg class="t16" viewBox="0 0 16 16" width="512" height="512" shape-rendering="crispEdges">
+<defs><radialGradient id="t16-bg" cx="50%" cy="42%" r="64%"><stop offset="0" stop-color="#2e1258"/><stop offset="1" stop-color="#0e061a"/></radialGradient></defs>
+<rect width="16" height="16" rx="3" fill="url(#t16-bg)" shape-rendering="geometricPrecision"/>
+<rect x="1" y="3" width="2" height="1" fill="#ff5fdc"/>
+<rect x="5" y="3" width="2" height="1" fill="#ff5fdc"/>
+<rect x="8" y="3" width="1" height="1" fill="#1f7f96"/>
+<rect x="9" y="3" width="5" height="1" fill="#5ff5ff"/>
+<rect x="1" y="4" width="2" height="1" fill="#ff5fdc"/>
+<rect x="5" y="4" width="2" height="1" fill="#ff5fdc"/>
+<rect x="8" y="4" width="2" height="1" fill="#5ff5ff"/>
+<rect x="12" y="4" width="2" height="1" fill="#5ff5ff"/>
+<rect x="1" y="5" width="2" height="1" fill="#ff5fdc"/>
+<rect x="5" y="5" width="2" height="1" fill="#ff5fdc"/>
+<rect x="8" y="5" width="2" height="1" fill="#5ff5ff"/>
+<rect x="12" y="5" width="2" height="1" fill="#5ff5ff"/>
+<rect x="1" y="6" width="2" height="1" fill="#ff5fdc"/>
+<rect x="5" y="6" width="2" height="1" fill="#ff5fdc"/>
+<rect x="8" y="6" width="2" height="1" fill="#5ff5ff"/>
+<rect x="12" y="6" width="2" height="1" fill="#5ff5ff"/>
+<rect x="1" y="7" width="2" height="1" fill="#ff5fdc"/>
+<rect x="5" y="7" width="2" height="1" fill="#ff5fdc"/>
+<rect x="8" y="7" width="2" height="1" fill="#5ff5ff"/>
+<rect x="12" y="7" width="2" height="1" fill="#5ff5ff"/>
+<rect x="1" y="8" width="2" height="1" fill="#ff5fdc"/>
+<rect x="5" y="8" width="2" height="1" fill="#ff5fdc"/>
+<rect x="8" y="8" width="2" height="1" fill="#5ff5ff"/>
+<rect x="12" y="8" width="2" height="1" fill="#5ff5ff"/>
+<rect x="1" y="9" width="1" height="1" fill="#9c3a87"/>
+<rect x="2" y="9" width="5" height="1" fill="#ff5fdc"/>
+<rect x="8" y="9" width="1" height="1" fill="#1f7f96"/>
+<rect x="9" y="9" width="5" height="1" fill="#5ff5ff"/>
+<rect x="12" y="10" width="2" height="1" fill="#5ff5ff"/>
+<rect x="12" y="11" width="2" height="1" fill="#5ff5ff"/>
+<rect x="8" y="12" width="5" height="1" fill="#5ff5ff"/>
+<rect x="13" y="12" width="1" height="1" fill="#1f7f96"/>
+</svg>
+<svg class="t24" viewBox="0 0 24 24" width="512" height="512">
+<defs><radialGradient id="t24-bg" cx="50%" cy="42%" r="64%"><stop offset="0" stop-color="#2e1258"/><stop offset="1" stop-color="#0e061a"/></radialGradient></defs><rect width="24" height="24" rx="4.5" fill="url(#t24-bg)"/>
+<g fill="none" stroke-linecap="round"><path d="M4 8 V11.5 C4 12.88 5.12 14 6.5 14 C7.88 14 9 12.88 9 11.5 M9 8 V14" stroke="#ff5fdc" stroke-width="2"/><g stroke="#5ff5ff" stroke-width="2"><ellipse cx="16.5" cy="11.0" rx="3.5" ry="3.0"/><path d="M20 8 V15.50 C20 18.00 18.25 19 16.5 19 C15.00 19 14.10 18.70 13.5 17.75"/></g></g>
+</svg>
+<svg class="t32" viewBox="0 0 32 32" width="512" height="512">
+<defs><radialGradient id="t32-bg" cx="50%" cy="42%" r="64%"><stop offset="0" stop-color="#2e1258"/><stop offset="1" stop-color="#0e061a"/></radialGradient></defs><rect width="32" height="32" rx="6" fill="url(#t32-bg)"/>
+<g fill="none" stroke-linecap="round"><path d="M5.5 9.5 V13.5 C5.5 15.70 7.30 17.5 9.5 17.5 C11.70 17.5 13.5 15.70 13.5 13.5 M13.5 9.5 V17.5" stroke="#ff5fdc" stroke-width="3"/><path d="M5.5 9.5 V13.5 C5.5 15.70 7.30 17.5 9.5 17.5 C11.70 17.5 13.5 15.70 13.5 13.5 M13.5 9.5 V17.5" stroke="#ffd4f6" stroke-width="1"/><g stroke="#5ff5ff" stroke-width="3"><ellipse cx="22.5" cy="13.5" rx="4.0" ry="4.0"/><path d="M26.5 9.5 V19.60 C26.5 23.10 24.50 24.5 22.5 24.5 C20.75 24.5 19.60 24.20 19 22.75"/></g><g stroke="#d2fdff" stroke-width="1"><ellipse cx="22.5" cy="13.5" rx="4.0" ry="4.0"/><path d="M26.5 9.5 V19.60 C26.5 23.10 24.50 24.5 22.5 24.5 C20.75 24.5 19.60 24.20 19 22.75"/></g></g>
+</svg>
+<svg class="ticon" viewBox="0 0 512 512" width="512" height="512">
+<defs><radialGradient id="ticon-bg" cx="50%" cy="42%" r="64%"><stop offset="0" stop-color="#2e1258"/><stop offset="1" stop-color="#0e061a"/></radialGradient><clipPath id="ticon-tile"><rect width="512" height="512" rx="112"/></clipPath><filter id="ticon-gu" filterUnits="userSpaceOnUse" x="-300" y="-300" width="1100" height="1100" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="15.5" result="b0"/><feFlood flood-color="#fff" flood-opacity="1"/><feComposite in2="b0" operator="in" result="s0"/><feGaussianBlur in="SourceAlpha" stdDeviation="48.5" result="b1"/><feFlood flood-color="#ff4fd8" flood-opacity="1"/><feComposite in2="b1" operator="in" result="s1"/><feGaussianBlur in="SourceAlpha" stdDeviation="116.4" result="b2"/><feFlood flood-color="#ff4fd8" flood-opacity="1"/><feComposite in2="b2" operator="in" result="s2"/><feGaussianBlur in="SourceAlpha" stdDeviation="232.8" result="b3"/><feFlood flood-color="#ff4fd8" flood-opacity="0.0"/><feComposite in2="b3" operator="in" result="s3"/><feMerge><feMergeNode in="s3"/><feMergeNode in="s2"/><feMergeNode in="s1"/><feMergeNode in="s0"/><feMergeNode in="SourceGraphic"/></feMerge></filter><filter id="ticon-gg" filterUnits="userSpaceOnUse" x="-300" y="-300" width="1100" height="1100" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="15.5" result="b0"/><feFlood flood-color="#fff" flood-opacity="1"/><feComposite in2="b0" operator="in" result="s0"/><feGaussianBlur in="SourceAlpha" stdDeviation="48.5" result="b1"/><feFlood flood-color="#3ff2ff" flood-opacity="1"/><feComposite in2="b1" operator="in" result="s1"/><feGaussianBlur in="SourceAlpha" stdDeviation="116.4" result="b2"/><feFlood flood-color="#3ff2ff" flood-opacity="1"/><feComposite in2="b2" operator="in" result="s2"/><feGaussianBlur in="SourceAlpha" stdDeviation="232.8" result="b3"/><feFlood flood-color="#3ff2ff" flood-opacity="0.0"/><feComposite in2="b3" operator="in" result="s3"/><feMerge><feMergeNode in="s3"/><feMergeNode in="s2"/><feMergeNode in="s1"/><feMergeNode in="s0"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><rect width="512" height="512" rx="112" fill="url(#ticon-bg)"/><g clip-path="url(#ticon-tile)"><g transform="translate(11.6 31.9) scale(0.97)" filter="url(#ticon-gu)"><path d="M82 130 V238 C82 284 112 311 153 311 C194 311 224 284 224 238 M224 130 V311" fill="none" stroke="#ffd4f6" stroke-width="34" stroke-linecap="round"/></g><g transform="translate(-2.0 31.9) scale(0.97)" filter="url(#ticon-gg)"><g fill="none" stroke="#d2fdff" stroke-width="34" stroke-linecap="round"><ellipse cx="359" cy="215" rx="77" ry="78"/><path d="M436 130 V298 C436 346 404 372 360 372 C334 372 314 366 299 352"/></g></g></g>
+</svg>
+</svg>

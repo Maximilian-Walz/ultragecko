@@ -1,0 +1,92 @@
+# Desktop packages (electron-builder): AppImage and .deb on Linux, an NSIS installer on Windows.
+#
+#   pnpm dist          (repository root) builds everything, then runs this for the host platform
+#
+# The app is the compiled shell (dist/*.js, assets/) plus, as extra resources next to app.asar:
+# the `ultragecko` server built with `cargo build --profile dist` (the game UI and the phone page
+# are embedded in it), the GPL licence and the third-party notices with every licence text
+# (`node scripts/third-party-notices.mts --full`). shell/src/server.ts finds the server in
+# process.resourcesPath. Output: shell/release/ (ignored by git). docs/releasing.md has the
+# release procedure and what is untested.
+appId: io.github.maximilian_walz.ultragecko
+productName: ultragecko
+executableName: ultragecko
+copyright: Copyright © ultragecko contributors. GPL-3.0-or-later.
+directories:
+  output: release
+  buildResources: build-resources
+files:
+  - package.json
+  - dist/**/*.js
+  - assets/**/*
+# No native modules and no runtime dependencies to rebuild or collect.
+npmRebuild: false
+nodeGypRebuild: false
+# Never publish or write auto-update metadata: the release workflow uploads the files to a
+# draft GitHub release itself, and the game only checks for updates (no auto-update).
+publish: null
+extraResources:
+  - from: ../LICENSE
+    to: LICENSE.txt
+  - from: ../target/THIRD-PARTY-NOTICES-full.md
+    to: THIRD-PARTY-NOTICES.md
+
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  # Hand-hinted sizes from scripts/build-icon.mts, copied to <size>x<size>.png by scripts/dist.mts.
+  icon: build-resources/icons
+  category: Game;AudioVideo;
+  synopsis: Karaoke party game for UltraStar songs, with phones as microphones
+  description: >-
+    ultragecko plays your UltraStar song library on the big screen, scores up to four
+    singers, and turns guests' phones into microphones and song request remotes.
+  maintainer: Maximilian Walz <Maximilian-Walz@users.noreply.github.com>
+  vendor: ultragecko
+  desktop:
+    entry:
+      GenericName: Karaoke game
+      Keywords: karaoke;singing;UltraStar;party;microphone;
+  extraResources:
+    - from: ../target/dist/ultragecko
+      to: ultragecko
+
+appImage:
+  artifactName: ${productName}-${version}-${arch}.${ext}
+toolsets:
+  # The static AppImage runtime (electron-builder-binaries "appimage" 1.0.3, runtime 20251108):
+  # needs FUSE in the kernel (fusermount3) but no libfuse2, which Ubuntu 22.04 and later do not
+  # install by default. The legacy toolset ("0.0.0") would need `apt install libfuse2`.
+  appimage: "1.0.3"
+
+deb:
+  artifactName: ${productName}_${version}_${arch}.${ext}
+  # Debian packages carry their licence as /usr/share/doc/<package>/copyright.
+  fpm:
+    - ../LICENSE=/usr/share/doc/ultragecko/copyright
+  packageCategory: games
+  priority: optional
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: assets/icon.ico
+  extraResources:
+    - from: ../target/dist/ultragecko.exe
+      to: ultragecko.exe
+
+nsis:
+  artifactName: ${productName}-${version}-setup-${arch}.${ext}
+  # Per-user install without administrator rights; the folder can be changed.
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: ultragecko
+  # Settings, highscores and the song index stay when the game is uninstalled (README: Uninstall).
+  deleteAppDataOnUninstall: false

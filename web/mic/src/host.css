@@ -1,0 +1,67 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  background: #12141a;
+  color: #e8e8ee;
+}
+body {
+  margin: 0 auto;
+  padding: 1.5rem;
+  max-width: 70rem;
+}
+header {
+  display: flex;
+  gap: 1.5rem;
+  align-items: center;
+}
+#qr {
+  background: #fff;
+  border-radius: 0.5rem;
+  padding: 0.5rem;
+}
+h1 {
+  margin: 0 0 0.5rem;
+}
+a {
+  color: #7fc8ff;
+  font-size: 1.2rem;
+}
+.muted {
+  opacity: 0.6;
+}
+.mic {
+  margin-top: 1.5rem;
+  padding: 1rem;
+  border-radius: 0.75rem;
+  background: #1c1f28;
+}
+.mic h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.2rem;
+}
+.mic h2 small {
+  font-weight: 400;
+  opacity: 0.6;
+  font-size: 0.8rem;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+}
+.stats span {
+  display: block;
+  font-size: 0.75rem;
+  opacity: 0.6;
+}
+.stats b {
+  font-variant-numeric: tabular-nums;
+}
+canvas {
+  width: 100%;
+  height: 220px;
+  display: block;
+  background: #15171e;
+  border-radius: 0.5rem;
+}

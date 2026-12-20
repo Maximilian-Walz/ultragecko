@@ -1,0 +1,8 @@
+#TITLE:No End
+#ARTIST:Truncated
+#MP3:x.mp3
+#BPM:300
+: 0 4 0 cut
+: 4 4 0 off 
+- 10
+: 12 4 0 here

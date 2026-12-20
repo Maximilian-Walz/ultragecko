@@ -1,0 +1,299 @@
+/**
+ * Song select: the compact queue card (count, next song, who added it, the keys) and the
+ * queue manager overlay (host: reorder, remove, clear, sing an entry now).
+ */
+import { variantText, type QueueEntry, type QueueView } from "@ultragecko/pitch/queue.ts";
+import { api } from "../api";
+import type { InputEvent } from "../input";
+import { mics } from "../mics/manager";
+import { h, hueOf, initials } from "../ui/dom";
+import type { QueueClient } from "./client";
+import { KEYS } from "./keys";
+
+function cover(song: QueueEntry["song"], cls: string): HTMLElement {
+  const el = h("div", cls, h("span", {}, initials(song.artist, song.title)));
+  el.style.setProperty("--h", String(hueOf(song.artist + song.title)));
+  if (song.has_cover) {
+    const img = h("img", { alt: "", decoding: "async", loading: "lazy", src: api.coverUrl(song, 96) });
+    img.addEventListener("error", () => img.remove());
+    el.append(img);
+  }
+  return el;
+}
+
+/**
+ * The guests' QR code (the phone page's URL, the same code as on the microphones screen),
+ * tinted to sit quietly on the dark glass: dark modules on pale lavender, still a normal
+ * high-contrast code for phone cameras.
+ */
+function guestQr(cls: string): HTMLElement {
+  return h("div", `guest-qr ${cls}`, h("img", { src: "/qr.svg", alt: "QR code for guests", draggable: "false" }));
+}
+
+function guestUrl(): string {
+  return mics().phones.phoneUrl || "…";
+}
+
+/** Who added a guest's entry; nothing for songs added here (by the host). */
+function addedBy(e: QueueEntry): string {
+  return e.by_host ? "" : `added by ${e.added_by}`;
+}
+
+/** The small card in song select. */
+export class QueueIndicator {
+  readonly el = h("aside", "queue-card");
+  private message = h("p", "queue-msg");
+  private msgTimer = 0;
+
+  constructor(
+    client: QueueClient,
+    private readonly onOpen: () => void,
+    private readonly onNext: () => void,
+  ) {
+    this.el.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement).closest(".queue-next-btn")) this.onNext();
+      else this.onOpen();
+    });
+    client.subscribe((v) => this.render(v));
+    // The guests' URL arrives with the phone hub's first message.
+    let url = guestUrl();
+    mics().onChange(() => {
+      if (guestUrl() === url) return;
+      url = guestUrl();
+      if (this.last) this.render(this.last);
+    });
+  }
+
+  private last: QueueView | null = null;
+
+  set visible(v: boolean) {
+    this.el.hidden = !v;
+  }
+
+  /** A short note in the card (e.g. "Added to the queue"). */
+  flash(text: string, kind: "ok" | "error" = "ok"): void {
+    this.message.textContent = text;
+    this.message.className = `queue-msg ${kind}`;
+    this.message.hidden = false;
+    clearTimeout(this.msgTimer);
+    this.msgTimer = window.setTimeout(() => (this.message.hidden = true), 3000);
+  }
+
+  private render(v: QueueView): void {
+    this.last = v;
+    const next = v.entries[0];
+    const n = v.entries.length;
+    this.el.classList.toggle("empty", !next);
+    this.el.replaceChildren(
+      h(
+        "div",
+        "queue-card-head",
+        h("span", "queue-kicker", "Queue"),
+        h("span", "queue-count", n ? `${n} ${n === 1 ? "song" : "songs"}` : "empty"),
+        h("span", "queue-keys", h("kbd", {}, KEYS.add), " Add  ", h("kbd", {}, KEYS.open), " List"),
+      ),
+      next
+        ? h(
+            "div",
+            "queue-next",
+            cover(next.song, "queue-cover"),
+            h(
+              "div",
+              "queue-next-text",
+              h("p", "queue-next-label", "Next up"),
+              h("p", "queue-next-title", next.song.title),
+              h("p", "queue-next-meta", [next.song.artist, variantText(next.song.variant), addedBy(next)].filter(Boolean).join(" · ")),
+            ),
+            h("button", { class: "queue-next-btn", tabindex: -1 }, h("kbd", {}, KEYS.next), " Sing"),
+          )
+        : h(
+            "div",
+            "queue-join",
+            guestQr("small"),
+            h("p", "queue-empty-text", "Guests add songs from their phones: scan the code, or open ", h("span", "queue-url", guestUrl()), "."),
+          ),
+      this.message,
+    );
+    this.message.hidden = true;
+  }
+}
+
+/** Overlay listing the whole queue; the host can reorder, remove, clear or sing an entry. */
+export class QueueManager {
+  readonly el = h("div", "queue-manager");
+  private list = h("ol", "queue-list");
+  private index = 0;
+  private clearArmed = false;
+  private url = h("p", "queue-guests-url");
+  open = false;
+  private unsub: (() => void) | null = null;
+
+  constructor(
+    private readonly client: QueueClient,
+    private readonly onSing: (e: QueueEntry) => void,
+  ) {
+    this.el.hidden = true;
+    this.el.append(
+      h(
+        "div",
+        "queue-panel",
+        h("p", "queue-panel-title", "Song queue"),
+        h(
+          "div",
+          "queue-panel-body",
+          this.list,
+          h(
+            "aside",
+            "queue-guests",
+            guestQr("large"),
+            this.url,
+            h("p", "queue-guests-hint", "Guests scan this to add songs from their phones (same Wi-Fi)."),
+          ),
+        ),
+        h(
+          "p",
+          "key-hint queue-panel-hints",
+          h("kbd", {}, "↑↓"),
+          " Select  ",
+          h("kbd", {}, "Shift ↑↓"),
+          " Move  ",
+          h("kbd", {}, "Enter"),
+          " Sing now  ",
+          h("kbd", {}, "Backspace"),
+          " Remove  ",
+          h("kbd", {}, "Esc"),
+          " Close",
+        ),
+      ),
+    );
+    this.el.addEventListener("click", (e) => {
+      if (e.target === this.el) this.close();
+    });
+  }
+
+  show(): void {
+    this.url.textContent = guestUrl();
+    this.open = true;
+    this.el.hidden = false;
+    this.index = 0;
+    this.clearArmed = false;
+    this.unsub = this.client.subscribe(() => this.render());
+  }
+
+  close(): void {
+    this.open = false;
+    this.el.hidden = true;
+    this.unsub?.();
+    this.unsub = null;
+  }
+
+  /** Rows: the entries, then "Clear queue" (if any). */
+  private rows(): number {
+    const n = this.client.entries.length;
+    return n ? n + 1 : 0;
+  }
+
+  private render(): void {
+    const entries = this.client.entries;
+    this.index = Math.max(0, Math.min(this.index, this.rows() - 1));
+    if (!entries.length) {
+      this.list.replaceChildren(h("li", "queue-row none", `The queue is empty. ${KEYS.add} in song select adds the focused song; guests add songs from their phones.`));
+      return;
+    }
+    const rows = entries.map((e, i) =>
+      h(
+        "li",
+        { class: i === this.index ? "queue-row focused" : "queue-row", "data-id": e.id },
+        h("span", "queue-pos", String(i + 1)),
+        cover(e.song, "queue-cover"),
+        h(
+          "div",
+          "queue-row-text",
+          h("p", "queue-row-title", e.song.title),
+          h(
+            "p",
+            "queue-row-meta",
+            [e.song.artist, e.song.duet ? "Duet" : "", variantText(e.song.variant, e.song.duet ? ["Duet"] : [])].filter(Boolean).join(" · "),
+          ),
+        ),
+        h("span", "queue-row-by", e.by_host ? "" : e.added_by),
+      ),
+    );
+    rows.forEach((r, i) =>
+      r.addEventListener("click", () => {
+        if (this.index === i) this.onSing(entries[i]);
+        this.index = i;
+        this.render();
+      }),
+    );
+    const clear = h(
+      "li",
+      { class: this.index === entries.length ? "queue-row clear focused" : "queue-row clear" },
+      this.clearArmed ? "Press Enter again to clear the whole queue" : "Clear queue",
+    );
+    clear.addEventListener("click", () => {
+      this.index = entries.length;
+      this.confirm();
+    });
+    this.list.replaceChildren(...rows, clear);
+    this.list.querySelector(".focused")?.scrollIntoView({ block: "nearest" });
+  }
+
+  private confirm(): void {
+    const entries = this.client.entries;
+    if (this.index < entries.length) {
+      this.close();
+      this.onSing(entries[this.index]);
+    } else if (entries.length) {
+      if (!this.clearArmed) {
+        this.clearArmed = true;
+        this.render();
+      } else {
+        this.clearArmed = false;
+        void this.client.clear();
+      }
+    }
+  }
+
+  handleInput(e: InputEvent): boolean {
+    const entries = this.client.entries;
+    const focused = entries[this.index];
+    if (e.action !== "confirm") this.clearArmed = false;
+    switch (e.action) {
+      case "up":
+      case "down": {
+        const dir = e.action === "up" ? -1 : 1;
+        if (e.fine && focused) {
+          // Shift: move the entry.
+          const to = this.index + dir;
+          if (to >= 0 && to < entries.length) {
+            this.index = to;
+            void this.client.move(focused.id, to);
+          }
+        } else this.index = Math.max(0, Math.min(this.rows() - 1, this.index + dir));
+        break;
+      }
+      case "home":
+        this.index = 0;
+        break;
+      case "end":
+        this.index = Math.max(0, this.rows() - 1);
+        break;
+      case "backspace":
+        if (focused) void this.client.remove(focused.id);
+        break;
+      case "confirm":
+        this.confirm();
+        return true;
+      case "back":
+      case "queueOpen":
+        this.close();
+        return true;
+      default:
+        // Swallow everything else (typing must not reach the search behind the overlay).
+        return true;
+    }
+    this.render();
+    return true;
+  }
+}

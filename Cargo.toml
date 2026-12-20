@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/server", "crates/pitch-wasm", "crates/game-wasm"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+ultragecko-core = { path = "crates/core" }
+# Pinned exactly: must match the wasm-bindgen-cli version used by web/game-wasm.
+wasm-bindgen = "=0.2.130"
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+js-sys = "0.3"
+
+# Binaries for distribution: `cargo build --profile dist -p ultragecko-server`
+# (output in target/dist/). Same as release, without the ~4 MiB of symbols
+# (docs/performance.md); `cargo build --release` keeps them for backtraces.
+[profile.dist]
+inherits = "release"
+strip = "symbols"

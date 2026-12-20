@@ -1,0 +1,19 @@
+#TITLE:Garbage Lines
+#ARTIST:Messy
+#MP3:x.mp3
+#BPM:300
+#BPM:200
+#GAP:abc
+#YEAR:nineteen
+#TITLE no colon here
+- 0
+: 0 4 0 ok
+this is not a note
+: 4 -2 0 negative
+X 8 2 0 unknown type
+: 1.5 2 0 decimal beat
+: 10 2 0
+B 20 300
+P0
+: 12 0 0 zero
+E

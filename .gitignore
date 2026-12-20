@@ -1,0 +1,16 @@
+target/
+node_modules/
+dist/
+*.log
+/testdata/generated/
+/.certs/
+/songs/
+/.data/
+/library/
+/library-extras/
+__pycache__/
+# Built from crates/pitch-wasm by `pnpm wasm` / `pnpm build` (web/pitch/scripts/build-wasm.ts).
+/web/pitch/src/generated/
+# Desktop packages and their staged icons (pnpm dist; scripts/package-app.mts).
+/shell/release/
+/shell/build-resources/

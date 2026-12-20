@@ -1,0 +1,58 @@
+/**
+ * Microphones as the game sees them: local input channels (one per channel of a sound
+ * card, so a stereo karaoke receiver with two wireless mics on L/R is two mics) and
+ * phones connected through the server. See docs/mic-timing.md for the clock model.
+ */
+
+export type MicKind = "local" | "phone";
+
+/**
+ * One pitch frame, stamped on the *reference clock*: the render time (AudioContext
+ * seconds, the clock the song is scheduled on) of the music that was audible when the
+ * sound was captured. A frame sung exactly in time with the song therefore maps to the
+ * song position by plain playback arithmetic (`AudioEngine.songMsAtCtx`). Each source
+ * converts its own timestamps to this clock; what neither the browser nor the protocol
+ * reports (speaker/TV delay, acoustic path, unreported device buffering) remains and is
+ * the per-mic latency offset found by calibration.
+ */
+export interface MicFrame {
+  refCtx: number;
+  /** Fractional MIDI note, or null when unvoiced. */
+  midi: number | null;
+  /** RMS of the analysis window, linear full scale. */
+  level: number;
+}
+
+export interface MicInfo {
+  /** Stable key: `local:<device name>#<mono|L|R>` or `phone:<device id>`. */
+  key: string;
+  kind: MicKind;
+  /** Display name, e.g. "USB Audio Device · Left" or the phone's name. */
+  label: string;
+  connected: boolean;
+  /** Short status detail (sample rate, clock sync RTT, error). */
+  detail: string;
+  /** Local inputs: the device's display name (one device can give a Left and a Right mic). */
+  device?: string;
+  /** Local inputs: which channel of the device this mic is. */
+  channel?: "mono" | "L" | "R";
+  /** Local inputs that are not microphones (PulseAudio/PipeWire "Monitor of …" loopbacks). */
+  monitor?: boolean;
+}
+
+/** Live state for meters and indicators. */
+export interface MicLive {
+  /** Smoothed RMS level. */
+  level: number;
+  /** Latest voiced pitch and when (performance.now()) it was seen. */
+  midi: number | null;
+  /** performance.now() of the latest frame (0 = never). */
+  lastFrameAt: number;
+  /** performance.now() of the latest frame above the silence threshold. */
+  lastSoundAt: number;
+}
+
+export type FrameListener = (frames: MicFrame[]) => void;
+
+/** Level (RMS) below which a mic counts as silent (about -46 dBFS). */
+export const SILENCE_LEVEL = 0.005;
