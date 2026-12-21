@@ -62,6 +62,8 @@ ultragecko is early and under active development.
 ## Install
 
 Downloads are on the [releases page](https://github.com/Maximilian-Walz/ultragecko/releases).
+There is no release yet: the first test builds are in progress. Until then, build from source
+(see Development below).
 All releases are early test versions (marked "Pre-release"). Everything the game needs is in
 the download; there is nothing else to install. Each release has a `SHA256SUMS` file:
 `sha256sum -c SHA256SUMS --ignore-missing` checks what you downloaded.
