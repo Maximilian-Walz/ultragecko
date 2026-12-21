@@ -158,20 +158,21 @@ an AppArmor profile (`kernel.apparmor_restrict_unprivileged_userns=1`):
 
 ## Untested: Windows
 
-Nothing has run on Windows yet; the configuration and workflow are written from the
-documentation and by reading the code. Points to check on the first Windows build:
+The workflow's Windows job passes: `cargo test --workspace`, `pnpm wasm`, the typecheck, the
+unit tests, the web builds and `node scripts/*.mts` under Git Bash, and electron-builder
+produces the NSIS installer. The installer and the app have never been run on Windows; points
+to check on the first Windows machine:
 
-- the workflow's Windows job at all: `pnpm wasm`, the web builds and `node scripts/*.mts` under
-  Git Bash, `cargo install wasm-bindgen-cli` (slow the first time, then cached), and
-  `cargo test --workspace` (never run on Windows; a failure there blocks the release:
-  fix it, or for a first test release temporarily skip that step on Windows);
 - the NSIS installer: per-user install, shortcuts, icon (`assets/icon.ico` has 16–256 px),
   uninstall keeping `%APPDATA%\ultragecko`;
 - the server is found as `resources\ultragecko.exe` and started without a console window
   (`windowsHide`); shutdown by closing its stdin (`--exit-on-stdin-close`; `kill()` is
   TerminateProcess on Windows and only the last resort);
 - the Electron profile moved to `%APPDATA%\ultragecko\electron` (packaged Windows only);
-- the firewall prompt for the HTTPS listener on 0.0.0.0:8443, phones over Wi-Fi;
+- the firewall prompt for the HTTPS listener on 0.0.0.0:8443, phones over Wi-Fi; the shell
+  itself briefly listens on 0.0.0.0:8443 to see whether the port is free (`portFree` in
+  `shell/src/server.ts`), which may give a second prompt, for the game rather than the server
+  (both executables are named `ultragecko.exe`);
 - audio/video playback and microphones (WASAPI) in Electron on Windows (the codec spike was
   Linux only, `docs/spike-shell-playback.md`);
 - `shell.openExternal` for the releases page;

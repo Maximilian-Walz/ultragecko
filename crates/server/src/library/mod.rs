@@ -181,18 +181,31 @@ impl Library {
     /// another scan is already running. A panic while scanning ends the scan
     /// with an error; the library can be scanned again afterwards.
     pub fn scan_blocking(&self) -> anyhow::Result<Option<ScanReport>> {
-        if self.running.swap(true, Ordering::SeqCst) {
+        if !self.claim_scan() {
             return Ok(None);
         }
-        let _running = ClearOnDrop(&self.running);
+        self.scan_claimed().map(Some)
+    }
+
+    /// Marks a scan as running (and resets its progress), unless one is
+    /// running already. Done on the caller's thread, so that a scan started
+    /// in the background shows as running as soon as it was started.
+    fn claim_scan(&self) -> bool {
+        if self.running.swap(true, Ordering::SeqCst) {
+            return false;
+        }
         self.progress.files_found.store(0, Ordering::Relaxed);
         self.progress.to_parse.store(0, Ordering::Relaxed);
         self.progress.parsed.store(0, Ordering::Relaxed);
-        {
-            let mut s = self.lock_status();
-            s.started_at = Some(unix_now());
-            s.phase = Phase::Walking;
-        }
+        let mut s = self.lock_status();
+        s.started_at = Some(unix_now());
+        s.phase = Phase::Walking;
+        true
+    }
+
+    /// The scan after [`Library::claim_scan`]; clears the running flag.
+    fn scan_claimed(&self) -> anyhow::Result<ScanReport> {
+        let _running = ClearOnDrop(&self.running);
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
             schema::open(&self.db_path).and_then(|mut conn| scan::run(&mut conn, &self.roots, self))
         }))
@@ -215,7 +228,7 @@ impl Library {
                 Err(e) => s.last_error = Some(format!("{e:#}")),
             }
         }
-        result.map(Some)
+        result
     }
 
     /// Starts a scan on a background thread. Returns `false` if one is already running.
@@ -228,22 +241,27 @@ impl Library {
     /// it was cancelled). Afterwards, if a cover cache is set, makes the
     /// missing tile thumbnails in the background ([`Library::make_thumbnails`]).
     pub fn start_scan_then(self: &Arc<Self>, then: impl FnOnce(&Library) + Send + 'static) -> bool {
-        if self.running.load(Ordering::SeqCst) {
+        // Claimed here, not on the scan thread: a status request right after
+        // this returns must see the scan running, not the previous report.
+        if !self.claim_scan() {
             return false;
         }
         let lib = Arc::clone(self);
-        std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("library-scan".into())
             .spawn(move || {
-                let result = lib.scan_blocking();
-                let started = !matches!(result, Ok(None));
-                log_scan(result);
-                if started && !lib.is_cancelled() {
+                log_scan(lib.scan_claimed().map(Some));
+                if !lib.is_cancelled() {
                     then(&lib);
                     lib.make_thumbnails();
                 }
-            })
-            .is_ok()
+            });
+        if spawned.is_err() {
+            self.lock_status().phase = Phase::Idle;
+            self.running.store(false, Ordering::SeqCst);
+            return false;
+        }
+        true
     }
 
     /// Stops the running scan and thumbnail pass at their next check (used

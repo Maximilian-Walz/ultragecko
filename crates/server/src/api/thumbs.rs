@@ -183,7 +183,7 @@ fn make(src: &Path, width: u32, cache_dir: &Path, key: &str) -> anyhow::Result<O
         return Err(e);
     }
     let path = cache_dir.join(format!("{key}.{ext}"));
-    std::fs::rename(&tmp, &path)?;
+    crate::fsutil::rename_replacing(&tmp, &path)?;
     Ok(Some(Served {
         path,
         content_type: content_type.into(),

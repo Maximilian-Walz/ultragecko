@@ -230,7 +230,8 @@ fn run_file(
                         src.display()
                     ));
                 }
-                std::fs::rename(&tmp, &target).map_err(|e| format!("rename: {e}"))?;
+                crate::fsutil::rename_replacing(&tmp, &target)
+                    .map_err(|e| format!("rename: {e}"))?;
                 if let Some(st) = &pf.src_stamp {
                     set_mtime(&target, st.mtime_ns);
                 }
@@ -244,7 +245,8 @@ fn run_file(
                     return Err(format!("{chart} was modified after planning"));
                 }
                 std::fs::write(&tmp, &bytes).map_err(|e| format!("write: {e}"))?;
-                std::fs::rename(&tmp, &target).map_err(|e| format!("rename: {e}"))?;
+                crate::fsutil::rename_replacing(&tmp, &target)
+                    .map_err(|e| format!("rename: {e}"))?;
                 Ok(sha)
             }
             Action::Convert {
@@ -300,7 +302,8 @@ fn run_file(
                         copy_hashed(src, &keep).map_err(|e| format!("keep original: {e}"))?;
                     }
                 }
-                std::fs::rename(&tmp, &target).map_err(|e| format!("rename: {e}"))?;
+                crate::fsutil::rename_replacing(&tmp, &target)
+                    .map_err(|e| format!("rename: {e}"))?;
                 probe::hash_file(&target).map_err(|e| e.to_string())
             }
         }
@@ -488,7 +491,9 @@ fn copy_duplicates(
                     continue;
                 }
                 let tmp = tmp_name(&target);
-                match copy_hashed(&src, &tmp).and_then(|_| std::fs::rename(&tmp, &target)) {
+                match copy_hashed(&src, &tmp)
+                    .and_then(|_| crate::fsutil::rename_replacing(&tmp, &target))
+                {
                     Ok(()) => n += 1,
                     Err(e) => failed.push((target.display().to_string(), e.to_string())),
                 }

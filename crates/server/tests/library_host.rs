@@ -109,8 +109,10 @@ async fn id_of(app: &Router, title: &str) -> String {
     page["items"][0]["id"].as_str().unwrap().to_string()
 }
 
+/// The path as the server reports and saves it (on Windows without the
+/// `\\?\` prefix `canonicalize` adds).
 fn canonical(p: &Path) -> String {
-    p.canonicalize().unwrap().display().to_string()
+    library_host::canonical(p).display().to_string()
 }
 
 fn index_files(data: &Path) -> Vec<PathBuf> {
@@ -201,7 +203,7 @@ async fn first_start_has_no_library_until_one_is_chosen_and_saved() {
     assert_eq!(titles(&s.app).await, ["Alpha One", "Alpha Two"]);
     assert_eq!(
         library_host::load_saved(&data),
-        Some(lib_a.canonicalize().unwrap())
+        Some(library_host::canonical(&lib_a))
     );
     assert_eq!(index_files(&data).len(), 1);
     drop(s);
@@ -222,7 +224,7 @@ async fn command_line_library_overrides_the_saved_one_for_one_run() {
     song(&lib_a, "a", "Alpha");
     song(&lib_b, "b1", "Bravo One");
     song(&lib_b, "b2", "Bravo Two");
-    library_host::save(&data, &lib_a.canonicalize().unwrap()).unwrap();
+    library_host::save(&data, &library_host::canonical(&lib_a)).unwrap();
 
     let s = start(&Config {
         data_dir: data.clone(),
@@ -237,7 +239,7 @@ async fn command_line_library_overrides_the_saved_one_for_one_run() {
     // The saved choice is untouched.
     assert_eq!(
         library_host::load_saved(&data),
-        Some(lib_a.canonicalize().unwrap())
+        Some(library_host::canonical(&lib_a))
     );
     drop(s);
 
@@ -302,7 +304,10 @@ async fn switching_libraries_swaps_index_and_cleans_the_queue() {
     song(&lib_a, "shared", "Shared Song");
     song(&lib_b, "only-b", "Only In B");
     song(&lib_b, "shared copy", "Shared Song");
-    library_host::save(&data, &lib_a).unwrap();
+    // Saved as the server saves a chosen folder: canonical. (On Windows the
+    // temporary folder may be named in its 8.3 form, `RUNNER~1`, which
+    // would hash to a different index than the long form chosen below.)
+    library_host::save(&data, &library_host::canonical(&lib_a)).unwrap();
 
     let s = start(&Config {
         data_dir: data.clone(),
@@ -343,7 +348,7 @@ async fn switching_libraries_swaps_index_and_cleans_the_queue() {
     assert_eq!(titles(&s.app).await, ["Only In B", "Shared Song"]);
     assert_eq!(
         library_host::load_saved(&data),
-        Some(lib_b.canonicalize().unwrap())
+        Some(library_host::canonical(&lib_b))
     );
     assert_eq!(index_files(&data).len(), 2, "one index per library");
 

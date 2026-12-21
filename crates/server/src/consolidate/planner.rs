@@ -2405,7 +2405,7 @@ pub fn write_plan(plan: &Plan, plan_dir: &Path) -> anyhow::Result<()> {
     use std::io::Write;
     w.flush()?;
     drop(w);
-    std::fs::rename(&tmp, plan_dir.join("plan.json"))?;
+    crate::fsutil::rename_replacing(&tmp, &plan_dir.join("plan.json"))?;
     Ok(())
 }
 

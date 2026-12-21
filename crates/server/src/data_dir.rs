@@ -70,13 +70,17 @@ mod tests {
             resolve("linux", env(&[("HOME", "/home/a")])),
             Some(PathBuf::from("/home/a/.local/share/ultragecko"))
         );
-        assert_eq!(
-            resolve(
-                "linux",
-                env(&[("HOME", "/home/a"), ("XDG_DATA_HOME", "/x/data")])
-            ),
-            Some(PathBuf::from("/x/data/ultragecko"))
-        );
+        // XDG_DATA_HOME must be absolute, and "/x/data" is absolute only on
+        // Unix hosts (Windows wants a drive), where that branch runs anyway.
+        if cfg!(unix) {
+            assert_eq!(
+                resolve(
+                    "linux",
+                    env(&[("HOME", "/home/a"), ("XDG_DATA_HOME", "/x/data")])
+                ),
+                Some(PathBuf::from("/x/data/ultragecko"))
+            );
+        }
         // A relative XDG_DATA_HOME is invalid by the spec and ignored.
         assert_eq!(
             resolve("linux", env(&[("HOME", "/h"), ("XDG_DATA_HOME", "rel")])),
