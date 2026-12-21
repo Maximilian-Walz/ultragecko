@@ -21,6 +21,10 @@ start/seek/pause segments: song position `songMs` was rendered at `ctxStart` unt
 `ctxEnd`). So a frame that arrives late (phones) or was captured just before a seek or a
 pause still maps to the song position that was playing when it was sung, and frames
 captured while nothing was playing map to nothing. Arrival time never enters scoring.
+The quick start's hand-over from the decoded head to the whole buffer
+(`docs/game-ui.md`, "Sing screen timing model") adds no segment: it happens at an exact
+sample frame on the same context timeline, so the segment just continues. Start times
+and offsets are whole sample frames, so playback copies samples without interpolation.
 
 The display clock (A/V offset) is not involved: it shifts what is *drawn*, not what is
 heard.

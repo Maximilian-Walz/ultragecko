@@ -12,7 +12,7 @@ import type { GameSong, LineResult, ScoreSummary } from "@ultragecko/game-wasm";
 import { api, type SongDetail } from "../api";
 import type { InputEvent } from "../input";
 import { mics } from "../mics/manager";
-import { AudioEngine } from "../playback/audio-engine";
+import { AudioEngine, type LoadResult } from "../playback/audio-engine";
 import { audioContext, OffsetClock } from "../playback/clock";
 import { settings, type Difficulty } from "../settings";
 import { Background } from "../sing/background";
@@ -96,6 +96,8 @@ export interface SingOptions {
   startAt?: (screen: SingScreen) => Promise<number | undefined>;
   /** Voice per player (duets); skips the parts panel. */
   tracks?: number[];
+  /** false: decode the whole audio file before starting (the perf harness compares). */
+  quickStart?: boolean;
 }
 
 type State = "loading" | "parts" | "error" | "playing" | "paused" | "finished";
@@ -165,9 +167,16 @@ export class SingScreen implements Screen {
   private hudTimer = 0;
   private abort = new AbortController();
   /** Loading steps, ms from the start of loading (read by shell/e2e/perf.mts). */
-  readonly loadTimes: Partial<Record<"detailMs" | "chartMs" | "audioFetchMs" | "audioDecodeMs" | "readyMs" | "playingMs", number>> = {};
+  readonly loadTimes: Partial<
+    Record<"detailMs" | "chartMs" | "audioFetchMs" | "audioDecodeMs" | "readyMs" | "playingMs" | "audioCompleteMs" | "audioFullDecodeMs", number>
+  > = {};
+  /** How the audio was loaded for the start (head or whole file; perf harness, tests). */
+  audioStart: LoadResult | null = null;
   private startMs = 0;
+  /** Where the song ends: #END, else the audio's end (Infinity until the whole audio is decoded). */
   private endMs = Infinity;
+  /** #END if the chart has one (after the start), else Infinity. */
+  private chartEndMs = Infinity;
   private titleUntil = 0;
   private resizeObs = new ResizeObserver(() => this.renderer?.resize());
   private sources: MicPitchSource[] = [];
@@ -212,7 +221,8 @@ export class SingScreen implements Screen {
     clearInterval(this.hudTimer);
     this.abort.abort();
     this.resizeObs.disconnect();
-    this.engine.stop();
+    // Drops the decoded song (and ignores a decode still running).
+    this.engine.release();
     this.background?.dispose();
     this.disposeScoring();
     this.gameSong?.free();
@@ -247,27 +257,33 @@ export class SingScreen implements Screen {
         };
       }
       this.showCard(this.buildTitleCard(song, true));
-      try {
-        const { fetchMs, decodeMs } = await this.engine.load(song.media.audio.url, this.abort.signal);
-        lt.audioFetchMs = fetchMs;
-        lt.audioDecodeMs = decodeMs;
-      } catch (e) {
-        if (e instanceof Error && (e.name === "EncodingError" || /decode audio/i.test(e.message))) {
-          const file = song.media.audio.declared;
-          throw new Error(`The audio file “${file}” is in a format the player can't decode.`);
-        }
-        throw e;
-      }
+      // Starts from the audio's head while the rest decodes (AudioEngine.load); the
+      // song's length is known once the whole file is decoded (audioComplete).
+      const fromMs = this.opts.fromMs ?? timeline.startMs;
+      const audio = await this.engine.load(song.media.audio.url, {
+        signal: this.abort.signal,
+        fromMs,
+        roughLengthMs: Math.max(timeline.lastNoteMs, timeline.endMs ?? 0),
+        codec: song.audio_codec,
+        quickStart: this.opts.quickStart,
+      });
+      this.audioStart = audio;
+      lt.audioFetchMs = audio.fetchMs;
+      lt.audioDecodeMs = audio.decodeMs;
       this.gameSong = await gameSong;
       await loadFonts();
       if (this.abort.signal.aborted) return;
       const audioEnd = this.engine.durationMs;
-      this.startMs = Math.max(0, Math.min(this.opts.fromMs ?? timeline.startMs, audioEnd - 1000));
-      const chartEnd = timeline.endMs && timeline.endMs > this.startMs ? timeline.endMs : Infinity;
-      this.endMs = Math.min(audioEnd, this.opts.toMs ?? chartEnd);
-      this.renderer = new SingRenderer(this.canvas, timeline, this.players, this.startMs, this.endMs);
+      this.startMs = Math.max(0, Math.min(fromMs, audioEnd - 1000));
+      this.chartEndMs = timeline.endMs && timeline.endMs > this.startMs ? timeline.endMs : Infinity;
+      this.endMs = Math.min(audioEnd, this.opts.toMs ?? this.chartEndMs);
+      this.renderer = new SingRenderer(this.canvas, timeline, this.players, this.startMs, this.shownEndMs());
       this.resizeObs.observe(this.canvas);
       this.renderer.resize();
+      this.engine.complete.then(
+        () => this.audioComplete(t0),
+        (e) => this.fail(e),
+      );
       if (timeline.tracks.length > 1 && !this.opts.tracks) {
         this.showCard(null);
         await this.chooseParts();
@@ -279,15 +295,49 @@ export class SingScreen implements Screen {
       await this.start(this.startMs);
       lt.playingMs = performance.now() - t0;
     } catch (e) {
-      if (this.abort.signal.aborted) return;
-      this.state = "error";
-      this.background?.dispose();
-      this.background = null;
-      const msg = e instanceof Error ? e.message : String(e);
-      this.showCard(
-        h("div", "sing-error", h("h2", {}, "Can't play this song"), h("p", {}, msg), h("p", "key-hint", h("kbd", {}, "Esc"), " Back")),
-      );
+      this.fail(e);
     }
+  }
+
+  /** The whole audio file is decoded: the song's real end is known now. */
+  private audioComplete(t0: number): void {
+    if (this.abort.signal.aborted) return;
+    this.loadTimes.audioCompleteMs = performance.now() - t0;
+    this.loadTimes.audioFullDecodeMs = this.engine.handover?.fullDecodeMs;
+    this.endMs = Math.min(this.engine.durationMs, this.opts.toMs ?? this.chartEndMs);
+    this.renderer?.setEnd(this.shownEndMs());
+  }
+
+  /**
+   * The end shown in the song overview and pause menu: the real end once known, else an
+   * estimate from the chart (only for the first seconds, while the audio decodes).
+   */
+  private shownEndMs(): number {
+    if (Number.isFinite(this.endMs)) return this.endMs;
+    const t = this.timeline;
+    return Math.max(this.startMs + 1000, (t?.lastNoteMs ?? 0) + 5000);
+  }
+
+  /** Loading or decoding failed: the error card (Esc goes back). */
+  private fail(e: unknown): void {
+    if (this.abort.signal.aborted || this.state === "error" || this.state === "finished") return;
+    this.state = "error";
+    this.engine.stop();
+    this.background?.dispose();
+    this.background = null;
+    this.pauseMenu?.remove();
+    this.pauseMenu = null;
+    this.pauseChip?.remove();
+    this.pauseChip = null;
+    this.partsPanel?.remove();
+    this.partsPanel = null;
+    let msg = e instanceof Error ? e.message : String(e);
+    if (e instanceof Error && (e.name === "EncodingError" || /decode audio/i.test(e.message))) {
+      msg = `The audio file “${this.song?.media.audio?.declared ?? ""}” is in a format the player can't decode.`;
+    }
+    this.showCard(
+      h("div", "sing-error", h("h2", {}, "Can't play this song"), h("p", {}, msg), h("p", "key-hint", h("kbd", {}, "Esc"), " Back")),
+    );
   }
 
   // --- scoring ---------------------------------------------------------------------------
@@ -703,7 +753,7 @@ export class SingScreen implements Screen {
         "pause-panel",
         h("h2", "pause-title", "Paused"),
         h("p", "pause-song", `${this.song?.title ?? ""} · ${this.song?.artist ?? ""}`),
-        h("p", "pause-time", `${formatTime(t - this.startMs)} / ${formatTime(this.endMs - this.startMs)}`),
+        h("p", "pause-time", `${formatTime(t - this.startMs)} / ${formatTime(this.shownEndMs() - this.startMs)}`),
         h(
           "ul",
           "menu-list",

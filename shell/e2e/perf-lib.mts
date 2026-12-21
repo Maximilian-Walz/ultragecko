@@ -3,8 +3,9 @@
  * Electron launcher. Linux only for the /proc readings (other platforms print "–").
  */
 import { _electron as electron, type ElectronApplication, type Page, type CDPSession } from "playwright-core";
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { createServer } from "node:net";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -284,6 +285,169 @@ export async function launch(opts: {
           /* gone */
         }
       }
+      if (srvPid) {
+        for (let i = 0; i < 30; i++) {
+          try {
+            process.kill(srvPid, 0);
+          } catch {
+            break;
+          }
+          await sleep(100);
+          if (i === 29) process.kill(srvPid, "SIGKILL");
+        }
+      }
+    },
+  };
+}
+
+/**
+ * A game started without Playwright, driven over a plain DevTools connection that never
+ * enables the Network domain. Measured: with Playwright attached, Chromium's DevTools
+ * network agent keeps a copy of every response body in the renderer (each 6 MiB audio
+ * fetch left 8.4 MiB until a cap of ~175 MiB), which a real session does not have; memory
+ * over many songs is therefore measured this way (e2e/soak.mts).
+ */
+export interface RawLaunched {
+  pid: number;
+  srvPid: number | null;
+  /** Evaluates a page expression (promises awaited) and returns its JSON value. */
+  evaluate<T = unknown>(expr: string): Promise<T>;
+  /** A raw DevTools command on the page. */
+  send<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T>;
+  /** The game's processes by type (from /proc): renderer, gpu, audio, utility, browser. */
+  processes(): { type: string; pid: number }[];
+  close(): Promise<void>;
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const port = (srv.address() as { port: number }).port;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+function children(pid: number): number[] {
+  const out: number[] = [];
+  for (const d of readdirSync("/proc")) {
+    if (!/^\d+$/.test(d)) continue;
+    try {
+      const st = readFileSync(`/proc/${d}/stat`, "utf8");
+      if (Number(st.slice(st.lastIndexOf(")") + 2).split(" ")[1]) === pid) out.push(Number(d));
+    } catch {
+      /* gone */
+    }
+  }
+  return out;
+}
+
+export async function launchRaw(opts: { library: string; dataDir: string; size?: string; fakeMic?: boolean; args?: string[] }): Promise<RawLaunched> {
+  const port = await freePort();
+  const child = spawn(
+    require("electron") as unknown as string,
+    [
+      SHELL_DIR,
+      "--automation",
+      "--library",
+      path.resolve(opts.library),
+      "--data-dir",
+      opts.dataDir,
+      "--inactive",
+      `--window-size=${opts.size ?? "1920x1080"}`,
+      ...(opts.fakeMic ? ["--use-fake-device-for-media-stream"] : []),
+      "--mute-audio",
+      `--server-bin=${RELEASE_BIN}`,
+      `--remote-debugging-port=${port}`,
+      ...(opts.args ?? []),
+    ],
+    { cwd: SHELL_DIR, stdio: "ignore" },
+  );
+  const pid = child.pid!;
+  let target: { webSocketDebuggerUrl: string } | undefined;
+  for (let i = 0; i < 300 && !target; i++) {
+    await sleep(200);
+    try {
+      const list = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[];
+      target = list.find((t) => t.type === "page" && /^https?:/.test(t.url) && /automation=1/.test(t.url));
+    } catch {
+      /* not up yet */
+    }
+  }
+  if (!target) {
+    child.kill("SIGKILL");
+    throw new Error("the game window did not come up");
+  }
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((r, j) => {
+    ws.addEventListener("open", r);
+    ws.addEventListener("error", j);
+  });
+  let id = 0;
+  const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  ws.addEventListener("message", (e) => {
+    const m = JSON.parse(String(e.data)) as { id?: number; result?: unknown; error?: { message: string } };
+    const p = m.id !== undefined ? pending.get(m.id) : undefined;
+    if (!p) return;
+    pending.delete(m.id!);
+    if (m.error) p.reject(new Error(m.error.message));
+    else p.resolve(m.result);
+  });
+  const send = <T,>(method: string, params: Record<string, unknown> = {}) =>
+    new Promise<T>((resolve, reject) => {
+      const i = ++id;
+      pending.set(i, { resolve: resolve as (v: unknown) => void, reject });
+      ws.send(JSON.stringify({ id: i, method, params }));
+    });
+  // As Playwright does: an inactive window (--inactive) on Wayland gets no animation
+  // frames otherwise (measured: 1 frame/s, then 58 with it).
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  let srvPid: number | null = null;
+  for (let i = 0; i < 50 && !srvPid; i++) {
+    srvPid = serverPid(pid);
+    if (!srvPid) await sleep(100);
+  }
+  return {
+    pid,
+    srvPid,
+    send,
+    async evaluate<T>(expr: string): Promise<T> {
+      const r = await send<{ result: { value: T }; exceptionDetails?: { exception?: { description?: string }; text: string } }>("Runtime.evaluate", {
+        expression: expr,
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+      return r.result.value;
+    },
+    processes() {
+      const out: { type: string; pid: number }[] = [{ type: "browser", pid }];
+      const walk = (p: number) => {
+        for (const c of children(p)) {
+          let cmd = "";
+          try {
+            cmd = readFileSync(`/proc/${c}/cmdline`, "utf8");
+          } catch {
+            continue;
+          }
+          const t = /--type=([a-z-]+)/.exec(cmd)?.[1];
+          if (t === "renderer") out.push({ type: "renderer", pid: c });
+          else if (t === "gpu-process") out.push({ type: "gpu", pid: c });
+          else if (t === "utility") out.push({ type: /audio/i.test(cmd) ? "audio" : "utility", pid: c });
+          else if (t) out.push({ type: t, pid: c });
+          walk(c);
+        }
+      };
+      walk(pid);
+      return out;
+    },
+    async close() {
+      ws.close();
+      child.kill("SIGTERM");
+      for (let i = 0; i < 100 && child.exitCode === null && child.signalCode === null; i++) await sleep(100);
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
       if (srvPid) {
         for (let i = 0; i < 30; i++) {
           try {

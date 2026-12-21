@@ -952,7 +952,7 @@ async function main(): Promise<void> {
     await search(page, SONG);
     await page.keyboard.press("Enter");
     await waitOrFail(page, "window.ugApp.current?.state === 'playing'", `"${SONG}" playing`, 30_000);
-    await page.evaluate(`(() => { const s = window.ugApp.current; return s.engine.seek(Math.min(s.engine.durationMs, s.endMs) - 4000); })()`);
+    await page.evaluate(`(async () => { const s = window.ugApp.current; await s.engine.complete; return s.engine.seek(Math.min(s.engine.durationMs, s.endMs) - 4000); })()`);
     const results = await waitFor(page, `${screenName} === 'results'`, 15_000);
     check(!!results, "end of song shows results");
     await sleep(500);
@@ -965,7 +965,7 @@ async function main(): Promise<void> {
     await search(page, SONG);
     await page.keyboard.press("Enter");
     await waitOrFail(page, "window.ugApp.current?.state === 'playing'", `"${SONG}" playing`, 30_000);
-    await page.evaluate(`(() => { const s = window.ugApp.current; return s.engine.seek(Math.min(s.engine.durationMs, s.endMs) - 2000); })()`);
+    await page.evaluate(`(async () => { const s = window.ugApp.current; await s.engine.complete; return s.engine.seek(Math.min(s.engine.durationMs, s.endMs) - 2000); })()`);
     const caught = await waitFor<boolean>(page, "(() => { const a = window.ugApp.current?.music?.audio; if (a) window.__ra = a; return !!a; })()", 20_000);
     await page.keyboard.press("Enter");
     check(!!caught, "the results music starts");

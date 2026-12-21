@@ -20,8 +20,10 @@
     "sing-e2e": "tsc -p . && node e2e/sing-e2e.mts",
     "queue-e2e": "tsc -p . && node e2e/queue-e2e.mts",
     "library-e2e": "tsc -p . && node e2e/library-e2e.mts",
+    "audio-head-e2e": "tsc -p . && node e2e/audio-head-e2e.mts",
     "package-check": "node e2e/package-check.mts",
     "perf": "tsc -p . && node e2e/perf.mts",
+    "soak": "tsc -p . && node e2e/soak.mts",
     "screenshots": "tsc -p . && node e2e/screenshots.mts",
     "hero": "node e2e/hero.mts"
   },

@@ -127,6 +127,7 @@ async function measureSong(
     const sync = bg?.sync;
     if (!video || !sync) throw new Error(`no video (${bg?.videoProblem ?? bg?.kind})`);
     r.videoGapMs = sync.opts.videoGapMs;
+    await screen.engine.complete; // the song's length is known once the whole file is decoded
     const at = Math.min(o.atS * 1000, screen.engine.durationMs - (o.seconds + o.warmup + 5) * 1000);
     await screen.engine.seek(Math.max(at, 0));
     await sleep(o.warmup * 1000);

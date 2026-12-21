@@ -18,6 +18,7 @@ fixes in this document.
 | first scan of the library, cold disk cache | 942 ms | 440 ms |
 | cover request p95 (server, sequential) | 42–46 ms | 5–11 ms |
 | phone: wss connect → welcome | 50 ms | 6 ms |
+| song start (Enter → playing), ~4 min song / 16.5 min song | 611 / 3,393 ms | 104 / 122 ms |
 
 What was already good: the server is ready about 15 ms after it starts. The grid is up
 320–340 ms after launch, even during a first scan. Singing keeps a steady frame rate with
@@ -26,10 +27,12 @@ songs. A phone costs about 0.2% of one core.
 
 What is still slow, with recommendations below:
 
-- Starting a song decodes the whole audio file first. That takes 0.6–0.9 s for a
-  4-minute song and 3.3 s for a 16-minute one.
+- Songs now start from their first ~20 s while the rest decodes ("Quick song start"); a
+  song whose `#START` lies far into the file still decodes up to there first.
 - When the window is minimised or hidden, scoring and the end of the song stall.
-- The renderer grows about 20–30 MiB per song played.
+- Memory levels off over an evening: 40 songs in a row add 58 MiB to the renderer, most
+  of it in the first 10 songs (see "Memory over 40 songs"). The 20–30 MiB per song seen
+  earlier came from the test harness, not the game.
 
 ## Environment
 
@@ -184,21 +187,42 @@ Loopback, keep-alive, complete index; values are ms.
 
 ### Song start
 
-ms from `sing()`, which is what Enter does; 1 player.
+ms from `sing()`, which is what Enter does; 1 player; median [min–max] of 3 runs. "Whole
+first" is the same build started with `quickStart: false`, which decodes the whole file
+before playing as the game did before the quick start (it matches the earlier
+measurements: 563–584 ms of `decodeAudioData` for the ~4 min song with video, 3,327–3,349
+ms for the longest).
 
-| song | decoded PCM | detail | chart | audio fetch | decodeAudioData | ready | first video frame | renderer +MiB |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| short (27 s), video | 10 MiB | 3–6 | 10–15 | 6–11 | 84 | 105 | 43–110 | 21 |
-| ~4 min, video | 87 MiB | 5–12 | 41–44 | 51–56 | 563–584 | 630–650 | 31–51 | 113 |
-| ~4 min, no video | 80 MiB | 12 | 17 | 35 | 790 | 847 | – | 100 |
-| ~4 min, 1080p H.264 video | 86 MiB | 14 | 18 | 45 | 830 | 893 | 89 | 131 |
-| longest (16.5 min), video | 362 MiB | 7–39 | 46 | 80–86 | 3,327–3,349 | 3,417–3,476 | 63–98 | 372 |
+| song | audio file | start from | Enter → playing, quick | Enter → playing, whole first | decode before start, quick | whole file decoded (background) | first video frame, quick / whole first |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| short (27 s), video | 0.4 MiB | whole file (short) | 114 [84–142] | 88 [85–90] | 60 | 110 | 44 / 85 |
+| ~4 min, video | 6.3 MiB | head, 0.58 MiB | 104 [86–125] | 611 [593–623] | 65 | 610 | 20 / 16 |
+| ~4 min, no video | 3.3 MiB | head, 0.31 MiB | 102 [99–107] | 829 [822–846] | 75 | 824 | – |
+| ~4 min, 1080p H.264 video, `#START` at 70 s | 3.6 MiB | head, 1.48 MiB | 420 [407–423] | 883 [881–899] | 367 | 900 | 69 / 65 |
+| longest (16.5 min), video | 15.1 MiB | head, 0.31 MiB | 122 [119–122] | 3,393 [3,367–3,400] | 79 | 3,421 | 137 / 26 |
 
-- **Where the time goes.** `decodeAudioData` decides the start time. An `<audio>` element
-  given the same file reaches "playing" in 6–12 ms for every song (see the first
-  recommendation).
-- **Everything else.** The detail, chart, title card and the first video frame together
-  stay under 100 ms.
+Memory and frames over the first 5 s (the whole file decodes in the background meanwhile):
+
+| song | decoded PCM | renderer peak RSS above song select, quick / whole first | renderer +MiB after 5 s, quick / whole first | frame p99 / max ms, quick | frame p99 / max ms, whole first |
+| --- | --- | --- | --- | --- | --- |
+| short (27 s), video | 10 MiB | 36 / 30 | 31 / 21 | 19 / 36 | 19 / 21 |
+| ~4 min, video | 87 MiB | 238 / 213 | 121 / 108 | 19 / 128 | 20 / 87 |
+| ~4 min, no video | 80 MiB | 188 / 178 | 90 / 82 | 20 / 52 | 19 / 68 |
+| ~4 min, 1080p H.264 video | 86 MiB | 245 / 211 | 160 / 130 | 20 / 72 | 20 / 87 |
+| longest (16.5 min), video | 362 MiB | 793 / 747 | 392 / 376 | 22 / 259 | 19 / 243 |
+
+- **Where the time goes now.** The head's decode (60–80 ms for 20 s of audio) decides the
+  start. A late `#START` needs a longer head, because a prefix always decodes from the
+  file's start (the 1080p song above: 90 s of head, 367 ms). Short songs decode whole.
+- **Memory.** Peak renderer memory is 10–46 MiB higher than with the whole file first:
+  the head's PCM and a copy of its bytes exist next to the whole decode for a moment. What
+  stays after the hand-over is the same (the head is dropped). The peak is well above the
+  PCM size either way: Chromium's decoder holds intermediate buffers while decoding.
+- **Frames.** The p99 is unchanged while the whole file decodes on a background thread.
+  The worst frame of the first 5 s is the start itself (title card, video start) in both
+  modes; a few single frames of 50–260 ms occur in both.
+- An `<audio>` element given the same file reaches "playing" in 5–11 ms; the quick start
+  keeps the sample-exact AudioBuffer clock for 60–110 ms more.
 
 ### Singing: five songs in a row
 
@@ -214,19 +238,76 @@ both channels of a fake microphone, effects on) and video, then returns to song 
 | finish → results / results → song select | 3–23 / 7–18 ms |
 | JS heap after each song (after GC) | 3.2 → 3.4 MiB, flat |
 | DOM nodes / event listeners after each song | 600 / 124, flat |
-| renderer working set | 182 → 347 MiB over 5 songs |
+| renderer working set | 182 → 347 MiB over 5 songs (inflated by Playwright, see below) |
 
 - **Frame pacing.** The frame p50 of 17.2 ms (58 Hz) is the compositor's pacing on this
   display, which runs at 59.96 Hz. It is the same in song select, so it is not caused by
   the game.
-- **Renderer growth.**
-  - The renderer grows by about 20–30 MiB per song. A separate run of 9 songs went from
-    180 to 402 MiB.
-  - Heap snapshots show no AudioBuffers, video elements or canvases left behind.
-  - Decoding audio alone, with nothing kept, leaves about 9 MiB of native memory per
-    decode. Each video element leaves about 7 MiB until it levels off.
-  - This is allocator retention inside Chromium, not a leak in the app (see the
-    recommendations).
+- **Renderer growth.** This run grows the renderer by 20–30 MiB per song, but that is
+  the harness: with Playwright attached, Chromium's DevTools network agent keeps a copy of
+  every response body (each audio file) in the renderer, up to a cap of about 175 MiB.
+  Without Playwright the game stays flat; see "Memory over 40 songs".
+
+### Memory over 40 songs
+
+`pnpm soak --library DIR` (`shell/e2e/soak.mts`): 40 songs in a row, chosen at random
+from the library (seed 1), each picked in song select (the preview plays) and started
+with Enter, 4 players on a fake microphone, effects on, video where the song has it.
+10 songs play in full (up to 5.5 min); the others play 30 s, then seek to 30 s before
+the end and finish there. After the results the run waits 4 s and returns to song
+select. After each song, with a forced GC, it records every process's memory from
+`/proc/<pid>/smaps_rollup`, the JS heap, live objects (`Runtime.queryObjects`), DOM
+counters, open file descriptors and Web Audio underruns. 75 minutes in all.
+
+The game is started without Playwright and driven over a plain DevTools connection
+(`perf-lib.mts`, `launchRaw`). A first run with Playwright grew the renderer by about 30
+MiB per song for 7 songs and then stayed at 375–396 MiB. Isolated, the growth was all in
+`fetch`: with Playwright attached, each fetch of a 6.3 MiB audio file left 8.4 MiB in the
+renderer (PartitionAlloc, not freed by GC or a memory-pressure signal) until about 21
+fetches; the same loop without Playwright left nothing (39 → 40 MiB over 12 fetches).
+Neither `cache: "no-store"` nor reading the body as a stream changed it with Playwright.
+A real session has no DevTools attached.
+
+![Memory over 40 songs](soak-memory.svg)
+
+| after song | renderer RSS / PSS / private MiB | GPU RSS | server RSS | JS heap MiB | DOM nodes / listeners | AudioBuffers |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 (song select) | 166 / 104 / 77 | 289 | 62 | 1.8 | 624 / 127 | 0 |
+| 1 | 173 / 112 / 86 | 287 | 74 | 3.1 | 264 / 43 | 1 (0.2 MiB) |
+| 10 | 199 / 137 / 111 | 291 | 83 | 3.7 | 284 / 46 | 1 |
+| 20 | 209 / 146 / 120 | 292 | 88 | 4.0 | 250 / 40 | 1 |
+| 30 | 214 / 152 / 125 | 293 | 89 | 4.6 | 250 / 40 | 1 |
+| 40 | 224 / 161 / 133 | 295 | 90 | 5.1 | 268 / 43 | 1 |
+
+Linear fit, MiB per song:
+
+| series | all 40 | songs 1–20 | songs 21–40 | last 10 |
+| --- | --- | --- | --- | --- |
+| renderer private | 0.81 | 1.28 | 0.70 | 0.41 |
+| renderer RSS | 0.85 | 1.34 | 0.79 | 0.61 |
+| GPU private | 0.07 | 0.07 | 0.07 | 0.15 |
+| server RSS | 0.34 | 0.65 | 0.15 | 0.02 |
+| JS heap | 0.05 | 0.05 | 0.06 | 0.06 |
+
+- **It levels off.** The renderer adds 33 MiB in the first 10 songs and 25 MiB in the
+  next 30, flattening further each half. The JS heap grows by about 3 MiB over the
+  evening (5.1 MiB after 40 songs). At the last 10 songs' rate, a further 100 songs
+  would add 40–60 MiB.
+- **Nothing is left behind.** After every song: one AudioBuffer (the 0.2 MiB results
+  jingle), no video elements and one audio element (the song-select preview), no
+  canvases, DOM nodes and listeners back to song select's numbers, 69–71 renderer file
+  descriptors, 104–108 in the GPU process and 80–84 in the server.
+- **Server.** 62 → 90 MiB, flat over the last 10 songs (cover thumbnails and SQLite
+  cache warming up).
+- **Playback.** 0 Web Audio underruns and no page errors over all 40 songs. Frame times
+  p50 / p95 / p99 were 16.7 / 16.8 / 16.8 ms for every song; the worst single frame per
+  song was 33–317 ms (the 317 ms is the first song's start), with 1–8 frames over 25 ms
+  per song. Dropped video frames: 9 of 116,000.
+- **Song start** (Enter → playing): median 134 ms over the first 10 songs and 149 ms
+  over the last 10, so no slowdown. The highest were 812 ms (an MP4 that decodes whole
+  first) and 413 ms (a song that needs a longer head).
+- **The display was 60 Hz here**, not the 59.96 Hz of the earlier runs, so the p50 is
+  16.7 ms rather than 17.2.
 
 ### Background and covered window
 
@@ -295,7 +376,7 @@ The binary grew by 1.3 MiB because of the PNG and JPEG codecs used for thumbnail
    (`crates/server/src/main.rs`). A response written in two segments (headers, then a
    small body) waited for the client's delayed ACK, which takes about 40 ms. This caused
    the 42 ms p95 on covers and the 50 ms from WebSocket upgrade to the phone's `welcome`.
-4. **Song start waits for a full decode.** See recommendation 1.
+4. **Song start waited for a full decode.** Fixed, see "Quick song start".
 5. **Frame-loop work stalls in the background.** See recommendation 2.
 
 ## Fixes applied
@@ -366,22 +447,98 @@ Gain:
 
 Cost: slightly more small packets, which is irrelevant on loopback and a LAN.
 
+### Quick song start
+
+`web/app/src/playback/audio-engine.ts` (`load`, `installFull`), `playback/head.ts`,
+`screens/sing.ts`. The approved "middle way" of recommendation 1, for all songs.
+
+**Design.** The audio file is fetched as a stream. As soon as its first bytes are in (sized
+for about 20 s of song beyond the start position, from the file size and the chart's
+length, plus any ID3 tag), they are decoded on their own with `decodeAudioData` and the
+song starts from that "head". The whole file decodes in the background as soon as it has
+arrived. When it is done, the engine stops the head's source and starts the whole buffer's
+source at the same context time, 200 ms ahead, at the buffer position the head reaches
+there. Both times are whole sample frames whose `k / sampleRate` converts back to exactly
+`k` (`exactFrame`), so the stop and the start meet without gap or overlap and no
+sub-sample interpolation happens; playback starts and seeks are rounded to whole frames
+the same way. The playback segment that the clock and the mic mapping use simply
+continues: video, scoring and calibration never see the hand-over.
+
+Why not the alternatives:
+
+- **Overlapping chunks, aligned** (decode the file in slices, play them one after
+  another): a slice of a compressed file decodes differently from the same part of the
+  whole file (no bit reservoir and no overlap state at its start, no container header for
+  MP4 and WebM), so every seam would need alignment by search and still differ for a few
+  frames. It could free decoded parts already played, but practice seeks backwards would
+  then decode again. A prefix needs none of this: it starts where the whole file starts.
+- **WebCodecs `AudioDecoder`** (available in Electron 45): it needs our own demuxers for
+  MP3, MP4 and WebM and our own gapless trimming, and would then have to match
+  `decodeAudioData`'s priming and resampling to keep `#GAP` meaning the same. Not better.
+
+**Why it is exact.** A decoded prefix is bit-identical to the start of the whole decode in
+Chromium 156, for every format, up to its last 0–32 frames (the cut frame and the
+resampler's look-ahead; the engine trusts the head only up to 0.25 s before its end).
+Proof, `pnpm audio-head-e2e` (`shell/e2e/audio-head-e2e.mts`):
+
+- Generated files of every sniffed format: MP3 CBR, VBR, without Xing header, with an
+  800 KiB ID3 cover, 22 kHz mono; AAC in MP4 with the index first and last; ADTS AAC; Opus
+  in WebM and Ogg; Vorbis; FLAC; WAV PCM; MP3 in WAV. All from one stereo noise signal, so
+  any shift shows. Every head is a bit-exact prefix. The MP4 with its index at the end and
+  ADTS (sniffed as "unknown") decode whole first.
+- The engine's output, recorded through an AudioWorklet with exact context frames, while
+  songs are sung through the sing screen: every frame before, across and after the
+  hand-over equals the whole decode's sample at the position the engine's playback history
+  gives for that frame (12 formats, 76,000–87,000 frames each, 0 differing), also with
+  pause and resume on the head, a restart, a seek back within the head, a seek past the
+  head before the hand-over, and a head that runs out (a 7 s pause, then exact
+  continuation). The song clock against the wall clock moves by 0.00–0.5 ms at the
+  hand-over frame, the same as any other frame.
+- Every song of the private library (`--library DIR --all`, read only):
+
+| format (sniffed) | songs | start from the head | head ≠ whole decode | whole file first | cannot decode at all |
+| --- | --- | --- | --- | --- | --- |
+| MP3 | 1,157 | 1,153 | 0 | 4 | 0 |
+| AAC in MP4 (192 files named `.mp3` or `.mp4`) | 192 | 183 | 0 | 9 | 0 |
+| Opus in WebM | 10 | 10 | 0 | 0 | 0 |
+| WAV (MP3 inside) | 2 | 1 | 0 | 0 | 1 (fails as before) |
+
+  "Whole file first" are short songs, a late `#START`, an MP4 with its index at the end (2
+  files) or audio taken from a large video file. Load → playable from the head: p50 94 ms, p95 135 ms, max 668 ms. With `--real 2` the
+  output test also runs on two real songs per format.
+
+**Safety nets.** Unknown formats, a start the head does not reach by 8 s, short songs and
+any head failure decode the whole file first, as before. At every hand-over the head is
+compared once more with the whole decode; on a difference (never seen) the hand-over still
+continues at the right position and that format decodes whole for the rest of the
+session. Until the whole file is decoded the song's length is unknown (`durationMs` is
+`Infinity`): the end of the song is only decided after that, and the song overview shows
+the chart's end for those first seconds. A seek or resume the head does not reach waits
+for the whole buffer; quitting drops the decode still running (`release()`), and nothing
+touches the screen later. A file that fails to decode as a whole after its head played
+shows the error card then.
+
+**Cost.** 10–46 MiB more peak renderer memory for a moment (see "Song start"); the decode
+runs during the first 0.1–3.4 s of the song on a background thread (frame p99 unchanged).
+
 ### Instrumentation
 
 Behaviour is unchanged. Added:
 
 - `performance.mark` calls in `web/app/src/main.ts` and `song-select.ts`;
-- `SingScreen.loadTimes` in `web/app/src/screens/sing.ts`;
+- `SingScreen.loadTimes` in `web/app/src/screens/sing.ts` (now also `audioCompleteMs` and
+  `audioFullDecodeMs`), `SingScreen.audioStart` and `AudioEngine.handover`;
 - `globalThis.__ugStartup` in `shell/src/main.ts`;
 - the harness itself, `shell/e2e/perf.mts` and `shell/e2e/perf-lib.mts`, run with
   `pnpm perf`.
 
 ## Recommendations
 
-They are ranked by gain for players. None of them were applied, because each has a
+They are ranked by gain for players. Those not marked done were not applied, because each has a
 trade-off that needs a decision.
 
-1. **Start songs without decoding the whole file.**
+1. **Start songs without decoding the whole file.** *Done:* the middle way, for all
+   songs, see "Quick song start".
    - Problem: `AudioEngine.load` (`web/app/src/playback/audio-engine.ts:103`) waits for
      `decodeAudioData` over the whole file. That takes 0.6–0.9 s and 80–87 MiB of PCM for
      a 4-minute song, and 3.3 s and 362 MiB for 16.5 minutes. The renderer keeps that
@@ -410,7 +567,8 @@ trade-off that needs a decision.
      250 ms. Timers are not throttled (`backgroundThrottling: false`).
    - Cost: small; scoring must be safe to call from either path.
    - Suggested: do it.
-3. **A soak test for renderer memory.**
+3. **A soak test for renderer memory.** *Done:* `pnpm soak`; memory levels off, see
+   "Memory over 40 songs". The growth below was the Playwright harness.
    - Problem: the renderer grows about 20–30 MiB per song in native memory, with no JS
      leak. 40 songs in an evening could reach 1–1.5 GB if it does not level off.
    - Fix: a `pnpm perf`-style run of 30–40 songs to see whether it plateaus. If it does
@@ -481,6 +639,8 @@ pnpm --dir web/app build && pnpm --dir web/mic build && pnpm --dir shell build
 pnpm perf --library /path/to/songs                    # everything, 3 runs (~25 min)
 pnpm perf --library /path/to/songs --only select      # one section
 pnpm perf --library /path/to/songs --only server,start --cold   # cold disk cache (needs no root)
+pnpm soak --library /path/to/songs                    # 40 songs in a row, memory after each (75 min)
+pnpm audio-head-e2e -- --library /path/to/songs --all # quick start: every song's head vs its whole decode (~20 min)
 ```
 
 - Before each series, check `uptime` and close heavy programs. The load is printed with

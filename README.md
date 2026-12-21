@@ -258,6 +258,8 @@ pnpm e2e                         # drives the real app with the keyboard, saves 
 pnpm sing-e2e                    # sings with fake mics (local + phone), checks scoring (~10 min)
 pnpm queue-e2e                   # party queue: the app + two headless phones (~2 min)
 pnpm library-e2e                 # song folder choice, scans, Settings → Library
+pnpm audio-head-e2e              # quick song start: head vs whole decode, sample-exact hand-over (~3 min)
+pnpm soak --library DIR          # 40 songs in a row, memory after each (75 min; see docs/performance.md)
 pnpm --dir web/mic e2e           # phone mic path (after pnpm --dir web/mic build)
 pnpm screenshots                 # README screenshots from the demo library -> docs/screenshots/
 pnpm --dir shell hero            # docs/hero.png and docs/social-preview.png

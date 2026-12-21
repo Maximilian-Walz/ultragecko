@@ -1,4 +1,4 @@
-// Test hooks (window.ugApp, ugMics, ugSettings, ugQueue, ugPitch on the game; ugGuest and
+// Test hooks (window.ugApp, ugMics, ugSettings, ugQueue, ugPitch, ugAudio on the game; ugGuest and
 // ugMic on the phone page) exist only when the page was started for automation:
 // `?automation=1` in its URL, or `globalThis.__ugAutomation = true` set before the page's
 // scripts ran (the e2e harness does this with an init script). Normal runs have none, so

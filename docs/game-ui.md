@@ -380,6 +380,26 @@ over the file; a failed save shows the same banner. The song folder is not part 
 
 - `AudioEngine` (decoded AudioBuffer, Web Audio) is the master clock: `songTimeMs(perfNow)`
   is the song position audible at that `performance.now()` time.
+- Quick start (`AudioEngine.load`, `playback/head.ts`): the audio file is streamed in and
+  its first ~20 s (the "head") are decoded on their own, so the song starts after
+  50–200 ms instead of after a whole-file decode (0.5–3.5 s). The whole file decodes in the
+  background; when it is done, playback hands over to the whole buffer at an exact sample
+  frame (the head's source stops and the whole buffer's source starts at the same
+  frame-exact context time, at the position the head had reached). The clock's playback
+  segment simply continues, so scoring, mic mapping and video never see the hand-over. A
+  decoded prefix is bit-identical to the start of the whole decode for every format the
+  library has; `pnpm audio-head-e2e` proves it per format and, with `--library DIR --all`,
+  for every song, and records the engine's output across the hand-over sample by sample.
+  The two are compared again at every hand-over; a mismatch (never seen) continues
+  correctly with the whole buffer and decodes that format whole for the rest of the
+  session. Short songs, a start the head does not reach (`#START` late in the file),
+  unknown formats (ADTS AAC is sniffed as "unknown"), an MP4 with its index at the end
+  (the head decode fails) and any head failure decode the whole file first, as before.
+  Until the whole file is decoded `durationMs` is `Infinity` (the song's end is unknown;
+  the song overview shows the chart's end for those first seconds, then the real one),
+  seeks and resumes the head does not reach wait for the whole buffer, and should the
+  head run out first (a very slow machine) playback pauses and resumes at the exact
+  position. Quitting meanwhile drops the background decode (`release()`).
 - `OffsetClock` = audio clock + A/V offset setting. Everything *visual* (note highway,
   lyrics, video target) uses it, evaluated for the frame's display time (rAF time +
   compositor lead measured from video frame callbacks). **Scoring must use the unshifted
@@ -399,7 +419,9 @@ over the file; a failed save shows the same banner. The song folder is not part 
 - Audio that Chromium cannot decode: the library scan sniffs every audio file's codec;
   MPEG Layer I/II (two songs of the test library are Layer II inside `.mp3`) is flagged
   `needs_conversion` and not playable, so song select explains it instead of failing at
-  start. Other decode failures still end in an error card; Esc returns to song select.
+  start. Other decode failures still end in an error card; Esc returns to song select
+  (with the quick start a file whose whole decode fails after its head played shows the
+  card then).
 
 ## Note highway and lyrics
 

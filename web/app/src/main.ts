@@ -5,6 +5,7 @@
  * `?synccheck=…` runs the automated video sync check instead (see synccheck/).
  */
 import { exposeForAutomation } from "@ultragecko/pitch/automation.ts";
+import { AudioEngine } from "./playback/audio-engine";
 import { livePitchNodes } from "@ultragecko/pitch/detector.ts";
 import { api } from "./api";
 import { shell } from "./bridge";
@@ -296,6 +297,7 @@ async function main(): Promise<void> {
   exposeForAutomation("ugMics", mics);
   exposeForAutomation("ugSettings", settings);
   exposeForAutomation("ugPitch", { liveNodes: livePitchNodes });
+  exposeForAutomation("ugAudio", { AudioEngine });
 }
 
 export type { App };

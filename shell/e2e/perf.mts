@@ -795,12 +795,15 @@ async function pickSongs(L: Launched): Promise<SongPick[]> {
   return picks;
 }
 
-/** Starts a song through the app and records the start-up steps. */
-async function singAndTime(L: Launched, id: string): Promise<Record<string, number>> {
+/**
+ * Starts a song through the app and records the start-up steps. `quickStart: false` decodes
+ * the whole audio file before starting (the behaviour before the quick start), for comparison.
+ */
+async function singAndTime(L: Launched, id: string, opts: { quickStart?: boolean } = {}): Promise<Record<string, number>> {
   const r = (await L.page.evaluate(
     `(async () => {
     const app = window.ugApp; const t0 = performance.now();
-    const s = app.sing(${JSON.stringify(id)});
+    const s = app.sing(${JSON.stringify(id)}, ${JSON.stringify(opts)});
     const out = { titleCard: NaN, playing: NaN, firstVideoFrame: NaN };
     await new Promise((resolve) => {
       let v = null;
@@ -817,9 +820,11 @@ async function singAndTime(L: Launched, id: string): Promise<Record<string, numb
       };
       requestAnimationFrame(f);
     });
+    await s.engine.complete.catch(() => {});
     const b = s.engine.audioBuffer;
     return { ...out, ...s.loadTimes, pcmMb: b ? b.length * b.numberOfChannels * 4 / 1048576 : NaN, durationS: b ? b.duration : NaN,
-      sampleRate: b ? b.sampleRate : NaN, bg: s.background ? s.background.kind : 'none' };
+      sampleRate: b ? b.sampleRate : NaN, bg: s.background ? s.background.kind : 'none', head: s.audioStart && s.audioStart.mode === 'head' ? 1 : 0,
+      headMb: s.audioStart ? s.audioStart.headBytes / 1048576 : NaN, handoverMs: s.engine.handover && s.engine.handover.ctxTime !== null ? s.loadTimes.audioCompleteMs : NaN };
   })()`,
   )) as Record<string, number>;
   const size = (await L.page.evaluate(`fetch('/api/v1/songs/${id}/audio', { method: 'HEAD' }).then(r => +r.headers.get('content-length'))`)) as number;
@@ -830,6 +835,22 @@ async function singAndTime(L: Launched, id: string): Promise<Record<string, numb
 async function backToSelect(L: Launched): Promise<void> {
   await L.page.evaluate("window.ugApp.show(window.ugApp.select)");
   await sleep(500);
+}
+
+/** Pid of the game's renderer (the one "Tab" process). */
+async function rendererPid(L: Launched): Promise<number | null> {
+  const m = (await L.app.evaluate(({ app }) => app.getAppMetrics().map((x) => ({ type: x.type, pid: x.pid })))) as { type: string; pid: number }[];
+  return m.find((x) => x.type === "Tab")?.pid ?? null;
+}
+
+/** Resets a process's peak resident size (VmHWM; Linux, own processes). */
+function resetPeak(pid: number | null): boolean {
+  try {
+    if (pid) writeFileSync(`/proc/${pid}/clear_refs`, "5");
+    return !!pid;
+  } catch {
+    return false;
+  }
 }
 
 async function sectionSong(): Promise<void> {
@@ -844,36 +865,53 @@ async function sectionSong(): Promise<void> {
     await L.page.evaluate(`(async () => { const w = window; w.ugSettings.update({ players: 1, micsConfigured: true });
       w.ugSettings.updateSlot(0, { name: 'P1', mic: 'local:Fake Default Audio Input#L', difficulty: 'medium' }); await w.ugMics().openAssigned(); })()`);
     const rows: (string | number)[][] = [];
+    const memRows: (string | number)[][] = [];
     const streamRows: (string | number)[][] = [];
+    const rpid = await rendererPid(L);
     for (const p of picks) {
-      const res: Record<string, number>[] = [];
-      const rssDelta: number[] = [];
+      // The quick start (default) and the whole decode first, alternating.
+      const res: Record<"quick" | "whole", Record<string, number>[]> = { quick: [], whole: [] };
+      const peak: Record<"quick" | "whole", number[]> = { quick: [], whole: [] };
+      const ws: Record<"quick" | "whole", number[]> = { quick: [], whole: [] };
+      const frames: Record<"quick" | "whole", number[]> = { quick: [], whole: [] };
       for (let i = 0; i < RUNS; i++) {
-        await backToSelect(L);
-        await gcAndMemory(L);
-        const before = (await procSnapshot(L.app, L.srvPid)).mem.Tab;
-        res.push(await singAndTime(L, p.id));
-        const after = (await procSnapshot(L.app, L.srvPid)).mem.Tab;
-        rssDelta.push(after - before);
-        await sleep(2000);
+        for (const mode of ["quick", "whole"] as const) {
+          await backToSelect(L);
+          await gcAndMemory(L);
+          const before = procMem(rpid ?? 0).rssKb / 1024;
+          const wsBefore = (await procSnapshot(L.app, L.srvPid)).mem.Tab;
+          const peakOk = resetPeak(rpid);
+          await startFrames(L);
+          const r = await singAndTime(L, p.id, { quickStart: mode === "quick" });
+          // Frame times over the first 5 s after Enter (the whole file decodes meanwhile).
+          const rest = 5000 - r.playing;
+          if (rest > 0) await sleep(rest);
+          const fr = await stopFrames(L);
+          res[mode].push(r);
+          frames[mode].push(...fr.ft);
+          if (peakOk) peak[mode].push(procMem(rpid ?? 0).hwmKb / 1024 - before);
+          ws[mode].push((await procSnapshot(L.app, L.srvPid)).mem.Tab - wsBefore);
+          await sleep(1000);
+        }
       }
       await backToSelect(L);
-      const c = (k: string, d = 0) => runs(res.map((x) => x[k]), d);
+      const c = (mode: "quick" | "whole", k: string, d = 0) => runs(res[mode].map((x) => x[k]), d);
+      const q = res.quick;
       rows.push([
         p.label,
-        `${c("durationS")} s`,
-        c("audioMb", 1),
-        c("pcmMb", 0),
-        c("detailMs"),
-        c("chartMs"),
-        c("audioFetchMs"),
-        c("audioDecodeMs"),
-        c("titleCard"),
-        c("readyMs"),
-        c("playing"),
-        res[0].bg === "video" ? c("firstVideoFrame") : "–",
-        runs(rssDelta),
+        `${c("quick", "durationS")} s`,
+        c("quick", "audioMb", 1),
+        q.every((x) => x.head) ? `head (${c("quick", "headMb", 2)} MiB)` : q.some((x) => x.head) ? "mixed" : "whole",
+        c("quick", "playing"),
+        c("whole", "playing"),
+        c("quick", "audioDecodeMs"),
+        c("whole", "audioDecodeMs"),
+        c("quick", "audioCompleteMs"),
+        c("quick", "titleCard"),
+        res.quick[0].bg === "video" ? `${c("quick", "firstVideoFrame")} / ${c("whole", "firstVideoFrame")}` : "–",
       ]);
+      const fp = (xs: number[]) => (xs.length ? `${quantile(xs, 0.99).toFixed(0)} / ${Math.max(...xs).toFixed(0)}` : "–");
+      memRows.push([p.label, c("quick", "pcmMb", 0), `${runs(peak.quick)} / ${runs(peak.whole)}`, `${runs(ws.quick)} / ${runs(ws.whole)}`, `${fp(frames.quick)} / ${fp(frames.whole)}`]);
       // What streaming would cost instead: an <audio> element to 'playing'.
       const st = (await L.page.evaluate(`(async () => { const out = [];
         for (let i = 0; i < ${RUNS}; i++) { const a = new Audio(); a.muted = true; const t = performance.now();
@@ -888,20 +926,24 @@ async function sectionSong(): Promise<void> {
         "song",
         "audio length",
         "audio file MiB",
-        "decoded PCM MiB",
-        "detail ms",
-        "chart (txt + wasm parse) ms",
-        "audio fetch ms",
-        "decodeAudioData ms",
+        "start from",
+        "Enter → playing ms, quick start",
+        "Enter → playing ms, whole decode first",
+        "decode before start ms, quick",
+        "decode before start ms, whole first",
+        "whole file decoded (background) ms",
         "title card ms",
-        "ready ms",
-        "playing ms",
-        "first video frame ms",
-        "renderer working set +MiB",
+        "first video frame ms (quick / whole first)",
       ],
       rows,
     );
-    report.note("All columns except the sizes are ms from `ugApp.sing()` (what Enter does); the steps overlap (the video buffers while the audio decodes).");
+    report.note(
+      "ms from `ugApp.sing()` (what Enter does), median [min–max] of the runs. \"whole decode first\" is the same build with `quickStart: false`, i.e. the behaviour before the quick start. The steps overlap (the video buffers while the audio decodes).",
+    );
+    report.table(
+      ["song", "decoded PCM MiB", "renderer peak RSS above song select MiB (quick / whole first)", "renderer working set +MiB after 5 s (quick / whole first)", "frame ms p99 / max, first 5 s (quick / whole first)"],
+      memRows,
+    );
     report.table(["song", "streaming alternative: <audio> element src → playing ms"], streamRows);
     // Mic start: closing and reopening the assigned fake mic.
     const micMs = (await L.page.evaluate(`(async () => { const out = []; const m = window.ugMics();
