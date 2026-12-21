@@ -431,7 +431,7 @@ export class MicSetupScreen implements Screen {
     const field = (it: Item, label: string, value: HTMLElement | string, extra?: HTMLElement | null, withArrows = true) =>
       h(
         "div",
-        { class: `mic-field${isFocused(it) ? " focused" : ""}`, onclick: () => this.focus(itemIndex(it)) },
+        { class: `mic-field${isFocused(it) ? " focused" : ""}`, "data-sfx": "move", onclick: () => this.focus(itemIndex(it)) },
         h("span", "mic-field-label", label),
         withArrows ? arrows(it, value) : h("span", "settings-value", h("span", "value-text", value)),
         extra ?? null,
@@ -493,6 +493,7 @@ export class MicSetupScreen implements Screen {
       "div",
       {
         class: `mic-action${isFocused({ kind: "calibrate" }) ? " focused" : ""}`,
+        "data-sfx": "confirm",
         onclick: () => void this.calibrate(),
       },
       h("strong", {}, calibrating ? "Calibrating…" : "Calibrate latency"),
@@ -517,7 +518,7 @@ export class MicSetupScreen implements Screen {
       const value = (it: Item, label: string, text: string, note?: string) =>
         h(
           "div",
-          { class: `mic-value${isFocused(it) ? " focused" : ""}`, onclick: (e: Event) => (e.stopPropagation(), this.focus(itemIndex(it))) },
+          { class: `mic-value${isFocused(it) ? " focused" : ""}`, "data-sfx": "move", onclick: (e: Event) => (e.stopPropagation(), this.focus(itemIndex(it))) },
           h("span", "mic-field-label", label),
           arrows(it, text),
           note ? h("small", {}, note) : null,
@@ -528,6 +529,7 @@ export class MicSetupScreen implements Screen {
         {
           class: `mic-row${rowFocused ? " active" : ""}${d.connected ? "" : " offline"}${lit(d.all.map((m) => m.key)) ? " lit" : ""}`,
           "data-device": d.id,
+          "data-sfx": "move",
           onclick: () => this.focus(itemIndex(d.stereo ? chIt : offIt)),
         },
         h(
@@ -559,7 +561,7 @@ export class MicSetupScreen implements Screen {
     const showAllRow = hiddenDevs.length
       ? h(
           "div",
-          { class: `mic-showall${isFocused(showAllIt) ? " focused" : ""}`, onclick: () => (this.focus(itemIndex(showAllIt)), this.toggleShowAll()) },
+          { class: `mic-showall${isFocused(showAllIt) ? " focused" : ""}`, "data-sfx": "confirm", onclick: () => (this.focus(itemIndex(showAllIt)), this.toggleShowAll()) },
           h("span", "mic-showall-mark", this.showAll ? "−" : "+"),
           h("strong", {}, this.showAll ? "Hide other inputs" : "Show all inputs"),
           h("span", {}, `${hiddenDevs.length} more: speaker loopbacks (“Monitor of …”) and aliases such as “Default”`),

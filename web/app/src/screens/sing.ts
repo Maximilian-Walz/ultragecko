@@ -21,20 +21,17 @@ import { loadGameSong } from "../sing/game";
 import { createPlayers, type PlayerState } from "../sing/players";
 import { SingRenderer } from "../sing/renderer";
 import { micIndicator, MicPitchSource, PlayerScoring } from "../sing/scoring";
+import { skipOffer, type SkipOffer } from "../sing/skip";
 import { RingBuffer, summarize } from "../stats";
 import { loadFonts } from "../theme/fonts";
-import { sfx } from "../theme/sfx";
+import { sfx, type SoundName } from "../theme/sfx";
 import { formatTime, h } from "../ui/dom";
 import type { Screen } from "./screen";
 
-/** Offer "skip" when the next note is further away than this (intro or mid-song break). */
-const SKIP_MIN_MS = 10_000;
 /** No animation frame for this long: the stall watchdog takes over scoring... */
 const STALL_MS = 250;
 /** ...checking this often (timers are not throttled: backgroundThrottling is off). */
 const WATCHDOG_MS = 100;
-/** Skipping lands this long before the next note. */
-const SKIP_LEAD_MS = 3_000;
 /** Free seeking step (←/→); marks the run as practice. */
 const SEEK_STEP_MS = 10_000;
 /**
@@ -47,6 +44,11 @@ const TITLE_READ_MS = 2_800;
 const TITLE_MIN_MS = 900;
 /** The big card is gone this long before the first note (the lane shows the first line). */
 const TITLE_LEAD_IN_MS = 4_000;
+/**
+ * Menu sounds while paused only when no note sounds at the position or starts within this
+ * long after it: the tail of a sound must never reach a scored note through the mics.
+ */
+const MENU_SOUND_CLEAR_MS = 1_500;
 /** F3: the timing / sync diagnostics overlay (a diagnostic, not a setting: for this session only). */
 let syncHudShown = false;
 
@@ -182,6 +184,12 @@ export class SingScreen implements Screen {
   private sources: MicPitchSource[] = [];
   /** Sorted, merged [start, end] intervals of all notes in use (skip targets). */
   private sungSpans: [number, number][] = [];
+  /** Interface sounds may still start until then although the song plays (resuming at a quiet spot). */
+  private soundGraceUntil = 0;
+  /** Interface sounds held back: a restart is about to play from a note. */
+  private holdSounds = false;
+  /** The sound for the input just handled (see `inputSound`); undefined: the usual one. */
+  private sound: SoundName | null | undefined = undefined;
 
   constructor(
     readonly songId: string,
@@ -204,8 +212,9 @@ export class SingScreen implements Screen {
   }
 
   mount(): void {
-    // Interface sounds would reach the live microphones as pitch.
-    sfx.block("sing", true);
+    // Interface sounds would reach the live microphones as pitch: none while the song
+    // plays. Menus before it starts (duet parts) and while paused do sound.
+    sfx.gate("sing", () => (this.state === "playing" ? performance.now() > this.soundGraceUntil : this.holdSounds));
     this.hud.hidden = !syncHudShown;
     this.hudTimer = window.setInterval(() => this.updateHud(), 250);
     void this.load();
@@ -215,7 +224,7 @@ export class SingScreen implements Screen {
   }
 
   unmount(): void {
-    sfx.block("sing", false);
+    sfx.gate("sing", null);
     cancelAnimationFrame(this.raf);
     clearInterval(this.watchdogTimer);
     clearInterval(this.hudTimer);
@@ -400,6 +409,7 @@ export class SingScreen implements Screen {
     if (this.abort.signal.aborted) return;
     await this.engine.play(fromMs, at);
     this.state = "playing";
+    this.holdSounds = false;
     this.updateHint();
   }
 
@@ -435,7 +445,7 @@ export class SingScreen implements Screen {
         this.players.map((p, i) =>
           h(
             "li",
-            { class: `menu-item parts-row${i === this.partsIndex ? " focused" : ""}`, style: `--player:${p.color}` },
+            { class: `menu-item parts-row${i === this.partsIndex ? " focused" : ""}`, style: `--player:${p.color}`, "data-sfx": "none" },
             h("span", "parts-player", p.name),
             h(
               "span",
@@ -449,7 +459,11 @@ export class SingScreen implements Screen {
       ),
       h("p", "key-hint", h("kbd", {}, "←→"), " Change part  ", h("kbd", {}, "Enter"), " Start  ", h("kbd", {}, "Esc"), " Back"),
     );
-    panel.addEventListener("dblclick", () => this.partsResolve?.());
+    panel.addEventListener("dblclick", () => {
+      if (!this.partsResolve) return;
+      sfx.play("confirm");
+      this.partsResolve();
+    });
     const wrap = h("div", "pause-menu", panel);
     this.partsPanel?.replaceWith(wrap);
     if (!this.partsPanel) this.overlay.append(wrap);
@@ -630,36 +644,43 @@ export class SingScreen implements Screen {
     this.sungSpans = spans;
   }
 
-  /** Start of the next note if `t` is in a pause longer than SKIP_MIN_MS, else null. */
-  skipTarget(t = this.engine.songTimeMs()): number | null {
-    if (this.state !== "playing") return null;
-    const next = this.sungSpans.find((s) => s[1] > t);
-    if (!next || next[0] <= t) return null; // inside a note, or no notes left
-    return next[0] - t > SKIP_MIN_MS ? next[0] : null;
+  /**
+   * What Enter skips now (sing/skip.ts): a long intro or break (to 3 s before the next
+   * note), or the outro (more than 10 s left, 2.5 s after the last note of every voice).
+   * The outro needs the song's end: #END, else the decoded audio's end (not known while
+   * the audio still decodes; the chart's estimate is only good enough for display).
+   */
+  skipOffer(t = this.engine.songTimeMs()): SkipOffer | null {
+    if (this.state !== "playing" || !this.timeline) return null;
+    return skipOffer(t, this.sungSpans, this.timeline.firstNoteMs, this.timeline.lastNoteMs, this.endMs);
   }
 
   private hintShown: string | null = null;
   private updateHintThrottled(t: number): void {
-    const want = this.skipTarget(t) !== null ? "skip" : null;
-    if (want !== this.hintShown) this.updateHint();
+    if ((this.skipOffer(t)?.kind ?? null) !== this.hintShown) this.updateHint();
   }
 
   private updateHint(): void {
-    const skip = this.skipTarget() !== null;
-    this.hintShown = skip ? "skip" : null;
+    const offer = this.skipOffer();
+    this.hintShown = offer?.kind ?? null;
     this.hint.replaceChildren();
-    if (skip) {
-      const first = this.engine.songTimeMs() < (this.timeline?.firstNoteMs ?? 0);
-      this.hint.append(h("kbd", {}, "Enter"), first ? " Skip intro" : " Skip break");
-    }
-    this.hint.classList.toggle("visible", skip);
+    if (offer) this.hint.append(h("kbd", {}, "Enter"), ` Skip ${offer.kind}`);
+    this.hint.classList.toggle("visible", !!offer);
   }
 
-  /** Jumps over a long instrumental pause; no notes are skipped, so scoring is unaffected. */
+  /**
+   * Jumps over a long instrumental pause (no notes are skipped, so scoring is unaffected),
+   * or skips the outro: the song ends as if it had played to its end (nothing is left to
+   * sing, so the scores are final).
+   */
   private skipPause(): void {
-    const target = this.skipTarget();
-    if (target === null) return;
-    void this.engine.seek(target - SKIP_LEAD_MS);
+    const offer = this.skipOffer();
+    if (!offer) return;
+    if (offer.kind === "outro") {
+      this.finish(true, false);
+      return;
+    }
+    void this.engine.seek(offer.toMs);
     this.fadeOutCard();
     this.updateHint();
   }
@@ -775,8 +796,23 @@ export class SingScreen implements Screen {
     this.pauseChip?.remove();
     this.pauseChip = null;
     if (this.state !== "paused") return;
+    // The menu's sound for resuming may start if nothing is sung right there.
+    this.soundGraceUntil = this.quietAt(this.engine.songTimeMs()) ? performance.now() + 150 : 0;
     this.state = "playing";
     void this.engine.play();
+  }
+
+  /** No note sounds at song time `t` or starts within MENU_SOUND_CLEAR_MS after it. */
+  private quietAt(t: number): boolean {
+    const next = this.sungSpans.find((sp) => sp[1] > t);
+    return !next || next[0] - t > MENU_SOUND_CLEAR_MS;
+  }
+
+  /** The interface sound for the input just handled (main.ts asks after `handleInput`). */
+  inputSound(): SoundName | null | undefined {
+    const s = this.sound;
+    this.sound = undefined;
+    return s;
   }
 
   private renderPause(): void {
@@ -794,6 +830,7 @@ export class SingScreen implements Screen {
         this.resume();
         break;
       case "Restart":
+        this.holdSounds = !this.quietAt(this.startMs);
         this.showCard(this.song ? this.buildTitleCard(this.song, false) : null);
         void this.start(this.startMs);
         break;
@@ -810,6 +847,7 @@ export class SingScreen implements Screen {
   }
 
   handleInput(e: InputEvent): boolean {
+    this.sound = undefined;
     if (e.action === "debug") {
       syncHudShown = !syncHudShown;
       this.hud.hidden = !syncHudShown;
@@ -845,8 +883,10 @@ export class SingScreen implements Screen {
       case "playing":
         // Space: pause in place (small chip); Esc/F10: pause menu.
         if (e.text === " ") this.pause(false);
-        else if (e.action === "back" || e.action === "menu") this.pause(true);
-        else if (e.action === "confirm") this.skipPause();
+        else if (e.action === "back" || e.action === "menu") {
+          this.pause(true);
+          this.sound = "confirm"; // the menu opens
+        } else if (e.action === "confirm") this.skipPause();
         else if (e.action === "left" || e.action === "right") this.seekBy(e.action === "left" ? -SEEK_STEP_MS : SEEK_STEP_MS);
         else return false;
         return true;
@@ -854,8 +894,10 @@ export class SingScreen implements Screen {
         if (!this.pauseMenu) {
           // Quick pause: Space (or Enter) resumes, Esc/F10 opens the menu.
           if (e.text === " " || e.action === "confirm") this.resume();
-          else if (e.action === "back" || e.action === "menu") this.pause(true);
-          else return false;
+          else if (e.action === "back" || e.action === "menu") {
+            this.pause(true);
+            this.sound = "confirm";
+          } else return false;
           return true;
         }
         if (e.action === "up") this.pauseIndex = (this.pauseIndex + items - 1) % items;
@@ -864,6 +906,7 @@ export class SingScreen implements Screen {
           this.choosePause(this.pauseIndex);
           return true;
         } else if (e.action === "back" || e.action === "menu" || e.text === " ") {
+          this.sound = "back"; // closes the menu (Resume)
           this.choosePause(0);
           return true;
         } else return false;

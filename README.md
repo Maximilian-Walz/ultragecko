@@ -62,8 +62,6 @@ ultragecko is early and under active development.
 ## Install
 
 Downloads are on the [releases page](https://github.com/Maximilian-Walz/ultragecko/releases).
-There is no release yet: the first test builds are in progress. Until then, build from source
-(see Development below).
 All releases are early test versions (marked "Pre-release"). Everything the game needs is in
 the download; there is nothing else to install. Each release has a `SHA256SUMS` file:
 `sha256sum -c SHA256SUMS --ignore-missing` checks what you downloaded.
@@ -90,7 +88,7 @@ with a menu entry and the `ultragecko` command.
 sudo apt install ./ultragecko_*_amd64.deb
 ```
 
-**Windows** (64-bit; not tested yet): run `ultragecko-*-setup-x64.exe`. It installs for
+**Windows** (64-bit): run `ultragecko-*-setup-x64.exe`. It installs for
 your user only, without administrator rights. The installer is not signed yet, so Windows
 SmartScreen says "Windows protected your PC" and names an unknown publisher: click
 **More info**, then **Run anyway**. (Signing needs a paid certificate; until then this
@@ -212,7 +210,7 @@ changed songs are picked up in the background on every start.
 | Song select | Type to search; F10 settings; Tab sort; Ctrl+R random song; Ctrl+M preview on/off; Ctrl+O songs from one person's collection; Home/End, PageUp/PageDown |
 | Party queue | Ctrl+A add the focused song; Ctrl+N sing the next queued song; Ctrl+L open the queue list |
 | Update available | Ctrl+U open the releases page (song select, only while the note shows) |
-| Singing | Space pause/resume; Esc pause menu; Enter skip a long intro or break; ←/→ seek 10 s (practice, no highscores); F3 sync overlay |
+| Singing | Space pause/resume; Esc pause menu; Enter skip a long intro, break or outro; ←/→ seek 10 s (practice, no highscores); F3 sync overlay |
 | Microphones & players | ←/→ change a value; Tab next player; type to rename; Enter calibrate latency |
 
 Plain letters always type. Commands use named keys or Ctrl+letter.

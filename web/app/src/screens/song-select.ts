@@ -23,6 +23,7 @@ import type { Action, InputEvent } from "../input";
 import { PreviewPlayer } from "../select/preview";
 import { SongList } from "../select/song-list";
 import { settings } from "../settings";
+import type { SoundName } from "../theme/sfx";
 import { formatTime, h, hueOf, initials } from "../ui/dom";
 import type { Screen } from "./screen";
 
@@ -186,6 +187,13 @@ export class SongSelectScreen implements Screen {
     };
     this.scroller.addEventListener("wheel", userScroll, { passive: true });
     this.scroller.addEventListener("pointerdown", userScroll, { passive: true });
+    // Click sounds (theme/ui-sounds.ts): as the same action by key.
+    this.searchBox.dataset.sfx = "move";
+    this.searchClear.dataset.sfx = "back";
+    this.originClear.dataset.sfx = "back";
+    this.randomBtn.dataset.sfx = "random";
+    this.previewBtn.dataset.sfx = "move";
+    for (const b of [this.sortBtn, this.originBtn, this.micsBtn, this.settingsBtn, this.quitBtn]) b.dataset.sfx = "confirm";
     this.searchBox.addEventListener("click", () => this.focusTool("search"));
     this.searchClear.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -589,7 +597,7 @@ export class SongSelectScreen implements Screen {
     art.append(badges);
     const tile = h(
       "div",
-      { class: "tile", "data-id": s.id, "data-i": i },
+      { class: "tile", "data-id": s.id, "data-i": i, "data-sfx": "focus" },
       art,
       h("p", "tile-title", s.title),
       tileArtist(s),
@@ -1126,6 +1134,11 @@ export class SongSelectScreen implements Screen {
 
   handleRelease(action: Action): void {
     if ((action === "up" || action === "down") && this.hold) this.endHold();
+  }
+
+  /** Enter on the toolbar's Random sounds like Ctrl+R (and a click on it). */
+  inputSound(e: InputEvent): SoundName | undefined {
+    return e.action === "confirm" && this.zone === "toolbar" && this.toolbar()[this.toolIndex] === "random" ? "random" : undefined;
   }
 
   handleInput(e: InputEvent): boolean {

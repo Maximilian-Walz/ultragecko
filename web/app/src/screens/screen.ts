@@ -1,4 +1,5 @@
 import type { InputEvent, InputHandler } from "../input";
+import type { SoundName } from "../theme/sfx";
 
 /** A full-window screen. The app shows exactly one at a time. */
 export interface Screen extends InputHandler {
@@ -8,6 +9,13 @@ export interface Screen extends InputHandler {
   /** Called before `el` is detached; release media, timers and rAF loops here. */
   unmount(): void;
   handleInput(e: InputEvent): boolean;
+  /**
+   * Optional: the interface sound for the input just handled, when the usual one by action
+   * (theme/ui-sounds.ts) does not fit; null: silent; undefined: the usual one.
+   */
+  inputSound?(e: InputEvent): SoundName | null | undefined;
+  /** Preview screens play their own sounds for their keys and clicks (Esc still sounds). */
+  readonly quietInput?: boolean;
 }
 
 /**
@@ -17,10 +25,19 @@ export interface Screen extends InputHandler {
  */
 export interface InputLayer {
   handleInput(e: InputEvent): boolean;
+  /** As `Screen.inputSound`, for input this layer handled. */
+  inputSound?(e: InputEvent): SoundName | null | undefined;
   unmounted?(): void;
 }
 
 const layers = new WeakMap<Screen, InputLayer[]>();
+/** The layer that handled the last input (null: the screen did, or nothing). */
+let byLayer: InputLayer | null = null;
+
+/** Who handled the last input on `screen`: one of its layers, else the screen itself. */
+export function inputHandler(screen: Screen): Pick<Screen, "inputSound"> {
+  return byLayer ?? screen;
+}
 
 export function addInputLayer(screen: Screen, layer: InputLayer): void {
   layers.set(screen, [layer, ...(layers.get(screen) ?? [])]);
@@ -29,7 +46,10 @@ export function addInputLayer(screen: Screen, layer: InputLayer): void {
 /** The input handler for a shown screen: its layers, then the screen. */
 export function screenInput(screen: Screen): InputHandler {
   return {
-    handleInput: (e) => (layers.get(screen) ?? []).some((l) => l.handleInput(e)) || screen.handleInput(e),
+    handleInput: (e) => {
+      byLayer = (layers.get(screen) ?? []).find((l) => l.handleInput(e)) ?? null;
+      return !!byLayer || screen.handleInput(e);
+    },
     handleRelease: (a) => screen.handleRelease?.(a),
   };
 }

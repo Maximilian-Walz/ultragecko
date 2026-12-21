@@ -9,7 +9,7 @@ import { AudioEngine } from "./playback/audio-engine";
 import { livePitchNodes } from "@ultragecko/pitch/detector.ts";
 import { api } from "./api";
 import { shell } from "./bridge";
-import { installKeyboard, onHandled, setInputTarget, type InputEvent } from "./input";
+import { installKeyboard, setInputTarget } from "./input";
 import { mics } from "./mics/manager";
 import { installQueue, queueHandoff, queueSongEnded, queueSongStarted } from "./queue";
 import { LibraryPickerScreen } from "./screens/library-picker";
@@ -25,7 +25,8 @@ import { settings } from "./settings";
 import { loadFonts } from "./theme/fonts";
 import { preloadGeckos } from "./theme/geckos";
 import { installLook } from "./theme/look";
-import { sfx, type SoundName } from "./theme/sfx";
+import { sfx } from "./theme/sfx";
+import { installUiSounds } from "./theme/ui-sounds";
 import { audioContext } from "./playback/clock";
 import { h } from "./ui/dom";
 import { showNotice } from "./ui/notice";
@@ -110,41 +111,6 @@ class App {
     this.show(screen);
     return screen;
   }
-}
-
-/** Interface sound for a handled input (silent on the sing screen: sfx is blocked there). */
-function soundFor(e: InputEvent): void {
-  let name: SoundName | null = null;
-  switch (e.action) {
-    case "up":
-    case "down":
-    case "left":
-    case "right":
-    case "pageUp":
-    case "pageDown":
-    case "home":
-    case "end":
-    case "tab":
-    case "mute":
-    case "origin":
-      name = "move";
-      break;
-    case "confirm":
-    case "queueAdd":
-    case "queueNext":
-    case "update":
-      name = "confirm";
-      break;
-    case "back":
-    case "menu":
-    case "queueOpen":
-      name = e.action === "menu" || e.action === "queueOpen" ? "confirm" : "back";
-      break;
-    case "random":
-      name = "random";
-      break;
-  }
-  if (name) sfx.play(name, e.repeat);
 }
 
 /** A phone or mic appearing in the list: the neon sign buzzing on (menus only). */
@@ -258,11 +224,8 @@ async function main(): Promise<void> {
     .start()
     .catch((e: unknown) => console.error("microphones", e));
   const app = new App();
-  // Preview screens play their own sounds for their keys (Esc still sounds).
-  onHandled((e) => {
-    if ((app.current as { quietInput?: boolean } | null)?.quietInput && e.action !== "back") return;
-    soundFor(e);
-  });
+  // Interface sounds for keys and clicks, the same on every screen and overlay.
+  installUiSounds(() => app.current);
   const params = new URLSearchParams(location.search);
   if (params.has("synccheck")) {
     const { runSyncCheck } = await import("./synccheck/sync-check");
@@ -298,6 +261,7 @@ async function main(): Promise<void> {
   exposeForAutomation("ugSettings", settings);
   exposeForAutomation("ugPitch", { liveNodes: livePitchNodes });
   exposeForAutomation("ugAudio", { AudioEngine });
+  exposeForAutomation("ugSfx", sfx);
 }
 
 export type { App };

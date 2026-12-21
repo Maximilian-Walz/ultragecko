@@ -13,9 +13,9 @@
  *
  * Needs the built server, UI, phone page and shell (see README "Tests"). Default library:
  * the generated demo library (testdata/generated/demo-library, generated if missing); then
- * two fixture copies of demo songs are made in a temp folder (served as a second library):
- * one with its first notes removed (a long intro to skip) and a duet with a 15 s break. Any
- * other library is only read.
+ * three fixture copies of demo songs are made in a temp folder (served as a second library):
+ * one with its first notes removed (a long intro to skip), one with its last 25 s of notes
+ * removed (a long outro) and a duet with a 15 s break. Any other library is only read.
  *
  * Fake capture starts playing its file when the device is opened, at a moment the test
  * does not control. So each part of a recording starts with a marker: N short tones at
@@ -34,6 +34,10 @@
  *    measures it, and with the measured offset the points come back;
  *  - skip intro / skip break, free seeking (practice: no highscores, every beat decided
  *    exactly once), "Finish song" (results + highscores), duet parts;
+ *  - skip outro (four players: the hint never covers a lane): offered 2.5 s after the last
+ *    note, not while paused, ends the song as if played out (results, highscores, every
+ *    beat decided, the results music, the queue's "now playing" cleared);
+ *  - interface sounds: none while the song plays, the pause menu's move / confirm / back;
  *  - phone: perfect / semitone / 300 ms late + calibration, and a dropped connection
  *    mid-song (reconnects, singing continues to score);
  *  - hidden window: while the window is hidden (no animation frames), scoring keeps
@@ -60,6 +64,8 @@ const FIXTURES = lib.demo && !opt("duet-song") && !opt("intro-song");
 const DUET_Q = opt("duet-song", FIXTURES ? "duetbreaktest" : "hakuna matata")!;
 /** Practice run (skip intro, seeking): a song with an intro over 10 s. */
 const INTRO_Q = opt("intro-song", FIXTURES ? "longintrotest" : SONG_Q)!;
+/** Skip outro: a song whose last note is followed by more than 12.5 s of music (none given: not tested). */
+const OUTRO_Q = opt("outro-song", FIXTURES ? "longoutrotest" : undefined);
 const shots = path.resolve(opt("shots", path.join(ROOT, "testdata/generated/sing-e2e-shots"))!);
 const size = opt("size", "1280x720")!;
 mkdirSync(shots, { recursive: true });
@@ -652,6 +658,8 @@ async function main(): Promise<void> {
     mkdirSync(fixtureDir);
     // Long intro: the first 10 s of singing removed (first note ~18 s in).
     fixtureCopy(fixtureDir, "Pixel Harbour - Night Bus to Nowhere", "longintrotest", (s) => [0, s.info().notes_range!.start_ms + 10_000]);
+    // Long outro: the last 25 s of singing removed.
+    fixtureCopy(fixtureDir, "Pixel Harbour - Night Bus to Nowhere", "longoutrotest", (s) => [s.info().notes_range!.end_ms - 25_000, Infinity]);
     // Duet with a break: 15 s of both voices removed mid-song.
     fixtureCopy(fixtureDir, "Momo & Pip - Hello Again, Hello", "duetbreaktest", () => [28_000, 43_000]);
   }
@@ -951,19 +959,24 @@ async function main(): Promise<void> {
       const pr = await page.evaluate("window.ugApp.current.practice");
       check(h2 === "Enter Skip break" && Math.abs(tb - (brk[1] - 3000)) < 400 && pr === false, "mid-song break: Enter skips to 3 s before the next note (not practice)", { hint: h2, break: brk.map(Math.round), t: Math.round(tb), practice: pr });
     } else check(false, "duet has a break > 10 s to test skipping");
+    const sfx0 = await sfxCount(page);
     await page.keyboard.press("Escape");
     await sleep(300);
     await shot(page, "pause-menu");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
+    const menuSounds = await sfxSince(page, sfx0);
     await page.keyboard.press("Enter");
     await waitOrFail(page, `${screenName} === 'results'`, "the duet's results", 10_000);
+    check(JSON.stringify(menuSounds) === '["confirm","move","move"]', "pause menu: opening it pings, moving ticks", menuSounds);
     const e = (await page.evaluate("window.__e2e.result()")) as ResultOut;
     const duetAfter = await highscoreCount(page, duet);
     check(e.finishedEarly && !e.practice && duetAfter === duetBefore + 2 && e.players.map((p) => p.voice).join() === "1,2", "Finish song: results with voices, highscores saved as usual", { early: e.finishedEarly, saved: duetAfter - duetBefore, voices: e.players.map((p) => p.voice), ranks: e.ranks });
     await sleep(400);
     await shot(page, "results-duet");
     await backToSelect(page);
+
+    if (OUTRO_Q) await outroTest(page, OUTRO_Q, L, R);
 
     // Song select shows the highscores of the focused song.
     await page.keyboard.press("Escape");
@@ -984,6 +997,111 @@ async function main(): Promise<void> {
   const failures = failureCount();
   console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
   process.exit(failures ? 1 : 0);
+}
+
+/** How many interface sounds have started so far (theme/sfx.ts keeps the last 40). */
+async function sfxCount(page: Page): Promise<number> {
+  return (await page.evaluate("window.ugSfx.playedCount")) as number;
+}
+
+/** The interface sounds started since `sfxCount` returned `n`. */
+async function sfxSince(page: Page, n: number): Promise<string[]> {
+  const { all, count } = (await page.evaluate("({ all: window.ugSfx.played.slice(), count: window.ugSfx.playedCount })")) as { all: string[]; count: number };
+  return count === n ? [] : all.slice(-(count - n));
+}
+
+/**
+ * Skip outro, four players (two mics; scores don't matter): the hint appears 2.5 s after the
+ * last note in the band above the lanes, never while paused; Enter ends the song as if it
+ * had played to its end. Also: no interface sound while the song plays, the pause menu's sounds.
+ */
+async function outroTest(page: Page, q: string, l: string, r: string): Promise<void> {
+  console.log("\n--- skip outro");
+  await setPlayers(page, [
+    ["Ana", l, "easy"],
+    ["Ben", r, "easy"],
+    ["Cyd", null, "easy"],
+    ["Dot", null, "easy"],
+  ]);
+  const song = await findSong(page, q);
+  const before = await highscoreCount(page, song);
+  await page.evaluate(`window.ugApp.sing(${JSON.stringify(song.id)})`);
+  await waitOrFail(page, "window.ugApp.current?.state === 'playing' && window.ugApp.current.engine.isComplete", "the outro song to play (decoded)", 30_000);
+  const nowPlaying = await waitFor(page, "!!window.ugQueue?.view?.now_playing", 5000);
+  const last = (await page.evaluate("window.ugApp.current.timeline.lastNoteMs")) as number;
+  const end = (await page.evaluate("window.ugApp.current.endMs")) as number;
+  info(`outro: last note ends ${(last / 1000).toFixed(1)} s, song ends ${(end / 1000).toFixed(1)} s`);
+  await page.evaluate(`window.ugApp.current.engine.seek(${last - 4000})`);
+  // Every frame: when the hint shows (song time), its text, and whether it covers a lane or lyrics.
+  await page.evaluate(`(() => {
+    const st = window.__outro = { firstAt: null, text: null, overlap: 0, run: true };
+    const hit = (a, b, c) => a.left < c.left + b.x + b.w && a.right > c.left + b.x && a.top < c.top + b.y + b.h && a.bottom > c.top + b.y;
+    const f = () => {
+      if (!st.run) return;
+      requestAnimationFrame(f);
+      const s = window.ugApp.current;
+      const el = document.querySelector('.sing-hint.visible');
+      if (!s?.renderer || !el) return;
+      if (st.firstAt === null) { st.firstAt = s.engine.songTimeMs(); st.text = el.textContent; }
+      const r = el.getBoundingClientRect();
+      const c = s.renderer.canvas.getBoundingClientRect();
+      if ([...s.renderer.lanes.map((x) => x.rect), ...s.renderer.panels.map((x) => x.rect)].some((x) => hit(r, x, c))) st.overlap++;
+    };
+    requestAnimationFrame(f);
+  })()`);
+  await sleep(1000);
+  // Enter near the last notes: nothing to skip, and no sound while the song plays.
+  const s0 = await sfxCount(page);
+  await page.keyboard.press("Enter");
+  await sleep(400);
+  const playing = (await page.evaluate("({ state: window.ugApp.current.state, practice: window.ugApp.current.practice })")) as { state: string; practice: boolean };
+  const quiet = await sfxSince(page, s0);
+  check(playing.state === "playing" && !playing.practice && quiet.length === 0, "Enter with nothing to skip: the song plays on, silently", { ...playing, sounds: quiet });
+  const shown = await waitFor(page, "window.__outro.firstAt !== null", 12_000);
+  const st = (await page.evaluate("window.__outro")) as { firstAt: number | null; text: string | null; overlap: number };
+  check(!!shown && st.text === "Enter Skip outro" && st.firstAt! >= last + 2400 && st.firstAt! < last + 3200, "Skip outro shows 2.5 s after the last note", { ...st, last });
+  await sleep(500);
+  await shot(page, "sing-4-players-skip-outro");
+  // Paused: no hint, and Enter belongs to the menu (Resume); its sounds play.
+  const s1 = await sfxCount(page);
+  await page.keyboard.press("Escape");
+  await sleep(300);
+  const paused = (await page.evaluate("({ state: window.ugApp.current.state, hint: !!document.querySelector('.sing-hint.visible') })")) as { state: string; hint: boolean };
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await sleep(300);
+  const resumed = (await page.evaluate("({ state: window.ugApp.current.state, hint: !!document.querySelector('.sing-hint.visible') })")) as { state: string; hint: boolean };
+  const menu = await sfxSince(page, s1);
+  check(paused.state === "paused" && !paused.hint && resumed.state === "playing" && resumed.hint, "paused: no Skip outro; Resume brings it back", { paused, resumed });
+  check(JSON.stringify(menu) === '["confirm","move","move","confirm"]', "pause menu sounds: open, move, move, Resume (nothing sung near: it may ping)", menu);
+  const t = (await page.evaluate("window.ugApp.current.engine.songTimeMs()")) as number;
+  await page.keyboard.press("Enter");
+  const res = await waitFor(page, `${screenName} === 'results'`, 5000);
+  await page.evaluate("window.__outro.run = false");
+  const out = (await page.evaluate("window.__e2e.result()")) as ResultOut;
+  const after = await highscoreCount(page, song);
+  const decided = out.players.filter((p) => p.summary).every((p) => p.summary!.decided_beats === p.summary!.total_beats);
+  check(!!res && t < end - 10_000 && out.completed && !out.finishedEarly && !out.practice && decided && after === before + 2, "Skip outro: results as for a song played to its end (every beat decided, highscores saved)", {
+    t: Math.round(t),
+    end,
+    completed: out.completed,
+    early: out.finishedEarly,
+    practice: out.practice,
+    decided,
+    saved: after - before,
+  });
+  check(st.overlap === 0, "Skip outro hint never covers a lane or the lyrics (4 players)", st.overlap);
+  if (nowPlaying) {
+    const cleared = await waitFor(page, "!window.ugQueue.view?.now_playing", 5000);
+    check(!!cleared, "Skip outro: the queue's now playing is cleared, as for a finished song");
+  } else info("queue: no now playing seen during the song (not checked)");
+  const muted = (await page.evaluate("window.ugSettings.value.previewMuted")) as boolean;
+  if (!muted) {
+    const music = await waitFor(page, "(() => { const a = window.ugApp.current.music?.audio; return a && !a.paused ? a.currentTime : null; })()", 15_000);
+    check(music !== null, "Skip outro: the results music plays", music);
+  } else info("preview muted: results music not checked");
+  await backToSelect(page);
 }
 
 /**

@@ -280,6 +280,20 @@ async function bigLibraryKeys(page: Page): Promise<void> {
   await sleep(300);
   const back = (await page.evaluate(st)) as St;
   check(back.zone === "grid" && back.i === end.i && back.inView, "Esc again returns to the same song", back);
+  // Interface sounds (theme/ui-sounds.ts): a click sounds like the same key would.
+  const since = (n: number) => `(() => { const s = window.ugSfx; return s.playedCount === ${n} ? [] : s.played.slice(-(s.playedCount - ${n})); })()`;
+  const n0 = (await page.evaluate("window.ugSfx.playedCount")) as number;
+  if (n0 > 0) {
+    await page.click(".select-bar .tool.search");
+    await sleep(150);
+    const clicked = (await page.evaluate(since(n0))) as string[];
+    const n1 = (await page.evaluate("window.ugSfx.playedCount")) as number;
+    await page.keyboard.press("Escape");
+    await sleep(300);
+    const esc = (await page.evaluate(since(n1))) as string[];
+    check(JSON.stringify(clicked) === '["move"]' && JSON.stringify(esc) === '["back"]', "sounds: clicking the search box ticks, Esc pings back", { clicked, esc });
+    check(((await page.evaluate(st)) as St).zone === "grid", "Esc returns from the search box to the songs");
+  } else console.log("      no interface sound played yet (audio not running?): click sounds not checked");
   // Typing from the toolbar searches and returns to the list.
   await page.keyboard.press("Escape");
   await page.keyboard.type("ab", { delay: 30 });

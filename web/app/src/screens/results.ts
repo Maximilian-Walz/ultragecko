@@ -117,6 +117,7 @@ export class ResultsScreen implements Screen {
   /** "Ctrl M Music off/on" in the hint line (the song select preview's mute, Ctrl+M). */
   private musicHint: HTMLElement = h("button", {
     class: "results-music-key",
+    "data-sfx": "move", // as Ctrl+M
     tabindex: -1,
     onclick: (e: Event) => (e.stopPropagation(), this.toggleMusic()),
   });
@@ -173,7 +174,10 @@ export class ResultsScreen implements Screen {
         ),
       ),
     );
-    if (!preview) this.el.addEventListener("click", () => this.onDone());
+    if (!preview) {
+      this.el.dataset.sfx = "confirm";
+      this.el.addEventListener("click", () => this.onDone());
+    }
     this.saved = this.saveAndLoad();
     this.music = ResultsMusic.available(song, settings.value.previewMuted) ? new ResultsMusic(song) : null;
     this.renderMusicHint();

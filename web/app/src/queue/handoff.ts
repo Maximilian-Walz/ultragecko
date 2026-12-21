@@ -13,7 +13,8 @@ import { KEYS } from "./keys";
 export const COUNTDOWN_S = 10;
 
 export class Handoff {
-  readonly el = h("div", "queue-handoff");
+  /** A click on it cancels the countdown; on "Sing it now" it starts the song. */
+  readonly el = h("div", { class: "queue-handoff", "data-sfx": "back" });
   private remaining: number;
   private timer = 0;
   private counting: boolean;
@@ -49,7 +50,12 @@ export class Handoff {
     const host = screen.el.querySelector(".key-hint");
     if (host) host.before(this.el);
     else screen.el.append(this.el);
-    addInputLayer(screen, { handleInput: (e) => this.handleInput(e), unmounted: () => this.dispose() });
+    addInputLayer(screen, {
+      handleInput: (e) => this.handleInput(e),
+      // Any key stopping the countdown sounds like going back (Ctrl+N: confirm, as usual).
+      inputSound: (e) => (e.action === "queueNext" ? undefined : "back"),
+      unmounted: () => this.dispose(),
+    });
   }
 
   get active(): boolean {

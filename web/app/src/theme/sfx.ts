@@ -3,9 +3,10 @@
  * glass-tube pings and neon buzz. Quiet and short, well under the preview music.
  *
  * Never while singing or calibrating: live microphones would pick them up as pitch. The
- * sing screen and the calibration block them (`block()`); blocked means no new sound
- * starts at all. Level: setting "Interface sounds" (off / subtle / normal), independent of
- * the preview mute.
+ * calibration blocks them (`block()`); the sing screen gates them (`gate()`: blocked while
+ * the song plays, open in its menus while paused); blocked means no new sound starts at
+ * all. Level: setting "Interface sounds" (off / subtle / normal), independent of the
+ * preview mute.
  */
 import { audioContext } from "../playback/clock";
 import { settings } from "../settings";
@@ -30,7 +31,12 @@ class Sfx {
   private bus: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private blockers = new Set<string>();
+  /** Blocks that depend on state: a reason blocks while its function returns true. */
+  private gates = new Map<string, () => boolean>();
   private lastMove = 0;
+  /** The last sounds that started (newest last) and how many started in all (tests read them). */
+  readonly played: SoundName[] = [];
+  playedCount = 0;
 
   /** Blocks (or unblocks) every sound for a reason ("sing", "calibration"). */
   block(reason: string, on: boolean): void {
@@ -39,8 +45,19 @@ class Sfx {
     if (on) this.hum?.stop(true);
   }
 
+  /**
+   * Blocks sounds for `reason` whenever `blocked()` returns true (checked as each sound
+   * starts); `null` removes it.
+   */
+  gate(reason: string, blocked: (() => boolean) | null): void {
+    if (blocked) this.gates.set(reason, blocked);
+    else this.gates.delete(reason);
+  }
+
   get blocked(): boolean {
-    return this.blockers.size > 0;
+    if (this.blockers.size > 0) return true;
+    for (const g of this.gates.values()) if (g()) return true;
+    return false;
   }
 
   /**
@@ -50,10 +67,13 @@ class Sfx {
    */
   playDespite(reason: string, name: SoundName): void {
     const had = this.blockers.delete(reason);
+    const gate = this.gates.get(reason);
+    this.gates.delete(reason);
     try {
       this.play(name);
     } finally {
       if (had) this.blockers.add(reason);
+      if (gate) this.gates.set(reason, gate);
     }
   }
 
@@ -118,6 +138,9 @@ class Sfx {
     const o = this.out();
     if (!o) return;
     const { ctx, bus } = o;
+    this.played.push(name);
+    this.playedCount++;
+    if (this.played.length > 40) this.played.shift();
     const t = ctx.currentTime + 0.005;
     const jitter = () => 1 + (Math.random() - 0.5) * 0.12;
     switch (name) {

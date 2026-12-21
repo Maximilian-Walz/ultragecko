@@ -6,6 +6,7 @@ import { variantText, type QueueEntry, type QueueView } from "@ultragecko/pitch/
 import { api } from "../api";
 import type { InputEvent } from "../input";
 import { mics } from "../mics/manager";
+import type { SoundName } from "../theme/sfx";
 import { h, hueOf, initials } from "../ui/dom";
 import type { QueueClient } from "./client";
 import { KEYS } from "./keys";
@@ -41,7 +42,7 @@ function addedBy(e: QueueEntry): string {
 
 /** The small card in song select. */
 export class QueueIndicator {
-  readonly el = h("aside", "queue-card");
+  readonly el = h("aside", { class: "queue-card", "data-sfx": "confirm" });
   private message = h("p", "queue-msg");
   private msgTimer = 0;
 
@@ -120,7 +121,8 @@ export class QueueIndicator {
 
 /** Overlay listing the whole queue; the host can reorder, remove, clear or sing an entry. */
 export class QueueManager {
-  readonly el = h("div", "queue-manager");
+  /** A click on the backdrop (the element itself) closes it. */
+  readonly el = h("div", { class: "queue-manager", "data-sfx-self": "back" });
   private list = h("ol", "queue-list");
   private index = 0;
   private clearArmed = false;
@@ -203,7 +205,7 @@ export class QueueManager {
     const rows = entries.map((e, i) =>
       h(
         "li",
-        { class: i === this.index ? "queue-row focused" : "queue-row", "data-id": e.id },
+        { class: i === this.index ? "queue-row focused" : "queue-row", "data-id": e.id, "data-sfx": "focus" },
         h("span", "queue-pos", String(i + 1)),
         cover(e.song, "queue-cover"),
         h(
@@ -228,7 +230,7 @@ export class QueueManager {
     );
     const clear = h(
       "li",
-      { class: this.index === entries.length ? "queue-row clear focused" : "queue-row clear" },
+      { class: this.index === entries.length ? "queue-row clear focused" : "queue-row clear", "data-sfx": "confirm" },
       this.clearArmed ? "Press Enter again to clear the whole queue" : "Clear queue",
     );
     clear.addEventListener("click", () => {
@@ -255,9 +257,13 @@ export class QueueManager {
     }
   }
 
+  /** The interface sound for the input just handled (theme/ui-sounds.ts); undefined: the usual one. */
+  sound: SoundName | null | undefined = undefined;
+
   handleInput(e: InputEvent): boolean {
     const entries = this.client.entries;
     const focused = entries[this.index];
+    this.sound = undefined;
     if (e.action !== "confirm") this.clearArmed = false;
     switch (e.action) {
       case "up":
@@ -281,6 +287,7 @@ export class QueueManager {
         break;
       case "backspace":
         if (focused) void this.client.remove(focused.id);
+        this.sound = focused ? "back" : null;
         break;
       case "confirm":
         this.confirm();
@@ -288,9 +295,11 @@ export class QueueManager {
       case "back":
       case "queueOpen":
         this.close();
+        this.sound = "back";
         return true;
       default:
         // Swallow everything else (typing must not reach the search behind the overlay).
+        this.sound = null;
         return true;
     }
     this.render();

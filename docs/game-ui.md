@@ -146,7 +146,8 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   - Random song (Ctrl+R or the toolbar): a random playable song of the current list
     (search, origin filter and sort apply); the highlight hops over the tiles in view (0.3 s), then the
     view travels to the pick (0.4 s) and it lands with a small pop. Again rerolls.
-- **Shortcut scheme**: plain printable keys always type (search, names); commands are
+- **Shortcut scheme** (keys per screen: the Controls table in the README; singing: Space
+  pause, Esc pause menu, Enter skip intro / break / outro, ←/→ seek): plain printable keys always type (search, names); commands are
   named keys (arrows, Enter, Esc, Tab, Space where nothing is typed, F3/F10/F11) or
   Ctrl+letter (Ctrl+R random, Ctrl+M preview, Ctrl+O origin filter, Ctrl+U open the
   download page of an available update; the queue uses Ctrl+A/N/L). input.ts
@@ -187,13 +188,21 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   card: big while the song loads and for up to 2.8 s in all (never later than 4 s before
   the first note); its title is a neon sign that strikes on from unlit glass tubes
   (effects on) with the "connect" buzz (Interface sounds level; the only interface sound
-  on this screen, played only before playback or with the next note > 2 s away, so it
-  is never scored). Then it switches off where it is (the sign goes dark, the card fades;
+  while the song plays, played only before playback or with the next note > 2 s away, so it
+  is never scored; the duet parts panel and the pause menu sound like every menu, see
+  `ui-sounds.ts`). Then it switches off where it is (the sign goes dark, the card fades;
   nothing moves or scales) and a small, quiet "title · artist" label (plain text on a
   soft scrim) fades in at the top left, in the band above the lanes, and stays for the
   whole song so latecomers see what is sung; the practice tag sits after it. Enter skips a long instrumental pause (a quiet "Enter Skip intro/break" hint at the
   top right, in the band above the lanes, opposite the song label; intro or
-  mid-song, next note > 10 s away) to 3 s before the next note. ←/→ seek 10 s (practice:
+  mid-song, next note > 10 s away) to 3 s before the next note. Enter also skips a long
+  outro ("Enter Skip outro", same place): from 2.5 s after the last note of every voice
+  (the last line is decided and its popup has played) while more than 10 s of the song
+  are left (`sing/skip.ts`); the song then ends exactly as if it had played to its end
+  (final scores, highscores saved, results, the queue moves on), not as "Finish song". The
+  outro needs the song's end: `#END`, else the decoded audio's end; while only the audio's
+  head is decoded (the first seconds, quick start) and there is no `#END`, it is not
+  offered. No skip while paused (the hint hides; Enter belongs to the menu). ←/→ seek 10 s (practice:
   the run is marked and saves no highscores). `#START`/`#END` are honoured. The end of the
   song (or `#END`) shows results.
 - **Results** (`screens/results.ts`): per player the gecko, total, end title (a neon sign,
@@ -312,8 +321,23 @@ A blacklight terrarium at night: night violet, neon-tube light, glass. Code in
   for Terrarium decor up to an eight-note spread for Ultragecko; from Wall climber on the
   neon flicker buzz of the sign striking on, from Neon legend sparks); Hibernating gets a
   short power-down. The "connect" sign sound plays where a sign lights: the start
-  splash (and the sing screen's title card), and a mic or phone connecting (a local input only the first time it is seen in a session, so inputs reopening after singing stay quiet). `main.ts` plays them for handled
-  input; they are blocked on the sing screen (except the title sign, `sfx.playDespite("sing", "connect")`) and during latency calibration.
+  splash (and the sing screen's title card), and a mic or phone connecting (a local input only the first time it is seen in a session, so inputs reopening after singing stay quiet); never as an input sound.
+- `ui-sounds.ts`: which sound goes with which input, one place for every screen and
+  overlay (so a new menu sounds like the others): keys by action (arrows, Page, Home/End,
+  Tab, Ctrl+M/O and changing a value: move; Enter, F10 and the queue commands: confirm;
+  Esc: back; Ctrl+R: random; typing is silent), a screen or input layer may pick another
+  sound for an input it handled (`inputSound`: Esc opening the pause menu pings, closing
+  it pings back; Backspace removing a queue entry and any key stopping the results
+  hand-off countdown: back; Enter on the toolbar's Random: random); clicks by the element: the nearest `[data-sfx]` (a sound
+  name, `focus` for rows a first click focuses and a second activates, `none`), button
+  (‹ ›: move, others: confirm) or menu row (confirm); `data-sfx-self` for a backdrop.
+  Preview screens play their own (`quietInput`). Blocked during latency calibration; on
+  the sing screen gated (`sfx.gate`): silent while the song plays, menus sound before it
+  (duet parts) and while paused (the song is stopped, its mic frames map to no song time).
+  Resuming or restarting pings only when no note sounds there or starts within 1.5 s, so
+  a tail never reaches a scored note; the title sign plays despite the gate
+  (`sfx.playDespite("sing", "connect")`, only with no note within 2 s). There is no
+  "can't do that" sound.
 
 Effects (setting *Effects*: off / subtle / full):
 

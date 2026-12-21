@@ -75,8 +75,10 @@ export function installQueue(app: QueueApp): void {
 
   // Song select sees queue keys first; the manager overlay takes all input while open.
   const select = app.select;
+  let viaManager = false;
   addInputLayer(select, {
     handleInput: (e: InputEvent) => {
+      viaManager = manager.open;
       if (manager.open) return manager.handleInput(e);
       if (!enabled()) return false;
       switch (e.action) {
@@ -93,6 +95,7 @@ export function installQueue(app: QueueApp): void {
           return false;
       }
     },
+    inputSound: () => (viaManager ? manager.sound : undefined),
   });
 
   // Live lanes for the phones' "now playing" header (name, colour, score).

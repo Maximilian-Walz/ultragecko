@@ -210,6 +210,8 @@ export class SettingsScreen implements Screen {
         {
           class: `settings-row${item.group ? " first" : ""}${item.link || item.action || item.info ? " fixed" : ""}`,
           "data-group": item.group ?? null,
+          // A click opens a link or runs an action; elsewhere it only selects the row.
+          "data-sfx": item.link || item.action ? "confirm" : "move",
           onclick: () => {
             this.focus(i);
             if (item.link) this.open(item.link);
