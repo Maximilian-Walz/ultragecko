@@ -13,8 +13,10 @@
  * the crown lands and each end title lights up with a closing chord by rank (`resolve`); the
  * sign's condition expresses the rank (Hibernating: switched off with a small "zzz";
  * lowest rank: half-lit and flickering; brighter and steadier upward; Ultragecko: blazing
- * with sparks) and the winner is crowned in the triumph pose. Effects off: the final state
- * at once (the chord still plays).
+ * with sparks) and the winner is crowned in the triumph pose. With two or more scored
+ * players, last place (all tied for it, unless everyone is tied) stands there sheepishly in
+ * the disappointed pose (a sleeping mic stays asleep). Effects off: the final state at once
+ * (the chord still plays).
  *
  * `ResultsOptions.preview` (Settings → Preview results, `results-preview.ts`): the same
  * screen with made-up results; nothing is saved, the board and ranks are given.
@@ -23,7 +25,7 @@ import { api, type Highscore, type NewHighscore } from "../api";
 import type { InputEvent } from "../input";
 import { settings } from "../settings";
 import { playerLook, shapeSvg, type Pose } from "../theme/geckos";
-import { END_TITLES, endRank, endTitle, HIBERNATING, isHibernating, subline } from "../theme/ranks";
+import { END_TITLES, endRank, endTitle, HIBERNATING, isHibernating, lastPlace, subline } from "../theme/ranks";
 import { sfx } from "../theme/sfx";
 import { lineInks, qualityStep, STEP_FILL } from "../sing/overview";
 import { ResultsMusic } from "./results-music";
@@ -40,8 +42,15 @@ const RACE_MS = { full: 2600, subtle: 1400 } as const;
 const FLARE_MS = { full: 450, subtle: 250 } as const;
 /** Top of the tubes' scale. */
 const SCALE = 10_000;
-/** Where each gecko's head is in its triumph art (fraction of width), for the crown: P1–P4. */
-const HEAD_X = [0.514, 0.447, 0.379, 0.394];
+/**
+ * Where each gecko's head is in a pose's art (fraction of width), for what sits above it
+ * (the crown): P1–P4. Only the crowned pose and the one that stands at the bottom of the
+ * podium are measured (the others default to the middle).
+ */
+const HEAD_X: Partial<Record<Pose, readonly number[]>> = {
+  triumph: [0.514, 0.447, 0.379, 0.394],
+  disappointed: [0.66, 0.65, 0.6, 0.55],
+};
 /** Highscores listed on the board. */
 export const BOARD_SIZE = 5;
 
@@ -136,7 +145,9 @@ export class ResultsScreen implements Screen {
     // The crown: the highest total of 2+ scored players; never for a sleeping mic.
     const awake = scored.filter((p) => !isHibernating(p.summary!.score.total, p.voicedShare));
     const best = Math.max(0, ...awake.map((p) => p.summary!.score.total));
-    this.states = players.map((p) => this.card(p, scored.length > 1 && best > 0 && awake.includes(p) && p.summary?.score.total === best));
+    // Last place (2+ scored players, not everyone tied): the disappointed pose.
+    const last = lastPlace(players.map((p) => p.summary?.score.total ?? null));
+    this.states = players.map((p, i) => this.card(p, scored.length > 1 && best > 0 && awake.includes(p) && p.summary?.score.total === best, last[i]));
     this.cards = this.states.map((s) => s.el);
     const notes: string[] = [];
     if (result.practice) notes.push("Practice run (seeking was used) · highscores not saved");
@@ -215,7 +226,7 @@ export class ResultsScreen implements Screen {
     return this.musicHint;
   }
 
-  private card(p: PlayerResult, winner: boolean): CardState {
+  private card(p: PlayerResult, winner: boolean, last = false): CardState {
     const s = p.summary;
     const look = playerLook(p.slot);
     const name = h("p", "result-name", h("span", "player-shape"), h("span", {}, p.name));
@@ -240,7 +251,7 @@ export class ResultsScreen implements Screen {
     const total = s.score.total;
     const hibernating = isHibernating(total, p.voicedShare);
     const rank = hibernating ? 0 : endRank(total);
-    const pose: Pose = hibernating ? "asleep" : winner || rank >= 7 ? "triumph" : "idle";
+    const pose: Pose = hibernating ? "asleep" : last ? "disappointed" : winner || rank >= 7 ? "triumph" : "idle";
     const title = hibernating ? HIBERNATING : endTitle(total);
     const sign = h("p", { class: `result-title sign sign-r${rank}`, "data-rank": rank });
     // One span per letter: a broken sign flickers letter by letter.
@@ -297,8 +308,9 @@ export class ResultsScreen implements Screen {
     // The figure is exactly the drawn gecko, so the crown can sit on its head.
     const figure = h("span", "result-figure", h("img", { class: "result-gecko", src, alt: "", draggable: "false" }));
     const stage = h("div", `result-stage pose-${pose}`, figure);
+    const headX = HEAD_X[pose]?.[slot % 4];
+    if (headX !== undefined) figure.style.setProperty("--head-x", String(headX));
     if (winner) {
-      figure.style.setProperty("--head-x", String(HEAD_X[slot % 4]));
       const crown = h("div", "crown");
       crown.innerHTML =
         '<svg viewBox="0 0 64 40" aria-hidden="true"><path class="crown-glow" d="M6 34 L4 10 L19 22 L32 4 L45 22 L60 10 L58 34 Z"/><path class="crown-line" d="M6 34 L4 10 L19 22 L32 4 L45 22 L60 10 L58 34 Z"/><circle class="crown-gem" cx="32" cy="25" r="3.2"/></svg>';

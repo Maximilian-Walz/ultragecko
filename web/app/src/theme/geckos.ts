@@ -8,6 +8,10 @@ import asleepCrested from "../assets/geckos/asleep-crested.webp";
 import asleepDay from "../assets/geckos/asleep-day.webp";
 import asleepLeopard from "../assets/geckos/asleep-leopard.webp";
 import asleepTokay from "../assets/geckos/asleep-tokay.webp";
+import disappointedCrested from "../assets/geckos/disappointed-crested.webp";
+import disappointedDay from "../assets/geckos/disappointed-day.webp";
+import disappointedLeopard from "../assets/geckos/disappointed-leopard.webp";
+import disappointedTokay from "../assets/geckos/disappointed-tokay.webp";
 import idleCrested from "../assets/geckos/idle-crested.webp";
 import idleDay from "../assets/geckos/idle-day.webp";
 import idleLeopard from "../assets/geckos/idle-leopard.webp";
@@ -20,17 +24,22 @@ import singingCrested from "../assets/geckos/singing-crested.webp";
 import singingDay from "../assets/geckos/singing-day.webp";
 import singingLeopard from "../assets/geckos/singing-leopard.webp";
 import singingTokay from "../assets/geckos/singing-tokay.webp";
+import streakCrested from "../assets/geckos/streak-crested.webp";
+import streakDay from "../assets/geckos/streak-day.webp";
+import streakLeopard from "../assets/geckos/streak-leopard.webp";
+import streakTokay from "../assets/geckos/streak-tokay.webp";
 import triumphCrested from "../assets/geckos/triumph-crested.webp";
 import triumphDay from "../assets/geckos/triumph-day.webp";
 import triumphLeopard from "../assets/geckos/triumph-leopard.webp";
 import triumphTokay from "../assets/geckos/triumph-tokay.webp";
 
 /**
- * idle: top-down (menus); asleep: curled up (no mic / silent); triumph: results;
- * listening / singing: upright, mouth closed / open (sing screen lanes; same size and
- * placement, so they swap without the figure moving).
+ * idle: top-down (menus); asleep: curled up (no mic / silent); triumph: results (winner,
+ * top titles); disappointed: sheepish, hand behind the head (results: last place);
+ * listening / singing / streak: upright, mouth closed / open / head thrown back with eyes
+ * shut (sing screen lanes; same size and placement, so they swap without the figure moving).
  */
-export type Pose = "idle" | "asleep" | "triumph" | "listening" | "singing";
+export type Pose = "idle" | "asleep" | "triumph" | "disappointed" | "listening" | "singing" | "streak";
 export type Shape = "circle" | "diamond" | "triangle" | "square";
 
 export interface PlayerLook {
@@ -44,10 +53,10 @@ export interface PlayerLook {
 }
 
 export const PLAYER_LOOKS: PlayerLook[] = [
-  { gecko: "tokay", name: "blue gecko", color: "#4a86ff", shape: "circle", art: { idle: idleTokay, asleep: asleepTokay, triumph: triumphTokay, listening: listeningTokay, singing: singingTokay } },
-  { gecko: "leopard", name: "yellow gecko", color: "#ffe04a", shape: "diamond", art: { idle: idleLeopard, asleep: asleepLeopard, triumph: triumphLeopard, listening: listeningLeopard, singing: singingLeopard } },
-  { gecko: "day", name: "green gecko", color: "#22d68a", shape: "triangle", art: { idle: idleDay, asleep: asleepDay, triumph: triumphDay, listening: listeningDay, singing: singingDay } },
-  { gecko: "crested", name: "orange gecko", color: "#ff6b2b", shape: "square", art: { idle: idleCrested, asleep: asleepCrested, triumph: triumphCrested, listening: listeningCrested, singing: singingCrested } },
+  { gecko: "tokay", name: "blue gecko", color: "#4a86ff", shape: "circle", art: { idle: idleTokay, asleep: asleepTokay, triumph: triumphTokay, disappointed: disappointedTokay, listening: listeningTokay, singing: singingTokay, streak: streakTokay } },
+  { gecko: "leopard", name: "yellow gecko", color: "#ffe04a", shape: "diamond", art: { idle: idleLeopard, asleep: asleepLeopard, triumph: triumphLeopard, disappointed: disappointedLeopard, listening: listeningLeopard, singing: singingLeopard, streak: streakLeopard } },
+  { gecko: "day", name: "green gecko", color: "#22d68a", shape: "triangle", art: { idle: idleDay, asleep: asleepDay, triumph: triumphDay, disappointed: disappointedDay, listening: listeningDay, singing: singingDay, streak: streakDay } },
+  { gecko: "crested", name: "orange gecko", color: "#ff6b2b", shape: "square", art: { idle: idleCrested, asleep: asleepCrested, triumph: triumphCrested, disappointed: disappointedCrested, listening: listeningCrested, singing: singingCrested, streak: streakCrested } },
 ];
 
 export function playerLook(slot: number): PlayerLook {
@@ -68,7 +77,7 @@ export function geckoImage(url: string): HTMLImageElement {
   return img;
 }
 
-/** Starts loading every sprite (cheap; ~600 KB in all, local). */
+/** Starts loading every sprite (cheap: local files, ~2.5 MB in all). */
 export function preloadGeckos(): void {
   for (const l of PLAYER_LOOKS) for (const url of Object.values(l.art)) geckoImage(url);
 }

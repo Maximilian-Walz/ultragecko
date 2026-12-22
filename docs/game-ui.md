@@ -253,7 +253,12 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   ones stop; the leader's tube flares when it stops, then the signs light up and the
   winner (2+ scored players, highest total, never hibernating) gets a crown hovering a
   little above its gecko's head (placed per gecko from the art, `HEAD_X` in results.ts;
-  all stages keep room for it; a gentle bob with effects on). Effects off: the final state at once. Enter continues at any time. After
+  all stages keep room for it; a gentle bob with effects on). Poses: triumph for the
+  winner and for Neon legend / Ultragecko, asleep when hibernating, idle otherwise; with
+  2+ scored players, last place (lowest total; everyone tied for it, unless all players
+  are tied: then nobody) stands sheepishly in the disappointed pose instead (hand behind
+  the head; a hibernating player stays asleep; `lastPlace` in theme/ranks.ts). Solo: never.
+  End titles and sublines are unchanged by it. Effects off: the final state at once. Enter continues at any time. After
   the race and its chord (1.4 s after the reveal) the song plays again quietly
   (`screens/results-music.ts`): a third of the song's (evened-out) volume, fading in from the song's
   highlight and looping a 30 s passage, fading out on leaving; not while the song select
@@ -316,14 +321,18 @@ A blacklight terrarium at night: night violet, neon-tube light, glass. Code in
   P3 day gecko (green, triangle), P4 crested (orange, square). Colour and shape are used
   together everywhere (lanes, cards, results), so players are told apart without colour.
   Art in `src/assets/geckos/<pose>-<gecko>.webp` (idle: top-down, menus / asleep /
-  triumph: results / listening and singing: upright, mouth closed and open, the sing
-  lanes; these two are sliced from `assets/geckos/{listening,singing}/sheet.png` with
-  identical boxes and crops, so swapping them never moves the figure), generated
-  from `assets/geckos/` by `python3 scripts/build-geckos.py` (alpha from the black
-  background, crops, sizes; also the app/phone icons and favicons). The two sheets were
-  drawn separately and their bodies differ, so the singing sprite is the listening body
-  with only the singing head (seam feathered at the neck, per gecko; lossless sprites):
-  below the neck the pair is pixel-identical.
+  triumph / disappointed (sheepish, last place): results / listening, singing and
+  streak: upright, mouth closed, open, and head thrown back with eyes shut (belting it
+  out), the sing lanes; these three are sliced from
+  `assets/geckos/{listening,singing,streak}/sheet.png` with identical boxes and crops, so
+  swapping them never moves the figure; the boxes and crop come from listening and
+  singing, and streak is checked to fit inside), generated from `assets/geckos/` by
+  `python3 scripts/build-geckos.py` (alpha from the black background, crops, sizes; the
+  disappointed sheet is sliced there too; the app/phone icons and favicons come from
+  scripts/build-icon.mts). The sheets were drawn separately and their bodies differ, so
+  the singing and streak sprites are the listening body with only their own head (seam
+  feathered at the neck, per gecko; lossless sprites): below the neck the three are
+  pixel-identical.
 - `glow.ts`: pre-rendered glow sprites (capsules, dots, neon text, image halos): a blur
   is rendered once per colour/size into an offscreen canvas and then only `drawImage`d.
   The sing renderer prewarms all of them on layout, so no frame during singing renders a
@@ -417,7 +426,7 @@ Effects (setting *Effects*: off / subtle / full):
 | Effect | Where | Off | Subtle | Full |
 | --- | --- | --- | --- | --- |
 | Glass-tube notes fill with the singer's light | sing lanes | yes | yes | yes |
-| Gecko sings (pose) and glows with the voice (lane state, not decoration) | sing gutter | yes | yes | yes |
+| Gecko sings / belts it out on a run (pose) and glows with the voice (lane state, not decoration) | sing gutter | yes | yes | yes |
 | Golden-note fireflies carry the points to the score (score pulses gold) | sing | no | 2 | 5 |
 | Spark burst / light ring at the popup | sing lanes | no | ring for level 8 | burst for 8, ring for 7 |
 | Line popup sign flickers on | sing | no | no | yes |
@@ -637,7 +646,14 @@ See `docs/mic-timing.md` for clocks, latency and calibration.
   text. Who is singing shows in the gutter, from before the first note and while paused:
   the gecko switches from listening to singing (mouth open, held 140 ms so consonants do
   not flicker it; asleep without a mic or after 4 s of silence) and glows in the player's
-  colour, and the mic level is a column of five small round pips beside the gecko,
+  colour. On a run it belts it out (streak pose, `sing/streak.ts`): while the voice is on
+  and either the last 4 scored notes were all hit (a note is hit when the scorer's
+  decided beats were on pitch for ≥ 80 % of its time; counted once the whole note is
+  decided, so ~0.3 s late; freestyle notes neither build nor break a run) or a golden note
+  is being hit right now (the lane's own bar on it is on pitch). It drops back to singing
+  / listening when the run breaks or the voice stops, but not before it has shown the
+  streak pose for 400 ms (no flicker; asleep at once). No sound; on at every effects
+  level, like the singing pose. The mic level is a column of five small round pips beside the gecko,
   lighting bottom-up in the player's colour, every lit one glowing, the top one most (round and
   vertical, so it never reads as a note). The gutter also shows name, score and the mic
   state (no mic / silent / disconnected). Layout: 1–3 players are full-width rows; four

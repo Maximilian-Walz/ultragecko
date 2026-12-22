@@ -65,6 +65,18 @@ export function isHibernating(score: number, voicedShare: number | null): boolea
   return score < HIBERNATE_MAX_SCORE && (voicedShare ?? 0) < HIBERNATE_MAX_VOICED;
 }
 
+/**
+ * Results: who is in last place (the disappointed pose), by index into `totals` (null: not
+ * scored, never last). Only with two or more scored players; all players tied for the
+ * lowest total are last, unless everyone is tied (then nobody).
+ */
+export function lastPlace(totals: readonly (number | null)[]): boolean[] {
+  const scored = totals.filter((t): t is number => t !== null);
+  const low = Math.min(...scored);
+  const none = scored.length < 2 || scored.every((t) => t === low);
+  return totals.map((t) => !none && t === low);
+}
+
 /** The three lowest ranks share this pool (one is picked per result). */
 const LOW_SUBLINES = [
   "We know you can do it once you start trying.",

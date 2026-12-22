@@ -84,6 +84,8 @@ export interface PlayerState {
   livePitch: LivePitch | null;
   /** Completed lines by chart line index (`Line.chartIndex`): how well each was sung. */
   lineResults: Map<number, LineGrade>;
+  /** Scored notes hit in a row so far (decided; sing/streak.ts): the gecko's streak pose. */
+  run: number;
 }
 
 /** Outcome of one sung line, for the song overview. */
@@ -116,6 +118,7 @@ export function createPlayers(slots: PlayerSlot[], count: number, trackCount: nu
     score: null,
     popups: [],
     lineResults: new Map(),
+    run: 0,
     mic: { status: s.mic ? "lost" : "none", level: 0, voice: false, label: "" },
     livePitch: null,
   }));

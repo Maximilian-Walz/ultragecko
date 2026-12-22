@@ -22,6 +22,8 @@ import { Effects } from "./effects";
 import { SongOverview } from "./overview";
 import { dotLanePitch, referenceNote, TOLERANCE, type DotPlace } from "./pitch-dot";
 import type { PlayerState, SungSegment } from "./players";
+import { LanePose, type GeckoPose } from "./streak";
+import { noteAt } from "./sung-display";
 
 const POPUP_MS = 1500;
 /** The lane gecko keeps singing this long after the last voiced frame. */
@@ -121,6 +123,8 @@ interface LaneFx {
   burstDone: WeakSet<object>;
   /** performance.now() until which the gecko keeps its mouth open (singing pose). */
   singUntil: number;
+  /** The gecko's pose (sing/streak.ts: the streak pose and its hold). */
+  pose: LanePose;
 }
 
 interface LyricPanel {
@@ -169,6 +173,8 @@ export class SingRenderer {
   showDots = true;
   /** Per lane, what its pitch dot showed in the last frame (tests). */
   readonly dots: DotState[];
+  /** Per lane, the gecko pose drawn in the last frame (tests). */
+  readonly poses: GeckoPose[];
   private readonly place: DotPlace = { lane: 0, edge: 0, shift: NaN };
 
   constructor(
@@ -181,6 +187,7 @@ export class SingRenderer {
     this.ctx = canvas.getContext("2d", { alpha: true })!;
     this.cursors = timeline.tracks.map((t) => new LineCursor(t.lines));
     this.overview = new SongOverview(timeline, players, songStartMs, songEndMs);
+    this.poses = players.map(() => "listening");
     this.dots = players.map(() => ({ alpha: 0, x: 0, y: 0, r: 0, lane: 0, edge: 0, refStartMs: NaN, top: 0, bottom: 0 }));
     this.fx = players.map(() => ({
       shownScore: 0,
@@ -191,11 +198,13 @@ export class SingRenderer {
       celebrated: new WeakSet(),
       burstDone: new WeakSet(),
       singUntil: 0,
+      pose: new LanePose(),
     }));
     for (const p of players) {
       const look = playerLook(p.slot);
       geckoImage(look.art.listening);
       geckoImage(look.art.singing);
+      geckoImage(look.art.streak);
       geckoImage(look.art.asleep);
     }
   }
@@ -213,6 +222,7 @@ export class SingRenderer {
       f.celebrated = new WeakSet();
       f.burstDone = new WeakSet();
       f.singUntil = 0;
+      f.pose.reset();
     }
   }
 
@@ -414,7 +424,7 @@ export class SingRenderer {
       ctx.fillRect(area.x, Math.round(area.y + area.h - (s + 0.5) * semi), area.w, Math.max(1, u));
     }
 
-    this.drawGutter(lane, fx, now, level);
+    this.drawGutter(lane, fx, track, t, now, level);
 
     const line = track && idx >= 0 ? track.lines[idx] : undefined;
     if (!line) return;
@@ -718,6 +728,15 @@ export class SingRenderer {
     ctx.fillRect(x + r * 0.9, y + h * 0.24, w - r * 1.8, Math.max(1, h * 0.09));
   }
 
+  /** A golden note sounds at `t` and the player's newest bar on it is on pitch. */
+  private goldenHit(player: PlayerState, track: Track, t: number): boolean {
+    const n = noteAt(track, t);
+    if (!n?.golden) return false;
+    const d = player.display;
+    const s = d[d.length - 1];
+    return !!s && s.hit && s.golden && s.startMs >= n.startMs && s.endMs >= t - 60;
+  }
+
   /** Four-point star (golden notes); twinkles with full effects. */
   private star(cx: number, cy: number, size: number, alpha: number, now: number, level: string): void {
     const ctx = this.ctx;
@@ -742,18 +761,21 @@ export class SingRenderer {
     ctx.restore();
   }
 
-  private drawGutter(lane: LaneGeom, fx: LaneFx, now: number, level: string): void {
+  private drawGutter(lane: LaneGeom, fx: LaneFx, track: Track | undefined, t: number, now: number, level: string): void {
     const ctx = this.ctx;
     const u = this.u;
     const { rect, player, look, gecko: g } = lane;
     const m = player.mic;
     // The gecko: asleep without a mic or while it stays silent; otherwise listening, and
     // singing (mouth open) while its mic hears a voice, held a moment so consonants and
-    // short gaps do not make it flicker. Its glow follows the voice.
+    // short gaps do not make it flicker; on a run (notes hit in a row, or a golden note
+    // being hit) it belts it out (streak, sing/streak.ts). Its glow follows the voice.
     const asleep = m.status === "none" || m.status === "silent" || m.status === "lost";
     if (m.voice) fx.singUntil = now + SING_HOLD_MS;
     const singing = !asleep && now < fx.singUntil;
-    const img = geckoImage(asleep ? look.art.asleep : singing ? look.art.singing : look.art.listening);
+    const pose = fx.pose.update(now, asleep, singing, player.run, singing && !!track && this.goldenHit(player, track, t));
+    this.poses[this.lanes.indexOf(lane)] = pose;
+    const img = geckoImage(look.art[pose]);
     if (img.complete && img.naturalWidth) {
       const k = Math.min(g.w / img.naturalWidth, g.h / img.naturalHeight);
       const iw = img.naturalWidth * k;

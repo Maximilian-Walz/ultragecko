@@ -402,6 +402,7 @@ export class SingScreen implements Screen {
       p.display = [];
       p.popups = [];
       p.lineResults = new Map();
+      p.run = 0;
       p.score = null;
       p.pitchSource = null;
       const track = timeline.tracks[p.track];

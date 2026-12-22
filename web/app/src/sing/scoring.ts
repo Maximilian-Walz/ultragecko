@@ -18,6 +18,7 @@ import type { Difficulty } from "../settings";
 import { lineWord } from "../theme/ranks";
 import type { Track } from "./chart";
 import type { MicIndicator, PitchSample, PitchSource, PlayerState, SungSegment } from "./players";
+import { NoteRun } from "./streak";
 import { noteAt, SungDisplay } from "./sung-display";
 
 const STRIDE = SegmentField.Stride;
@@ -79,6 +80,8 @@ export class PlayerScoring {
   voicedNoteFrames = 0;
   /** Display bars (geometry from frames; colour from decisions). Not used for scoring. */
   readonly display: SungDisplay;
+  /** Scored notes hit in a row (the lane gecko's streak pose). */
+  private readonly noteRun: NoteRun;
 
   constructor(
     song: GameSong,
@@ -93,6 +96,7 @@ export class PlayerScoring {
     });
     this.slackMs = opts.phone ? SLACK_PHONE_MS : SLACK_LOCAL_MS;
     this.display = new SungDisplay(track, opts.difficulty, opts.latencyMs, opts.phone, SILENCE_LEVEL);
+    this.noteRun = new NoteRun(track);
   }
 
   /**
@@ -122,6 +126,7 @@ export class PlayerScoring {
     p.provisional = this.toSegments(this.scorer.provisionalSegments(), 0, Infinity);
     p.display = this.display.segments(displayMs, p.sung, this.scorer.decidedUntilMs);
     p.score = this.scorer.total;
+    p.run = this.noteRun.update(p.sung, this.scorer.decidedUntilMs);
     const n = this.scorer.lineResultCount;
     if (n > this.lines.length) {
       for (const r of this.scorer.lineResultsSince(this.lines.length)) {

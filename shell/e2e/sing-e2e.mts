@@ -30,6 +30,9 @@
  * or The Hobbit OST – Misty Mountains for any other library):
  *  - perfect singing scores near 10000 on Hard; a semitone too high fails Hard and passes
  *    Medium and Easy;
+ *  - the lane gecko: a perfect singer's reaches the streak pose (notes hit in a row), a
+ *    semitone sharp one on Hard never does; results with 4 and 2 players show last place
+ *    in the disappointed pose;
  *  - singing 300 ms late loses points; calibration (tones delayed by the same 300 ms)
  *    measures it, and with the measured offset the points come back;
  *  - skip intro / skip break, free seeking (practice: no highscores, every beat decided
@@ -534,12 +537,41 @@ window.__e2e = (() => {
     return Object.values(st.players).map((P) => ({ ...P, shownShare: P.inNote ? +(P.shown / P.inNote).toFixed(3) : null,
       onTubeShare: P.shown ? +(P.onTube / P.shown).toFixed(3) : null, refShare: P.shown ? +(P.refOk / P.shown).toFixed(3) : null }));
   }
-  return { waitMarker, startSing, calibrate, result, watchDisplay, displayStats, watchDots, dotStats };
+  /** The lane geckos' poses (renderer.poses, sing/streak.ts), every painted frame while playing. */
+  function watchPoses() {
+    const st = { run: true, players: {} };
+    window.__poses = st;
+    const f = () => {
+      if (!st.run) return;
+      requestAnimationFrame(f);
+      const s = window.ugApp.current;
+      if (!s || s.state !== 'playing' || !s.renderer) return;
+      s.players.forEach((p, i) => {
+        const P = st.players[i] ??= { name: p.name, frames: 0, poses: {}, maxRun: 0 };
+        P.frames++;
+        const pose = s.renderer.poses[i];
+        P.poses[pose] = (P.poses[pose] ?? 0) + 1;
+        P.maxRun = Math.max(P.maxRun, p.run);
+      });
+    };
+    requestAnimationFrame(f);
+    return true;
+  }
+  function poseStats() {
+    const st = window.__poses;
+    if (!st) return null;
+    st.run = false;
+    return Object.values(st.players);
+  }
+  return { waitMarker, startSing, calibrate, result, watchDisplay, displayStats, watchDots, dotStats, watchPoses, poseStats };
 })();
 true`;
 
 // The screen's own class (screens may carry state classes too, e.g. "select has-queue").
 const screenName = `[...(document.querySelector('#app > .screen')?.classList ?? [])].find((c) => c !== 'screen' && c !== 'entering')`;
+
+/** The results cards' gecko poses, in player order. */
+const resultPoses = `[...document.querySelectorAll('.result-stage')].map((e) => [...e.classList].find((c) => c.startsWith('pose-')).slice(5))`;
 
 async function shot(page: Page, name: string): Promise<void> {
   const file = path.join(shots, `${name}.png`);
@@ -885,6 +917,7 @@ async function main(): Promise<void> {
         during: async (page) => {
           await page.evaluate("window.__e2e.watchDisplay()");
           await page.evaluate("window.__e2e.watchDots()");
+          await page.evaluate("window.__e2e.watchPoses()");
           await sleep(25_000);
           reportDisplay("local A", (await page.evaluate("window.__e2e.displayStats()")) as DisplayStat[], 40, [true, true, true, true]);
           // Perfect on Hard: on the tube; a semitone sharp: off it on Hard, on it on Medium and Easy.
@@ -900,8 +933,18 @@ async function main(): Promise<void> {
             g,
           );
           await shot(page, "sing-4-players-overview");
+          // The lane gecko on a run: the perfect singer belts it out, the sharp one on Hard never.
+          if (await waitFor(page, "window.ugApp.current?.renderer?.poses[0] === 'streak'", 5000)) await shot(page, "sing-4-players-streak");
         },
       });
+      // Poses were sampled from the screenshot on to the end of the song.
+      const poses = (await page.evaluate("window.__e2e.poseStats()")) as { name: string; frames: number; poses: Record<string, number>; maxRun: number }[] | null;
+      info(`local A gecko poses (frames per pose, longest run): ${JSON.stringify(poses)}`);
+      check(
+        !!poses && (poses[0]?.poses.streak ?? 0) > 0 && poses[0].maxRun >= 4 && !poses[1]?.poses.streak && (poses[1]?.maxRun ?? 1) === 0,
+        "sing: a perfect singer's gecko reaches the streak pose, a semitone sharp one on Hard never does",
+        poses?.map((p) => ({ name: p.name, streak: p.poses.streak ?? 0, singing: p.poses.singing ?? 0, maxRun: p.maxRun })),
+      );
       if (a) {
         a.players.forEach((p) => info(describe(p)));
         const sc = a.players.map((p) => p.summary?.score.total ?? -1);
@@ -909,6 +952,8 @@ async function main(): Promise<void> {
         check(sc[1] < 1000, "local: a semitone too high fails on Hard", sc[1]);
         check(sc[2] >= 9500 && sc[3] >= 9500, "local: a semitone too high passes on Medium and Easy", [sc[2], sc[3]]);
         check(a.ranks.filter((r) => /highscore|#\d/.test(r)).length === 4, "results show highscore ranks", a.ranks);
+        const aPoses = await page.evaluate(resultPoses);
+        check(JSON.stringify(aPoses) === JSON.stringify(["triumph", "disappointed", "triumph", "triumph"]), "results (4 players): last place (sharp on Hard) is disappointed", aPoses);
         await sleep(600);
         await shot(page, "results-4-players");
         await backToSelect(page);
@@ -937,6 +982,10 @@ async function main(): Promise<void> {
       });
       if (b) {
         b.players.forEach((p) => info(describe(p, shortBeats)));
+        const bPoses = (await page.evaluate(resultPoses)) as string[];
+        check(bPoses[1] === "disappointed" && bPoses[0] !== "disappointed", "results (2 players): the late singer (last) is disappointed", bPoses);
+        await sleep(600);
+        await shot(page, "results-2-players");
         await backToSelect(page);
       }
 
