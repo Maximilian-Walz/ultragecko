@@ -92,6 +92,8 @@ class App {
   /** `queueEntry`: the song comes from the party queue (see queue/). */
   sing(songId: string, opts: SingOptions = {}, queueEntry?: number): SingScreen {
     queueSongStarted(songId, queueEntry);
+    // Back on song select, this song is selected.
+    this.select.sung(songId);
     const screen: SingScreen = new SingScreen(
       songId,
       {

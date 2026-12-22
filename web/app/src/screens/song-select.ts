@@ -5,6 +5,12 @@
  * Ctrl+D / Ctrl+T / Ctrl+O cycle one filter each without opening it. A quiet "Update available" note sits at the end of the key hints when the shell
  * found a newer release (Ctrl+U or a click opens the releases page).
  *
+ * Start: the search field is focused and no song is selected (nothing previews; the detail
+ * panel shows how to search or browse). Typing there searches; ↓ or Enter goes into the
+ * list onto the first song, which then previews. A song is selected (`focusIndex` ≥ 0) from
+ * then on, also while the toolbar has the focus (Esc or ↓ comes back to it); returning from
+ * a song selects that song (`sung`), and other screens leave the state as it was.
+ *
  * Operated by `Action`s (keyboard today, gamepad later) and by mouse. Only the rows in
  * view (plus a margin) exist in the DOM, and song pages are fetched on demand, so it stays
  * smooth with libraries of many thousands of songs.
@@ -120,8 +126,9 @@ export class SongSelectScreen implements Screen {
   query = "";
   sortIndex = 1;
   private sortChosen = false;
-  focusIndex = 0;
-  private zone: "grid" | "toolbar" = "grid";
+  /** The selected song's index in the list; -1: none (search focused, nothing previews). */
+  focusIndex = -1;
+  private zone: "grid" | "toolbar" = "toolbar";
   private toolIndex = 0;
   /** Origins in the library (whose collection songs came from); the filter needs two. */
   private origins: OriginCount[] = [];
@@ -205,6 +212,8 @@ export class SongSelectScreen implements Screen {
   private ticking = false;
   private detailTimerQueued = 0;
   private resizeObs = new ResizeObserver(() => this.measure());
+  /** The song sung last (set when a song starts): selected when this screen is shown again. */
+  private sungId: string | null = null;
 
   constructor(private readonly cb: SongSelectCallbacks) {
     this.scroller.append(this.inner);
@@ -277,15 +286,51 @@ export class SongSelectScreen implements Screen {
     this.preview.volume = settings.value.previewVolume;
     this.preview.setMuted(settings.value.previewMuted, null);
     this.loadFilters();
-    if (!this.list) this.reload();
-    else {
+    if (!this.list) {
+      // A fresh start (or a new library): the search field, nothing selected.
+      this.zone = "toolbar";
+      this.toolIndex = 0;
+      this.reload();
+    } else {
       this.measure();
       this.scrollToFocus(false);
-      this.preview.focus(this.focused());
+      this.preview.focus(this.zone === "grid" ? this.focused() : null);
+      this.renderDetail();
       // A scan that ran (or ended) while this screen was away: refresh when it is done.
       this.checkScan(this.list);
     }
+    this.selectSung();
     this.renderToolbar();
+  }
+
+  /** A song starts (from here, the queue or anywhere): it is selected when this screen returns. */
+  sung(songId: string): void {
+    this.sungId = songId;
+  }
+
+  /**
+   * After a song: select it in the list (in the grid, previewing). Usually it is the selected
+   * song already; a song started elsewhere (the queue) is looked for near the selection. When
+   * the list does not have it there (a search or filter excludes it, or it is far away in a
+   * big library) the state stays as it was.
+   */
+  private selectSung(): void {
+    const id = this.sungId;
+    this.sungId = null;
+    const list = this.list;
+    if (!id || !list?.loaded) return;
+    void (async () => {
+      const at = this.focused()?.id === id ? this.focusIndex : await list.indexOf(id, Math.max(0, this.focusIndex), 2 * 120);
+      if (this.list !== list || !this.mounted || at < 0) return;
+      this.endShuffle(false);
+      this.zone = "grid";
+      if (at !== this.focusIndex) {
+        this.focusIndex = at;
+        this.scrollToFocus(false);
+      }
+      this.onFocusChanged();
+      this.renderToolbar();
+    })();
   }
 
   unmount(): void {
@@ -336,7 +381,9 @@ export class SongSelectScreen implements Screen {
     this.listAt = Date.now();
     // A list fetched now is not stale: no final refresh needed for it.
     this.finalRefresh = false;
-    this.focusIndex = 0;
+    // A new list in the grid selects its first song; with the toolbar focused (typing in the
+    // search field) nothing is selected until the user goes into the list.
+    this.focusIndex = this.zone === "grid" ? 0 : -1;
     this.hold = null;
     this.scrollAnim = null;
     this.endShuffle(false);
@@ -353,6 +400,7 @@ export class SongSelectScreen implements Screen {
       this.measure();
       this.scroller.scrollTop = 0;
       this.onFocusChanged();
+      this.renderHints(); // they depend on whether a song is selected
       this.checkScan(list);
       // First grid with songs (start-up milestone for shell/e2e/perf.mts).
       if (list.total > 0 && !performance.getEntriesByName("ug:grid").length) performance.mark("ug:grid");
@@ -373,7 +421,10 @@ export class SongSelectScreen implements Screen {
     this.keyword = null;
     this.keywords = [];
     this.closeFilters();
-    this.focusIndex = 0;
+    this.focusIndex = -1;
+    this.zone = "toolbar";
+    this.toolIndex = 0;
+    this.sungId = null;
     this.sawScan = false;
     this.finalRefresh = false;
     this.refreshedFor = null;
@@ -710,7 +761,29 @@ export class SongSelectScreen implements Screen {
       return;
     }
     if (this.zone === "toolbar") {
-      this.hints.replaceChildren(...k("←→", "Choose"), ...k("Enter", "Open"), ...k("A–Z", "Search"), ...k("Esc", "Back to the songs"));
+      // Esc: the search, then the filters; then back to the selected song (none: to the search field).
+      const esc = this.query
+        ? k("Esc", "Clear search")
+        : this.filtered()
+          ? k("Esc", "All songs")
+          : this.focusIndex >= 0
+            ? k("Esc", "Back to the songs")
+            : this.toolbar()[this.toolIndex] !== "search"
+              ? k("Esc", "Search")
+              : [];
+      if (this.toolbar()[this.toolIndex] === "search") {
+        this.hints.replaceChildren(
+          ...k("A–Z", "Search"),
+          ...k("↓", this.focusIndex >= 0 ? "Back to the songs" : "Browse"),
+          ...k("←→", "Toolbar"),
+          ...esc,
+          ...k("Tab", "Sort"),
+          ...k("Ctrl F", "Filter"),
+          ...k("Ctrl R", "Random"),
+        );
+        return;
+      }
+      this.hints.replaceChildren(...k("←→", "Choose"), ...k("Enter", "Open"), ...k("A–Z", "Search"), ...esc);
       return;
     }
     this.hints.replaceChildren(
@@ -733,7 +806,19 @@ export class SongSelectScreen implements Screen {
   private renderDetail(): void {
     const s = this.focused();
     if (!s) {
-      this.detail.replaceChildren();
+      // Nothing selected (the search field at start): how to find a song.
+      const list = this.list;
+      const idle = this.focusIndex < 0 && !!list?.loaded && !list.error;
+      this.detail.replaceChildren(
+        ...(idle
+          ? [
+              h("div", "detail-art detail-idle-art", icon("search")),
+              h("h2", "detail-title", "Pick a song"),
+              h("p", "detail-idle-text", list.total > 0 ? "Type to search, or press ↓ to browse." : "Type to search."),
+              h("p", "detail-meta", h("kbd", {}, "Ctrl R"), " Random song"),
+            ]
+          : []),
+      );
       return;
     }
     const cached = this.detailCache.get(s.id);
@@ -888,6 +973,7 @@ export class SongSelectScreen implements Screen {
 
   /** Smallest move from `base` that shows the focused row with a little context. */
   private restTop(base: number, index = this.focusIndex): number {
+    if (index < 0) return base;
     const view = this.scroller.clientHeight;
     const y = this.rowY(index);
     const m = Math.min(this.rowH() * 0.3, Math.max(0, (view - this.tileH) / 2));
@@ -902,6 +988,7 @@ export class SongSelectScreen implements Screen {
    * its focus ring when the view is tall enough).
    */
   private clampToFocus(top: number): number {
+    if (this.focusIndex < 0) return clamp(top, 0, this.maxTop());
     const view = this.scroller.clientHeight;
     const y = this.rowY(this.focusIndex);
     const ring = Math.min(this.inner.offsetTop, Math.max(0, (view - this.tileH) / 2));
@@ -1386,11 +1473,10 @@ export class SongSelectScreen implements Screen {
     }
     if (e.text !== undefined) {
       if (e.text === " " && !this.query) return true;
-      // Typing searches the list: back to it from the toolbar.
-      if (this.zone === "toolbar") {
-        this.zone = "grid";
-        this.onFocusChanged();
-      }
+      // Typing searches the list. In the list it stays there (the first match is selected);
+      // from the toolbar it goes to the search field, which keeps the focus: the matches are
+      // listed, nothing is selected or previewed until ↓ or Enter.
+      if (this.zone === "toolbar" && this.toolbar()[this.toolIndex] !== "search") this.focusTool("search");
       this.setQuery(this.query + e.text);
       return true;
     }
@@ -1475,6 +1561,24 @@ export class SongSelectScreen implements Screen {
     }
   }
 
+  /**
+   * From the toolbar into the list: back to the selected song, or (none) onto the first one.
+   * Refused when the list is empty (nothing to go to).
+   */
+  private enterGrid(): void {
+    const total = this.list?.loaded ? this.list.total : 0;
+    if (this.focusIndex < 0) {
+      if (total === 0) {
+        if (this.list?.loaded) refuse();
+        return;
+      }
+      this.focusIndex = 0;
+      this.scrollToFocus(true);
+    }
+    this.zone = "grid";
+    this.onFocusChanged();
+  }
+
   private toolbarInput(e: InputEvent): boolean {
     switch (e.action) {
       case "left":
@@ -1484,15 +1588,21 @@ export class SongSelectScreen implements Screen {
         this.toolIndex = Math.min(this.toolbar().length - 1, this.toolIndex + 1);
         break;
       case "down":
+        this.enterGrid();
+        break;
       case "back":
-        this.zone = "grid";
-        this.onFocusChanged();
+        // The search, then the filters; then back to the selected song, or (none selected)
+        // to the search field.
+        if (this.query) this.setQuery("");
+        else if (this.filtered()) this.clearFilters();
+        else if (this.focusIndex >= 0) this.enterGrid();
+        else if (this.toolbar()[this.toolIndex] !== "search") this.focusTool("search");
+        else refuse(); // the search field, nothing to clear or go back to
         break;
       case "confirm":
         switch (this.toolbar()[this.toolIndex]) {
           case "search":
-            this.zone = "grid";
-            this.onFocusChanged();
+            this.enterGrid();
             break;
           case "sort":
             this.cycleSort();

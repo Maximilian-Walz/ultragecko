@@ -48,8 +48,6 @@
   --overview-block: rgba(200, 180, 255, 0.26);
   --overview-block-current: rgba(225, 212, 255, 0.5);
   --overview-block-done: rgba(160, 140, 210, 0.45);
-  /* Freestyle stretches (not graded): a hollow dashed outline. */
-  --overview-free: rgba(220, 210, 255, 0.6);
   --overview-playhead: #f4eeff;
   --overview-text: var(--text-2);
   --overview-shade: rgba(9, 4, 22, 0.86);
@@ -1065,6 +1063,35 @@ kbd {
   color: var(--text-3);
   text-transform: none;
   letter-spacing: 0;
+}
+
+/* Nothing selected (the search field at start): an empty sleeve with the search icon and
+   how to find a song, in the place and size of a song's details. */
+.detail-idle-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(160, 130, 240, 0.05);
+  box-shadow: inset 0 0 0 2px var(--edge-2);
+  color: var(--text-3);
+}
+
+.detail-idle-art .tool-icon {
+  width: 28%;
+  height: auto;
+  opacity: 0.55;
+}
+
+.detail-idle-art .tool-icon svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.detail-idle-text {
+  font-size: 1.45rem;
+  color: var(--text-2);
+  font-weight: 600;
 }
 
 .detail-meta {

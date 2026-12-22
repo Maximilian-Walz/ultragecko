@@ -325,7 +325,17 @@ async function scanInProgress(): Promise<void> {
     // Keys sent before the window is shown (it is shown, without focus, once it has painted:
     // main.ts) are lost, and the list may well be there before that.
     await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible())), "the game window is shown");
-    // Deep into the list: two screens down, three to the right.
+    // At start the search field has the focus and nothing is selected; a refresh during the
+    // scan keeps it that way (no song selected, nothing previews).
+    const s0 = (await page.evaluate(where)) as Where;
+    await nextRefresh("search field");
+    await sleep(300);
+    const s1 = (await page.evaluate(where)) as Where;
+    const quiet = (await page.evaluate(`${sel}.preview.playingId`)) as string | null;
+    check(s0.zone === "toolbar" && s0.i === -1 && s1.zone === "toolbar" && s1.i === -1 && s1.id === null && quiet === null,
+      "at start the search field is focused with no song selected, also after a refresh", { s0, s1, quiet });
+    // Deep into the list: ↓ into it, two screens down, three to the right.
+    await page.keyboard.press("ArrowDown");
     await page.keyboard.press("PageDown");
     await page.keyboard.press("PageDown");
     for (let k = 0; k < 3; k++) await page.keyboard.press("ArrowRight");

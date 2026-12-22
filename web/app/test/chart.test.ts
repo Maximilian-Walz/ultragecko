@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Chart, ChartNote } from "../src/api.ts";
-import { buildTimeline, LANE_SEMITONES } from "../src/sing/chart.ts";
+import { buildTimeline, FREE_LINE_SHARE, freeShare, LANE_SEMITONES } from "../src/sing/chart.ts";
 
 const note = (start: number, end: number, pitch: number, text = "la", kind: ChartNote["kind"] = "normal"): ChartNote => ({
   kind,
@@ -74,24 +74,27 @@ test("duets: one track per voice", () => {
   assert.equal(t.lastNoteMs, 600);
 });
 
-test("freestyle notes split a line into scored and freestyle stretches", () => {
+test("freestyle lines: only lines (almost) all freestyle by note time", () => {
   const t = buildTimeline(
     chart([
       [
+        // Mixed, mostly scored: golden and rap notes are scored.
         { notes: [note(1000, 1200, 0), note(1300, 1500, 1, "a", "freestyle"), note(1500, 1700, 2, "b", "freestyle"), note(1800, 2000, 0, "c", "golden"), note(2000, 2100, 0, "d", "rap")] },
         { notes: [note(3000, 3400, 4)] },
         { notes: [note(4000, 4400, 4, "x", "freestyle")] },
+        // Rap style: many short freestyle notes, one scored: 85 % freestyle by time.
+        { notes: [...Array.from({ length: 17 }, (_, k) => note(5000 + k * 100, 5100 + k * 100, 0, "f", "freestyle")), note(6700, 7000, 0)] },
+        // Many freestyle notes but most of the time scored (long scored notes): a scored line.
+        { notes: [...Array.from({ length: 10 }, (_, k) => note(8000 + k * 50, 8050 + k * 50, 0, "f", "freestyle")), note(8500, 9500, 0)] },
       ],
     ]),
   );
-  const [mixed, scored, free] = t.tracks[0].lines;
-  assert.deepEqual(mixed.stretches, [
-    { startMs: 1000, endMs: 1200, free: false },
-    { startMs: 1300, endMs: 1700, free: true },
-    { startMs: 1800, endMs: 2100, free: false }, // golden and rap are scored
-  ]);
-  assert.equal(mixed.hasFree, true);
-  assert.deepEqual(scored.stretches, [{ startMs: 3000, endMs: 3400, free: false }]);
-  assert.equal(scored.hasFree, false);
-  assert.deepEqual(free.stretches, [{ startMs: 4000, endMs: 4400, free: true }]);
+  const [mixed, scored, free, rap, longScored] = t.tracks[0].lines;
+  assert.equal(freeShare(mixed.notes), 400 / 900);
+  assert.deepEqual([mixed.hasFree, mixed.freeLine], [true, false]);
+  assert.deepEqual([scored.hasFree, scored.freeLine], [false, false]);
+  assert.deepEqual([free.hasFree, free.freeLine], [true, true]);
+  assert.deepEqual([rap.hasFree, rap.freeLine], [true, true]);
+  assert.deepEqual([longScored.hasFree, longScored.freeLine], [true, false]);
+  assert.equal(FREE_LINE_SHARE, 0.8);
 });

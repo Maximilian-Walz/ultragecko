@@ -46,9 +46,11 @@
  *    note, silence / the setting Off / the pause menu hide it; with 4, 2 and 3 (phone)
  *    players it stays on the playhead inside the lane and sits on the tube exactly when the
  *    scorer accepts the singing;
- *  - freestyle (not graded) notes look unscored: in a line mixing both, passed scored
- *    syllables are filled pink, passed freestyle ones never are (italic, dim, a lit dotted
- *    underline); on the song overview freestyle stretches are hollow, scored ones filled.
+ *  - freestyle (not graded) notes look unscored: in a line mixing both, freestyle syllables
+ *    are italic and as bright as scored ones ahead of the playhead, wipe left to right like
+ *    them but to periwinkle, never pink; on the song overview a mixed line is one solid
+ *    block; in a rap song with many tiny freestyle notes nothing is drawn per note, and its
+ *    (almost) all-freestyle lines are thin bands;
  * Screenshots: mic setup, sing with 1/2/3/4 players, pitch dot in the intro, duet, results,
  * song select.
  */
@@ -76,6 +78,8 @@ const INTRO_Q = opt("intro-song", FIXTURES ? "longintrotest" : SONG_Q)!;
 const OUTRO_Q = opt("outro-song", FIXTURES ? "longoutrotest" : undefined);
 /** A song whose lines mix scored and freestyle notes (demo: Synthia Rowe – Laser Garden). */
 const FREE_Q = opt("freestyle-song", lib.demo ? "laser garden" : undefined);
+/** A song with hundreds of tiny freestyle notes between scored ones, and freestyle lines (demo: Quickstep Komodo – Rapid Tongue). */
+const RAP_Q = opt("rap-song", lib.demo ? "rapid tongue" : undefined);
 const shots = path.resolve(opt("shots", path.join(ROOT, "testdata/generated/sing-e2e-shots"))!);
 const size = opt("size", "1280x720")!;
 mkdirSync(shots, { recursive: true });
@@ -1084,10 +1088,14 @@ async function main(): Promise<void> {
 
     if (OUTRO_Q) await outroTest(page, OUTRO_Q, L, R);
     if (FREE_Q) await freestyleTest(page, FREE_Q, L);
+    if (RAP_Q) await rapOverviewTest(page, RAP_Q, L, R);
 
     // Song select shows the highscores of the focused song.
     await page.keyboard.press("Escape");
     await page.keyboard.type(SONG_Q, { delay: 30 });
+    // Typing from the toolbar fills the search field; ↓ selects the first match.
+    await sleep(600);
+    await page.keyboard.press("ArrowDown");
     await waitFor(page, `window.ugApp.select.focused()?.id === ${JSON.stringify(misty.id)}`, 5000);
     const scores = await waitFor<number>(page, "document.querySelectorAll('.detail-scores li').length", 5000);
     check((scores ?? 0) > 0, "song select detail panel lists highscores", scores);
@@ -1216,14 +1224,48 @@ async function outroTest(page: Page, q: string, l: string, r: string): Promise<v
   await backToSelect(page);
 }
 
+/** In the page: seeks to just before `ms` and pauses the audio at `ms`; the frame keeps being drawn at that time. */
+async function freezeAt(page: Page, ms: number): Promise<void> {
+  // play() from a time: also after an earlier freeze left the audio paused.
+  await page.evaluate(`window.ugApp.current.engine.play(${ms - 1200})`);
+  await page.evaluate(`new Promise((res) => { const e = window.ugApp.current.engine; const f = () => { if (e.songTimeMs() >= ${ms}) { e.pause(); res(); } else requestAnimationFrame(f); }; f(); })`);
+  await waitFor(page, `Math.abs(window.ugApp.current.renderer.lastT - ${ms}) < 80`, 3000);
+  await sleep(200);
+}
+
+/** Pause menu → Finish song (a practice run: seeked) → results → song select. */
+async function finishToSelect(page: Page, what: string): Promise<void> {
+  await page.evaluate("window.ugApp.current.engine.play()");
+  await sleep(200);
+  await page.keyboard.press("Escape");
+  await sleep(300);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await waitOrFail(page, `${screenName} === 'results'`, `${what}: the results`, 10_000);
+  await backToSelect(page);
+}
+
 /**
- * Freestyle notes (UltraStar "F", never graded) must not look like sung or missed notes.
- * One player plays a line that mixes scored and freestyle syllables (seeked: a practice
- * run); in the frame where the playhead is past a scored syllable after the freestyle run,
- * the canvas pixels show: every passed scored syllable filled with the sung pink, no
- * freestyle syllable with any pink but a lit dotted underline under the passed ones (the
- * lanes' dotted tube); on the song overview the freestyle stretch is hollow (dark inside)
- * while the scored stretches are filled.
+ * Pixel shares in a box of the sing canvas (CSS px): pink (the sung colour), peri (the
+ * periwinkle of passed freestyle syllables), light (bright: white text, fills). Page code.
+ */
+const BOX = `const c = window.ugApp.current.renderer.canvas; const ctx = c.getContext('2d'); const k = c.width / c.getBoundingClientRect().width;
+  const box = (x, y, w, h) => { const d = ctx.getImageData(Math.round(x * k), Math.round(y * k), Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))).data; let pink = 0, peri = 0, light = 0; const n = d.length / 4;
+    for (let i = 0; i < d.length; i += 4) { const r = d[i], g = d[i + 1], b = d[i + 2]; if (r > 200 && g < 150 && b > 160) pink++; if (b > 200 && b - r > 40 && g > 140 && r < 215 && r > 120) peri++; if (r + g + b > 330) light++; }
+    return { pink: +(pink / n).toFixed(3), peri: +(peri / n).toFixed(3), light: +(light / n).toFixed(3) }; };`;
+type Share = { pink: number; peri: number; light: number };
+
+/**
+ * Freestyle notes (UltraStar "F", never graded) must read as not scored, yet not greyed out.
+ * One player plays a line that mixes scored and freestyle syllables (seeked: a practice run),
+ * with the audio paused at chosen moments while the canvas pixels are read:
+ *  - before the line: freestyle syllables are italic and as bright as the scored ones;
+ *  - in the middle of a freestyle syllable: its left part is periwinkle, its right part still
+ *    white (a wipe, no syllable or word switching all at once);
+ *  - past the freestyle run and a scored syllable: passed scored syllables pink, passed
+ *    freestyle ones periwinkle and as bright, never pink;
+ *  - on the song overview the mixed line is one solid block (not split per note).
  */
 async function freestyleTest(page: Page, q: string, mic: string): Promise<void> {
   console.log("\n--- freestyle look");
@@ -1236,42 +1278,98 @@ async function freestyleTest(page: Page, q: string, mic: string): Promise<void> 
   await sleep(500);
   // A line of the second verse: scored, then freestyle, then scored syllables.
   const pick = (await page.evaluate(`(() => { const lines = window.ugApp.current.timeline.tracks[0].lines;
-    const l = lines.find((l, j) => j >= 4 && l.stretches.length >= 3 && !l.stretches[0].free && l.stretches[1].free);
+    const l = lines.find((l, j) => j >= 4 && l.hasFree && !l.freeLine && l.notes[0].kind !== 'freestyle' && l.notes.some((n, k) => k > 0 && n.kind !== 'freestyle' && l.notes[k - 1].kind === 'freestyle'));
     if (!l) return null; const k = l.notes.findIndex((n, k) => k > 0 && n.kind !== 'freestyle' && l.notes[k - 1].kind === 'freestyle');
-    return { index: l.index, at: l.notes[k].startMs + (l.notes[k].endMs - l.notes[k].startMs) * 0.6 }; })()`)) as { index: number; at: number } | null;
+    const f = l.notes.findIndex((n) => n.kind === 'freestyle' && n.text.trim().length >= 3);
+    const prev = lines[l.index - 1];
+    return { index: l.index, before: Math.max(prev ? prev.switchMs + 50 : 0, l.startMs - 300), mid: f < 0 ? null : f, midAt: f < 0 ? 0 : (l.notes[f].startMs + l.notes[f].endMs) / 2,
+      at: l.notes[k].startMs + (l.notes[k].endMs - l.notes[k].startMs) * 0.6 }; })()`)) as { index: number; before: number; mid: number | null; midAt: number; at: number } | null;
   if (!check(!!pick, "the freestyle song has a line mixing scored and freestyle notes")) return;
-  await page.evaluate(`window.ugApp.current.engine.seek(${pick!.at - 1500})`);
-  await waitOrFail(page, `window.ugApp.current.renderer.lastT >= ${pick!.at}`, "the playhead past the freestyle run", 10_000);
-  // Pixel shares in the frame on the canvas: pink (the sung colour), light (bright text, dots, fills).
-  const look = (await page.evaluate(`(() => { const s = window.ugApp.current; const r = s.renderer; const c = r.canvas; const ctx = c.getContext('2d');
-    const k = c.width / c.getBoundingClientRect().width; const t = r.lastT; const P = r.panels[0]; const L = P.layout; const line = P.line;
-    const box = (x, y, w, h) => { const d = ctx.getImageData(Math.round(x * k), Math.round(y * k), Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))).data; let pink = 0, light = 0; const n = d.length / 4;
-      for (let i = 0; i < d.length; i += 4) { if (d[i] > 200 && d[i + 1] < 150 && d[i + 2] > 160) pink++; if (d[i] + d[i + 1] + d[i + 2] > 330) light++; } return { pink: +(pink / n).toFixed(3), light: +(light / n).toFixed(3) }; };
-    const syllables = line.notes.map((n, i) => { const x = P.x0 + L.xs[i] + L.leads[i], w = L.ws[i] - L.leads[i];
-      return { text: n.text, free: n.kind === 'freestyle', passed: t >= n.endMs, letters: box(x, P.y - L.size * 0.72, w, L.size * 0.72), dots: box(x, P.y + L.size * 0.14, w, L.size * 0.12) }; });
+  const measure = `(() => { ${BOX} const r = window.ugApp.current.renderer; const t = r.lastT; const P = r.panels[0]; const L = P.layout; const line = P.line;
+    const syllables = line.notes.map((n, i) => { const x = P.x0 + L.xs[i], w = L.ws[i]; const top = P.y - L.size * 0.72, hh = L.size * 0.72;
+      return { text: n.text, free: n.kind === 'freestyle', passed: t >= n.endMs, letters: box(x, top, w, hh), left: box(x, top, w * 0.3, hh), right: box(x + w * 0.7, top, w * 0.3, hh) }; });
     const o = r.overview; const span = o.endMs - o.startMs; const xOf = (ms) => o.barX + (Math.min(span, Math.max(0, ms - o.startMs)) / span) * o.barW;
-    const stretches = line.stretches.map((x) => { const x1 = xOf(x.startMs), x2 = xOf(x.endMs); return { free: x.free, inside: box(x1 + (x2 - x1) * 0.3, o.barY + o.barH * 0.3, Math.max(1, (x2 - x1) * 0.4), o.barH * 0.4) }; });
-    return { t: Math.round(t), line: line.index, italic: L.italic, syllables, stretches }; })()`)) as {
-    t: number; line: number; italic: string;
-    syllables: { text: string; free: boolean; passed: boolean; letters: { pink: number; light: number }; dots: { pink: number; light: number } }[];
-    stretches: { free: boolean; inside: { pink: number; light: number } }[];
-  };
+    const x1 = xOf(line.startMs), x2 = xOf(line.endMs);
+    const block = [0.15, 0.5, 0.85].map((f) => box(x1 + (x2 - x1) * 0.3, o.barY + o.barH * f - 0.5, Math.max(1, (x2 - x1) * 0.4), 1));
+    return { t: Math.round(t), line: line.index, italic: L.italic, font: L.font, syllables, block }; })()`;
+  type Syl = { text: string; free: boolean; passed: boolean; letters: Share; left: Share; right: Share };
+  type Look = { t: number; line: number; italic: string; font: string; syllables: Syl[]; block: Share[] };
+  const fmt = (l: Look) => l.syllables.map((x) => `${x.free ? "F" : "S"}${x.passed ? "+" : "-"}${x.text.trim()} light ${x.letters.light} pink ${x.letters.pink} peri ${x.letters.peri}`);
+  const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+  // Before the line: all white; freestyle italic and as bright as scored.
+  await freezeAt(page, pick!.before);
+  const ahead = (await page.evaluate(measure)) as Look;
+  await shot(page, "sing-freestyle-ahead");
+  const sAhead = ahead.syllables.filter((x) => !x.free && x.text.trim());
+  const fAhead = ahead.syllables.filter((x) => x.free && x.text.trim());
+  check(ahead.line === pick!.index && fAhead.length >= 1 && sAhead.length >= 2 && ahead.syllables.every((x) => !x.passed && x.letters.pink === 0 && x.letters.peri < 0.02) &&
+      avg(fAhead.map((x) => x.letters.light)) >= 0.75 * avg(sAhead.map((x) => x.letters.light)) && /italic/.test(ahead.italic) && !/italic/.test(ahead.font),
+    "lyrics ahead of the playhead: freestyle syllables italic, as bright as scored ones (not dimmed)", fmt(ahead));
+  // In the middle of a freestyle syllable: wiped on the left, white on the right.
+  if (pick!.mid !== null) {
+    await freezeAt(page, pick!.midAt);
+    const mid = ((await page.evaluate(measure)) as Look).syllables[pick!.mid];
+    await shot(page, "sing-freestyle-wipe");
+    check(mid.free && mid.left.peri >= 0.05 && mid.left.pink === 0 && mid.right.peri < 0.01 && mid.right.light >= 0.05,
+      "a freestyle syllable being sung wipes left to right to periwinkle (no pink, no switch all at once)", mid);
+  }
+  // Past the freestyle run and a scored syllable after it.
+  await freezeAt(page, pick!.at);
+  const look = (await page.evaluate(measure)) as Look;
   await shot(page, "sing-freestyle");
   const scoredPassed = look.syllables.filter((x) => !x.free && x.passed && x.text.trim());
   const free = look.syllables.filter((x) => x.free && x.text.trim());
   check(look.line === pick!.index && scoredPassed.length >= 2 && free.length >= 1 && free.every((x) => x.passed) &&
-      scoredPassed.every((x) => x.letters.pink >= 0.15) && free.every((x) => x.letters.pink === 0 && x.dots.light >= 0.05) && /italic/.test(look.italic),
-    "lyrics: passed scored syllables are filled pink, passed freestyle ones never (italic, a lit dotted underline)", look.syllables.map((x) => `${x.free ? "F" : "S"}${x.passed ? "+" : "-"}${x.text.trim()} pink ${x.letters.pink} dots ${x.dots.light}`));
-  check(look.stretches.some((x) => x.free) && look.stretches.every((x) => (x.free ? x.inside.light === 0 && x.inside.pink === 0 : x.inside.light >= 0.3)),
-    "song overview: the freestyle stretch is hollow, scored stretches are filled", look.stretches);
-  // Leave: pause menu, Finish song (a practice run: seeked), results, back to song select.
-  await page.keyboard.press("Escape");
-  await sleep(300);
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  await waitOrFail(page, `${screenName} === 'results'`, "the freestyle song's results", 10_000);
-  await backToSelect(page);
+      scoredPassed.every((x) => x.letters.pink >= 0.15) && free.every((x) => x.letters.pink === 0 && x.letters.peri >= 0.15) &&
+      avg(free.map((x) => x.letters.peri)) >= 0.6 * avg(scoredPassed.map((x) => x.letters.pink)),
+    "lyrics: passed scored syllables are filled pink, passed freestyle ones periwinkle (as bright, never pink)", fmt(look));
+  check(look.block.every((b) => b.light >= 0.5 && b.pink === 0), "song overview: the mixed line is one solid block (top, middle and bottom filled)", look.block);
+  await finishToSelect(page, "the freestyle song");
+}
+
+/**
+ * A rap song with hundreds of tiny freestyle notes between scored rap notes, and lines that
+ * are (almost) all freestyle, at two players: on the song overview each lane shows one shape
+ * per line (no per-note pieces: across the bar the lit runs are at most one per line); a
+ * freestyle line is a thin band in the middle of the lane, a scored one fills the lane.
+ */
+async function rapOverviewTest(page: Page, q: string, l: string, r: string): Promise<void> {
+  console.log("\n--- freestyle on the song overview (rap song)");
+  await setPlayers(page, [["Fay", l, "easy"], ["Gus", r, "easy"]]);
+  const song = await findSong(page, q);
+  await page.evaluate(`window.ugApp.sing(${JSON.stringify(song.id)})`);
+  await waitOrFail(page, "window.ugApp.current?.state === 'playing' && !!window.ugApp.current.renderer", "the rap song to play", 30_000);
+  await waitFor(page, "!document.querySelector('.title-card')", 20_000);
+  const chart = (await page.evaluate(`(() => { const lines = window.ugApp.current.timeline.tracks[0].lines;
+    return { lines: lines.length, freeLines: lines.filter((l) => l.freeLine).length, notes: lines.reduce((a, l) => a + l.notes.length, 0),
+      tinyFree: lines.reduce((a, l) => a + l.notes.filter((n) => n.kind === 'freestyle' && n.endMs - n.startMs < 200).length, 0),
+      mixed: lines.filter((l) => !l.freeLine && l.notes.filter((n) => n.kind === 'freestyle').length >= 5).length, first: lines[0].startMs }; })()`)) as
+    { lines: number; freeLines: number; notes: number; tinyFree: number; mixed: number; first: number };
+  check(chart.freeLines >= 3 && chart.mixed >= 3 && chart.tinyFree >= 50, "the rap song: many tiny freestyle notes in scored lines, and freestyle lines", chart);
+  // Everything ahead of the playhead (neutral blocks): just after the first line starts.
+  await freezeAt(page, chart.first + 50);
+  await shot(page, "sing-rap-overview");
+  const bar = (await page.evaluate(`(() => { const r = window.ugApp.current.renderer; const o = r.overview; const c = r.canvas; const ctx = c.getContext('2d'); const k = c.width / c.getBoundingClientRect().width;
+    const u = r.h / 1080; const lh = o.laneH(u, 2); const span = o.endMs - o.startMs; const xOf = (ms) => o.barX + (Math.min(span, Math.max(0, ms - o.startMs)) / span) * o.barW;
+    const X0 = Math.round(o.barX * k), X1 = Math.round((o.barX + o.barW) * k); const px = Math.round(xOf(r.lastT) * k);
+    const img = ctx.getImageData(0, 0, c.width, c.height).data; const sum = (x, y) => { const i = (y * c.width + x) * 4; return img[i] + img[i + 1] + img[i + 2]; };
+    const lanes = [0, 1].map((s) => { const top = (o.barY + s * (lh + 2 * u)) * k; const mid = Math.round(top + lh * k / 2);
+      const bg = sum(Math.round(o.barX * k) - 3, mid) + 45; const lit = (x) => [-1, 0, 1].some((d) => sum(x, mid + d) > bg);
+      let runs = 0, on = false; for (let x = X0; x <= X1; x++) { if (Math.abs(x - px) <= 6 * k) { on = false; continue; } const v = lit(x); if (v && !on) runs++; on = v; }
+      const profile = (line) => { const x = Math.round(xOf((line.startMs + line.endMs) / 2) * k); let n = 0; for (let y = Math.round(top); y < Math.round(top + lh * k); y++) if (sum(x, y) > bg) n++; return n; };
+      const lines = r.overview.timeline.tracks[0].lines.filter((l) => l.startMs > r.lastT + 200 && xOf(l.endMs) - xOf(l.startMs) > 8);
+      const fl = lines.find((l) => l.freeLine), sl = lines.find((l) => !l.freeLine && l.hasFree);
+      return { runs, free: fl ? profile(fl) : -1, scored: sl ? profile(sl) : -1, laneRows: +(lh * k).toFixed(1) }; });
+    return { lanes, lines: r.overview.timeline.tracks[0].lines.length }; })()`)) as { lanes: { runs: number; free: number; scored: number; laneRows: number }[]; lines: number };
+  check(bar.lanes.every((x) => x.runs >= bar.lines * 0.6 && x.runs <= bar.lines + 1),
+    "song overview: one shape per line in every lane, nothing per note (lit runs across the bar ≤ lines)", bar);
+  check(bar.lanes.every((x) => x.free > 0 && x.free <= x.laneRows * 0.6 && x.scored >= x.laneRows * 0.8),
+    "song overview: a freestyle line is a thin band in the lane, a mixed rap line fills it", bar);
+  await finishToSelect(page, "the rap song");
+  // Back on song select the song just sung is selected (in the list, previewing unless muted).
+  const back = await waitFor<{ id: string; zone: string; preview: string | null; muted: boolean }>(page, `(() => { const s = window.ugApp.select; const f = s.focused();
+    return f && f.id === ${JSON.stringify(song.id)} && s.zone === 'grid' && (s.preview.muted || s.preview.playingId === f.id) ? { id: f.id, zone: s.zone, preview: s.preview.playingId, muted: s.preview.muted } : null; })()`, 6000);
+  check(!!back, "back on song select, the song just sung is selected (and previews)", back ?? (await page.evaluate("({ id: window.ugApp.select.focused()?.id, zone: window.ugApp.select.zone, preview: window.ugApp.select.preview.playingId })")));
 }
 
 /**

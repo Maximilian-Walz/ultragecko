@@ -103,8 +103,18 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   random, Filter, preview on/off, microphones, settings, quit; reached with ↑ from the first
   row, or from anywhere in the list with Esc once there is nothing left to clear: Esc clears
   the search, then every filter at once, then focuses the last used toolbar item; Esc or ↓
-  there returns to the same song, typing searches; Home/End first/last song, PageUp/Down
-  a screenful; the hint line names Home/End and "Esc Menu"),
+  there returns to the same song; Home/End first/last song, PageUp/Down
+  a screenful; the hint line names Home/End and "Esc Menu"). At start (and after the song
+  folder changes) the search field has the focus and no song is selected: nothing previews,
+  no tile is lit and the details panel shows "Pick a song" with how to search or browse.
+  Typing in the list searches and selects the first match (as before); typing in the
+  toolbar fills the search field, which keeps the focus: the matches are listed, nothing is
+  selected or previewed. ↓ or Enter on the search field goes into the list (onto the selected
+  song, or the first one when none is); Esc there clears the search, then the filters.
+  Ctrl+R and the other shortcuts work from there too. A song that was sung (from here or the
+  queue) is selected when song select returns (found near the old selection; a search or
+  filter that excludes it leaves the state as it was); returning from Settings or the mic
+  setup keeps the selection and focus as they were,
   search-as-you-type against `/api/v1/songs?q=` (160 ms debounce; an active search shows
   a × button and the Esc hint), sort by artist, title, year, recently added (and best
   match while searching). Preview (`select/preview.ts`):
@@ -571,15 +581,17 @@ one row per voice in use;
 one thin lane per scored player in lane order; a finished line is drawn in that player's own
 colour, how well it was sung shown by brightness and fill height (share of beats hit <35 %,
 <65 %, <90 %, ≥90 %: dim and low → bright, full and white-hot), no separate hue scale;
-lines to come, the current one and unscored ones stay neutral; freestyle stretches of a
-line (not graded) are hollow dashed outlines, never filled nor in a player's colour, and a
-line's grade fills only its scored stretches; the playhead is a thin
+lines to come, the current one and unscored ones stay neutral; a line that is at least
+80 % freestyle by note time (not graded) is a thin, dimmer neutral band centred in the lane,
+never in a player's colour, and any other line is one ordinary block (nothing is drawn per
+note, so charts with hundreds of tiny freestyle notes stay calm); blocks are snapped to whole
+device pixels; the playhead is a thin
 white line with a dark edge drawn over everything; neutral colours are CSS custom
 properties read on resize), one lane per player (player gutter with name/score, the current line's notes laid out by
 time across the lane, time cursor), and one lyric panel per voice in use (current line with
-per-syllable wipe, next line below; freestyle syllables are italic, dim lilac over a dotted
-underline and are never wiped pink or gold: as the playhead passes them only a thin light
-outline and their dots light up). Notes are glass tubes; golden notes a double amber
+per-syllable wipe, next line below; freestyle syllables are italic and, ahead of the
+playhead, the same white as scored ones; they wipe left to right like scored syllables, but
+to a calm periwinkle instead of the pink or gold of scored singing). Notes are glass tubes; golden notes a double amber
 tube with a white-hot core when hit and a 4-point star at the start (shape, not only
 colour), freestyle dashed outlines, rap slanted bars. After a gap longer than 4 s a bar runs out
 above the coming line and a 3-2-1 count-in appears left of it. Draw cost is reported in

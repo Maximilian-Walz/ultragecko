@@ -8,10 +8,13 @@
  *    (dim and low: weak; bright and full: great). No separate colour scale, so it reads
  *    without a legend next to the player colours, golden notes and pink lyrics.
  *  - Lines to come, the current line and lines nobody was scored on stay neutral.
- *  - Freestyle stretches (not graded) are hollow: a dashed outline in the neutral colour,
- *    never filled and never in a player's colour (so they cannot read as a missed or weak
- *    line), as the lanes draw freestyle notes as dotted, unfilled tubes. A line's grade
- *    fills only its scored stretches.
+ *  - Freestyle lines (not graded; `Line.freeLine`: at least 80 % of the line's note time is
+ *    freestyle) are a thin, dimmer neutral band centred in the lane, never in a player's
+ *    colour (so they cannot read as a missed or weak line). Any line with more scored notes
+ *    is one ordinary block, graded as usual: a chart with hundreds of tiny freestyle notes
+ *    between scored ones draws nothing per note.
+ *  - Blocks are snapped to whole device pixels (no shimmering edges, an even 1 px of air
+ *    between neighbouring lines), so runs of freestyle lines read as one calm low band.
  *
  * Neutral colours come from CSS custom properties (`--overview-*` in style.css), read on
  * resize, so restyling the app restyles the overview.
@@ -20,7 +23,7 @@
  */
 import { withAlpha } from "../theme/glow";
 import { formatTime } from "../ui/dom";
-import type { Line, SongTimeline } from "./chart";
+import type { SongTimeline } from "./chart";
 import type { LineGrade, PlayerState } from "./players";
 
 export interface OverviewTheme {
@@ -28,8 +31,6 @@ export interface OverviewTheme {
   block: string;
   blockCurrent: string;
   blockDone: string;
-  /** Outline of freestyle stretches (to come; past and current ones are drawn dimmer / brighter). */
-  free: string;
   playhead: string;
   text: string;
   shade: string;
@@ -41,7 +42,6 @@ const FALLBACK: OverviewTheme = {
   block: "rgba(200,180,255,0.26)",
   blockCurrent: "rgba(225,212,255,0.5)",
   blockDone: "rgba(160,140,210,0.45)",
-  free: "rgba(220,210,255,0.6)",
   playhead: "#ffffff",
   text: "#c4b8e4",
   shade: "rgba(9,4,22,0.86)",
@@ -56,7 +56,6 @@ export function readOverviewTheme(): OverviewTheme {
     block: v("--overview-block", FALLBACK.block),
     blockCurrent: v("--overview-block-current", FALLBACK.blockCurrent),
     blockDone: v("--overview-block-done", FALLBACK.blockDone),
-    free: v("--overview-free", FALLBACK.free),
     playhead: v("--overview-playhead", FALLBACK.playhead),
     text: v("--overview-text", FALLBACK.text),
     shade: v("--overview-shade", FALLBACK.shade),
@@ -74,6 +73,10 @@ export function qualityStep(perfection: number): 0 | 1 | 2 | 3 {
 export function gradeIndex(g: LineGrade): 0 | 1 | 2 | 3 {
   return qualityStep(g.perfection);
 }
+
+/** Freestyle lines: height (share of the lane) and opacity of their neutral band. */
+const FREE_H = 0.4;
+const FREE_ALPHA = 0.7;
 
 /** Fill height (share of the lane) per quality step: low → full (also the results strip). */
 export const STEP_FILL = [0.3, 0.55, 0.8, 1] as const;
@@ -158,59 +161,12 @@ export class SongOverview {
   }
 
   /**
-   * One scored stretch of a line (the whole line when it has no freestyle) in every lane of
-   * the row: neutral, or the player's grade of the line (faint wash, filled from the bottom).
-   */
-  private drawStretch(
-    ctx: CanvasRenderingContext2D,
-    line: Line,
-    fromMs: number,
-    toMs: number,
-    ry: number,
-    row: Row,
-    n: number,
-    lh: number,
-    radius: number,
-    neutral: string,
-    xOf: (ms: number) => number,
-    u: number,
-  ): void {
-    const x1 = xOf(fromMs);
-    // 1 px of air between neighbouring lines; very short lines stay visible.
-    const bwid = Math.max(1.5, xOf(toMs) - x1 - 1);
-    const r = Math.min(radius, bwid / 2);
-    for (let s = 0; s < n; s++) {
-      const pi = row.stripes[s];
-      const ly = ry + s * (lh + 2 * u);
-      const grade = pi === undefined ? undefined : this.players[pi]?.lineResults.get(line.chartIndex);
-      const ink = pi === undefined ? undefined : this.inks[pi];
-      if (!grade || !ink) {
-        ctx.fillStyle = neutral;
-        ctx.beginPath();
-        ctx.roundRect(x1, ly, bwid, lh, r);
-        ctx.fill();
-        continue;
-      }
-      // The lane's slot in a faint wash of the player's colour, filled from the bottom.
-      const step = gradeIndex(grade);
-      ctx.fillStyle = ink.base;
-      ctx.beginPath();
-      ctx.roundRect(x1, ly, bwid, lh, r);
-      ctx.fill();
-      const fh = Math.max(u, lh * STEP_FILL[step]);
-      ctx.fillStyle = ink.steps[step];
-      ctx.beginPath();
-      ctx.roundRect(x1, ly + lh - fh, bwid, fh, Math.min(r, fh / 2));
-      ctx.fill();
-    }
-  }
-
-  /**
    * Draws into the strip `[x, x + w] × [y, y + h]` (h from `height()`); `marginX` is the
    * horizontal content margin of the screen.
    */
-  draw(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, marginX: number, t: number, u: number, _dpr = 1): void {
+  draw(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, marginX: number, t: number, u: number, dpr = 1): void {
     const th = this.theme;
+    const snap = (v: number) => Math.round(v * dpr) / dpr;
     // Dark band continuing the lyrics panel, so the bar reads on bright videos too.
     ctx.fillStyle = th.shade;
     ctx.fillRect(x, y, w, h);
@@ -241,35 +197,45 @@ export class SongOverview {
       for (const line of track?.lines ?? []) {
         if (line.endMs < this.startMs) continue;
         const neutral = t >= line.endMs ? th.blockDone : t >= line.startMs ? th.blockCurrent : th.block;
-        if (!line.hasFree) {
-          this.drawStretch(ctx, line, line.startMs, line.endMs, ry, row, n, lh, radius, neutral, xOf, u);
-          continue;
-        }
-        for (const st of line.stretches) {
-          if (!st.free) this.drawStretch(ctx, line, st.startMs, st.endMs, ry, row, n, lh, radius, neutral, xOf, u);
-        }
-        // Freestyle: hollow dashed outlines, after the scored stretches (one dash pattern).
-        ctx.setLineDash([2.5 * u, 2 * u]);
-        ctx.lineWidth = Math.max(1, 1.25 * u);
-        for (const st of line.stretches) {
-          if (!st.free) continue;
-          const x1 = xOf(st.startMs);
-          const bwid = Math.max(1.5, xOf(st.endMs) - x1 - 1);
-          ctx.strokeStyle = th.free;
-          ctx.globalAlpha = t >= st.endMs ? 0.6 : t >= st.startMs ? 1 : 0.8;
-          for (let s = 0; s < n; s++) {
-            const ly = ry + s * (lh + 2 * u);
-            const inset = ctx.lineWidth / 2;
+        // Whole device pixels; 1 px of air before the next line; very short lines stay visible.
+        const x1 = snap(xOf(line.startMs));
+        const bwid = Math.max(1 / dpr, snap(xOf(line.endMs)) - x1 - 1 / dpr);
+        for (let s = 0; s < n; s++) {
+          const ly = snap(ry + s * (lh + 2 * u));
+          if (line.freeLine) {
+            // Freestyle: a thin neutral band in the middle of the lane, never graded.
+            const fh = Math.max(1, Math.round(lh * FREE_H * dpr)) / dpr;
+            ctx.globalAlpha = FREE_ALPHA;
+            ctx.fillStyle = neutral;
             ctx.beginPath();
-            ctx.roundRect(x1 + inset, ly + inset, Math.max(0.5, bwid - 2 * inset), lh - 2 * inset, Math.min(radius, bwid / 2));
-            // Hollow: the band's dark inside (hides the timeline track), then the dashes.
-            ctx.fillStyle = th.shade;
+            ctx.roundRect(x1, snap(ly + (lh - fh) / 2), bwid, fh, Math.min(fh / 2, bwid / 2));
             ctx.fill();
-            ctx.stroke();
+            ctx.globalAlpha = 1;
+            continue;
           }
+          const r = Math.min(radius, bwid / 2);
+          const pi = row.stripes[s];
+          const grade = pi === undefined ? undefined : this.players[pi]?.lineResults.get(line.chartIndex);
+          const ink = pi === undefined ? undefined : this.inks[pi];
+          if (!grade || !ink) {
+            ctx.fillStyle = neutral;
+            ctx.beginPath();
+            ctx.roundRect(x1, ly, bwid, lh, r);
+            ctx.fill();
+            continue;
+          }
+          // The lane's slot in a faint wash of the player's colour, filled from the bottom.
+          const step = gradeIndex(grade);
+          ctx.fillStyle = ink.base;
+          ctx.beginPath();
+          ctx.roundRect(x1, ly, bwid, lh, r);
+          ctx.fill();
+          const fh = Math.max(u, lh * STEP_FILL[step]);
+          ctx.fillStyle = ink.steps[step];
+          ctx.beginPath();
+          ctx.roundRect(x1, ly + lh - fh, bwid, fh, Math.min(r, fh / 2));
+          ctx.fill();
         }
-        ctx.globalAlpha = 1;
-        ctx.setLineDash([]);
       }
       ry += this.rowH(u, row) + 5 * u;
     }

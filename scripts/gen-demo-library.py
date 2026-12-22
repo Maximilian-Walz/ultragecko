@@ -15,7 +15,9 @@ a featured artist ("(feat. …)", shown on the artist line), one song is known f
 fictional musical (#ULTRAGECKO-FROM) and four carry #TAGS (Christmas, one long keyword) for
 the tag filter. One song has freestyle notes (F: shown, never scored) in its verses: a run
 in the middle of most verse lines and one whole spoken line per verse, so a line mixes
-scored and freestyle syllables. Every artist, title, lyric and picture
+scored and freestyle syllables. One rap song stresses the freestyle look: its verses are
+fast rap notes (R) alternating with very short freestyle notes in quick runs, plus a few
+lines that are all (or nearly all) freestyle. Every artist, title, lyric and picture
 is invented here; none of it is, or is derived from, a real song or recording. `#ULTRAGECKO-ORIGIN` uses fictional
 first names, so the origin filter has something to show.
 
@@ -54,7 +56,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # extras: "suffix" appended to #TITLE only (not sung), "language" (#LANGUAGE, default
 #         English), "edition" (#EDITION), "from" (#ULTRAGECKO-FROM: the film, musical or
 #         show a song is known from), "tags" (#TAGS, comma-separated keywords),
-#         "freestyle" (True: freestyle notes in the verses, see the docstring).
+#         "freestyle" (True: freestyle notes in the verses, see the docstring), "rap"
+#         (True: rap verses with rapid freestyle runs, see the docstring).
 SONGS: list[tuple] = [
     ("The Velvet Axolotls", "Bask-ing Lamp", "Juno", ""),
     # A featured artist in the title: shown on the artist line ("Mona Glasswing feat. Kip Moonwater").
@@ -107,6 +110,9 @@ SONGS: list[tuple] = [
     ("Otto Starling", "Pa-per Moon Ra-di-o", "Rosa", "2", {"suffix": " (Live)"}),
     # A Spanish chart of Lou Marigold's "Dandelion Drive" (the two are tagged by language).
     ("Lou Marigold", "Dan-de-li-on Drive", "Juno", "2", {"language": "Spanish"}),
+    # Rap verses: hundreds of tiny freestyle notes between scored rap notes, some lines all
+    # freestyle (the sing screen's lyrics and song overview must stay calm).
+    ("Quickstep Komodo", "Rap-id Tongue", "Felix", "", {"rap": True}),
 ]
 
 # Duet voice names (fictional).
@@ -152,6 +158,19 @@ VERSE_LINES = [
     "Ev-ery step a lit-tle spark",
     "Swing-ing on the gar-den gate",
     "Hold the note and let it glow",
+]
+# Rap verses (one syllable per beat, sixteenth notes at the song's tempo).
+RAP_LINES = [
+    "Tick tock on the rock, I nev-er stop, I keep the beat a-live on the hot top",
+    "Tongue out, look a-round, ev-ery bug in town is run-ning when I come a-round",
+    "Ten toes on the glass, I climb it fast, the ceil-ing is my floor and that will last",
+    "Scales shine in the light, the lamp is bright, I bask all day and then I rap all night",
+    "Quick-step, side-step, nev-er miss a lit-tle cric-ket in the moss, a hit",
+    "Hot rock, cool spot, ev-ery-thing I got is in this lit-tle tank and that's a lot",
+    "Mist falls, drip-ping walls, the wa-ter calls, I lick it off the leaves in the halls",
+    "Blink twice, that's nice, I roll the dice and drop my tail a-gain, it's worth the price",
+    "Night shift, quick lift, a lit-tle gift, a moth up on the lamp and off I drift",
+    "Last line, feel-ing fine, the ne-on sign is blink-ing out the beat in a dou-ble time",
 ]
 REFRAINS = [
     "Oh, oh, light it up a-gain",
@@ -396,6 +415,7 @@ class Song:
         self.known_from: str | None = extras.get("from")
         self.tags: str | None = extras.get("tags")
         self.freestyle: bool = extras.get("freestyle", False)
+        self.rap: bool = extras.get("rap", False)
         self.artist = artist
         self.title_h = title_h
         self.title = slug(title_h)
@@ -422,13 +442,15 @@ def build_song(s: Song) -> dict:
     scale = MINOR if s.minor else MAJOR
     beat_s = 60 / (s.qpm * 4)
     bar_s = 16 * beat_s
-    verse_pool = r.sample(VERSE_LINES, 6)
+    verse_pool = r.sample(RAP_LINES, 10) if s.rap else r.sample(VERSE_LINES, 6)
     refrains = r.sample(REFRAINS, 2)
     tail = r.choice(TITLE_TAILS)
     title_line = s.title_h.replace(",", "") + ("," + " " + tail if tail else "")
     chorus = [title_line, refrains[0], title_line, refrains[1]]
     if s.short:
         sections = [("verse", verse_pool[:2]), ("chorus", chorus), ("chorus", chorus)]
+    elif s.rap:
+        sections = [("verse", verse_pool[:6]), ("chorus", chorus), ("verse", verse_pool[6:10]), ("chorus", chorus)]
     else:
         sections = [("verse", verse_pool[:4]), ("chorus", chorus), ("verse", verse_pool[4:6]), ("chorus", chorus)]
 
@@ -439,8 +461,25 @@ def build_song(s: Song) -> dict:
     # Melodies are fixed per distinct lyric line, so a repeated chorus is sung the same way.
     memo: dict[str, list[tuple[int, int, int, str, bool]]] = {}
 
+    def rap_melody(text: str) -> list[tuple[int, int, int, str, bool]]:
+        """One syllable per beat (a few held two), the pitch wandering a little."""
+        syl = syllables(text)
+        slots = [1] * len(syl)
+        for k in range(len(syl) - 1):
+            if sum(slots) < 30 and r.random() < 0.12:
+                slots[k] = 2
+        notes, at, deg = [], 0, r.choice([0, 2])
+        for txt, sl in zip(syl, slots):
+            deg = max(-1, min(4, deg + r.choice([-1, 0, 0, 1])))
+            notes.append((at, 1, degree_midi(deg, s.root), txt, False))
+            at += sl
+        return notes
+
     def melody(text: str, chorus_line: bool) -> list[tuple[int, int, int, str, bool]]:
         if text in memo:
+            return memo[text]
+        if s.rap and not chorus_line:
+            memo[text] = rap_melody(text)
             return memo[text]
         syl = syllables(text)
         slots = rhythm(len(syl), r)
@@ -485,6 +524,19 @@ def build_song(s: Song) -> dict:
             if s.freestyle and name == "verse":
                 free = set(range(n)) if li == 1 else set(range(n // 3, max(n // 3 + 1, (2 * n) // 3)))
             kinds = ["F" if k in free else ("*" if g else ":") for k, (_a, _ln, _m, _t, g) in enumerate(mel)]
+            if s.rap and name == "verse":
+                # Rap: scored rap notes (R) and freestyle ones in runs of one to three; the
+                # second and fourth line of a verse all freestyle, the fifth all but two notes.
+                if li in (1, 3):
+                    kinds = ["F"] * n
+                elif li == 4:
+                    kinds = ["R" if k in (n // 3, (2 * n) // 3) else "F" for k in range(n)]
+                else:
+                    kinds, kd = [], "R"
+                    while len(kinds) < n:
+                        kinds += [kd] * r.choice([1, 1, 2, 3])
+                        kd = "F" if kd == "R" else "R"
+                    kinds = kinds[:n]
             for v in targets:
                 shift = -3 if (s.duet and v == 1 and name == "chorus") else 0
                 voices[v].append([(b0 + a, ln, max(48, degree_midi_shift(m, shift, scale, s.root)), t, kd) for (a, ln, m, t, _g), kd in zip(mel, kinds)])

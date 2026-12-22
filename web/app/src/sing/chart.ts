@@ -23,16 +23,6 @@ export interface Note {
   golden: boolean;
 }
 
-/**
- * A stretch of a line whose notes are all scored or all freestyle (not graded): consecutive
- * notes of the same kind merged, from the first one's start to the last one's end.
- */
-export interface Stretch {
-  startMs: number;
-  endMs: number;
-  free: boolean;
-}
-
 export interface Line {
   index: number;
   /** Index of the line in the voice's chart (with empty lines): `LineResult.line`. */
@@ -46,10 +36,13 @@ export interface Line {
   low: number;
   /** Silence (ms) between the previous line's end (or the song start) and this line. */
   gapBeforeMs: number;
-  /** Scored and freestyle stretches in time order (one scored stretch: no freestyle). */
-  stretches: Stretch[];
-  /** The line has freestyle notes. */
+  /** The line has freestyle notes (italic in the lyrics). */
   hasFree: boolean;
+  /**
+   * The line is (almost) all freestyle: at least FREE_LINE_SHARE of its note time. The song
+   * overview draws it as a thin neutral band, never graded; any other line is one block.
+   */
+  freeLine: boolean;
 }
 
 export interface Track {
@@ -73,16 +66,20 @@ const isGolden = (k: NoteKind) => k === "golden" || k === "rap_golden";
 /** Freestyle: shown, never graded (UltraStar "F" notes). */
 export const isFree = (n: { kind: NoteKind }) => n.kind === "freestyle";
 
-/** Splits a line's notes (time order) into scored and freestyle stretches. */
-export function stretchesOf(notes: { kind: NoteKind; startMs: number; endMs: number }[]): Stretch[] {
-  const out: Stretch[] = [];
+/** A line with at least this share of its note time in freestyle notes is a freestyle line. */
+export const FREE_LINE_SHARE = 0.8;
+
+/** Share (0..1) of a line's note time in freestyle notes (by count when the notes have no length). */
+export function freeShare(notes: { kind: NoteKind; startMs: number; endMs: number }[]): number {
+  let all = 0;
+  let free = 0;
   for (const n of notes) {
-    const free = isFree(n);
-    const last = out[out.length - 1];
-    if (last && last.free === free) last.endMs = Math.max(last.endMs, n.endMs);
-    else out.push({ startMs: n.startMs, endMs: n.endMs, free });
+    const d = Math.max(0, n.endMs - n.startMs);
+    all += d;
+    if (isFree(n)) free += d;
   }
-  return out;
+  if (all > 0) return free / all;
+  return notes.length ? notes.filter(isFree).length / notes.length : 0;
 }
 
 function displayText(n: ChartNote): string {
@@ -125,8 +122,8 @@ export function buildTimeline(chart: Chart): SongTimeline {
         switchMs: 0,
         low,
         gapBeforeMs: 0,
-        stretches: [],
         hasFree: false,
+        freeLine: false,
         notes: notes.map((n, i) => ({
           kind: n.kind,
           startMs: n.start_ms!,
@@ -138,8 +135,8 @@ export function buildTimeline(chart: Chart): SongTimeline {
         })),
       });
       const made = lines[lines.length - 1];
-      made.stretches = stretchesOf(made.notes);
-      made.hasFree = made.stretches.some((x) => x.free);
+      made.hasFree = made.notes.some(isFree);
+      made.freeLine = freeShare(made.notes) >= FREE_LINE_SHARE;
       // Line breaks belong to the end of a line in the file; the next line is shown from there.
       lines[lines.length - 1].switchMs = l.break_ms ?? lines[lines.length - 1].endMs;
     }

@@ -387,7 +387,8 @@ async function main(): Promise<void> {
     check(JSON.stringify(titles(await gq())) === JSON.stringify([titleA, titleB1, titleB2]), "host reorders anything (Shift+↑)", titles(await gq()));
     await game.keyboard.press("Escape");
     // Host adds the focused song (Ctrl+A) and removes it again from the manager.
-    // Focus a playable song that is not queued yet.
+    // Focus a playable song that is not queued yet (at start the search field has the focus: ↓ into the list).
+    if ((await game.evaluate("window.ugApp.select.zone")) === "toolbar") await game.keyboard.press("ArrowDown");
     for (let i = 0; i < 20; i++) {
       const ok = await game.evaluate("(() => { const s = window.ugApp.select.focused(); return !!s && s.playable && !window.ugQueue.view.entries.some(e => e.song.id === s.id); })()");
       if (ok) break;
@@ -506,8 +507,13 @@ async function main(): Promise<void> {
     check(persisted.entries.length === 1, "queue is persisted in the data dir", persisted.entries.map((e) => e.song.title));
 
     // Direct start from song select still works and does not touch the queue.
-    // The grid must be loaded again after the reload (Enter sings the focused song).
-    await waitOrFail(game, "!!window.ugApp?.select.focused()", "a focused song after the reload", 30_000);
+    // The grid must be loaded again after the reload; it starts on the search field with no
+    // song selected (Enter there goes into the list, a second Enter sings the first song).
+    await waitOrFail(game, "!!window.ugApp?.select.list?.loaded && window.ugApp.select.list.total > 0", "the song list after the reload", 30_000);
+    const fresh = (await game.evaluate("({ zone: window.ugApp.select.zone, i: window.ugApp.select.focusIndex, search: !!document.querySelector('.tool.search.focused') })")) as { zone: string; i: number; search: boolean };
+    check(fresh.zone === "toolbar" && fresh.i === -1 && fresh.search, "after a reload song select starts on the search field, no song selected", fresh);
+    await game.keyboard.press("Enter");
+    await waitOrFail(game, "!!window.ugApp?.select.focused() && window.ugApp.select.zone === 'grid'", "Enter on the search field selects the first song", 5000);
     await game.keyboard.press("Enter");
     await waitOrFail(game, "(window.ugApp.current && 'engine' in window.ugApp.current)", "the directly started song", 20_000);
     await waitOrFail(game, "window.ugQueue.view.now_playing !== null", "now playing", 5000);

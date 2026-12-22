@@ -68,11 +68,20 @@ async function shot(page: Page, name: string): Promise<void> {
 const screenName = `[...(document.querySelector('#app > .screen')?.classList ?? [])].find((c) => c !== 'screen' && c !== 'entering')`;
 const countText = `document.querySelector('.song-count')?.textContent`;
 
+/**
+ * Searches for `text` and selects the first match: Esc (clears a search; with none, goes to
+ * the toolbar), typing (in the list it stays there, from the toolbar it fills the search
+ * field, which keeps the focus), then ↓ into the list when the search field has the focus.
+ */
 async function search(page: Page, text: string): Promise<void> {
   await page.keyboard.press("Escape"); // clear
   await sleep(200);
   await page.keyboard.type(text, { delay: 30 });
   await sleep(700);
+  if ((await page.evaluate("window.ugApp.select.zone")) === "toolbar") {
+    await page.keyboard.press("ArrowDown");
+    await sleep(300);
+  }
 }
 
 /** Interface sounds that start while `fn` runs (theme/sfx.ts log); null: audio is not running yet. */
@@ -512,12 +521,22 @@ async function bigLibraryKeys(page: Page): Promise<void> {
     check(JSON.stringify(clicked) === '["move"]' && JSON.stringify(esc) === '["back"]', "sounds: clicking the search box ticks, Esc pings back", { clicked, esc });
     check(((await page.evaluate(st)) as St).zone === "grid", "Esc returns from the search box to the songs");
   } else console.log("      no interface sound played yet (audio not running?): click sounds not checked");
-  // Typing from the toolbar searches and returns to the list.
+  // Typing from the toolbar (here: from Random) fills the search field, which keeps the
+  // focus: the matches are listed, nothing is selected or previewed until ↓.
   await page.keyboard.press("Escape");
-  await page.keyboard.type("ab", { delay: 30 });
-  await sleep(300);
-  const typed = (await page.evaluate(`({ q: ${sel}.query, zone: ${sel}.zone })`)) as { q: string; zone: string };
-  check(typed.q === "ab" && typed.zone === "grid", "typing in the toolbar searches and goes back to the list", typed);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.type(SEARCH, { delay: 30 });
+  await sleep(1200);
+  const typedSt = `({ q: ${sel}.query, zone: ${sel}.zone, i: ${sel}.focusIndex, search: !!document.querySelector('.select-bar .tool.search.focused'), preview: ${sel}.preview.playingId,
+    hint: document.querySelector('.select-hints')?.textContent ?? '' })`;
+  const typed = (await page.evaluate(typedSt)) as { q: string; zone: string; i: number; search: boolean; preview: string | null; hint: string };
+  check(typed.q === SEARCH && typed.zone === "toolbar" && typed.search && typed.i === -1 && typed.preview === null && /Esc Clear search/.test(typed.hint) && /↓ Browse/.test(typed.hint),
+    "typing in the toolbar searches in the search field: nothing selected, nothing previews", typed);
+  // ↓ goes onto the first match (previewing); Esc clears the search in the list as before.
+  await page.keyboard.press("ArrowDown");
+  const into = await waitFor<{ i: number; zone: string }>(page, `(() => { const s = ${sel}; return s.zone === 'grid' && s.focusIndex === 0 && s.preview.playingId === s.list.get(0)?.id ? { i: s.focusIndex, zone: s.zone } : null; })()`, 5000);
+  check(!!into, "↓ from the search field selects the first match, which previews", into ?? (await page.evaluate(typedSt)));
   await page.keyboard.press("Escape");
   await sleep(700);
 }
@@ -816,8 +835,26 @@ async function main(): Promise<void> {
     );
     check(!!count, "song list loads (library + 3 fixture songs)", count ?? "no count");
     await sleep(1500); // covers
+    // At start the search field has the focus: no song selected, nothing previewing (no
+    // audio or video playing), the detail panel says how to find a song.
+    const START = `(() => { const s = window.ugApp.select; return { zone: s.zone, i: s.focusIndex, searchFocused: !!document.querySelector('.select-bar .tool.search.focused'),
+      tiles: document.querySelectorAll('.tile.focused').length, previewId: s.preview.playingId, previewPos: s.preview.position, started: s.preview.started,
+      playing: [...document.querySelectorAll('audio, video')].filter((m) => !m.paused).length, detail: document.querySelector('.detail')?.textContent ?? '',
+      hint: document.querySelector('.select-hints')?.textContent ?? '' }; })()`;
+    type Start = { zone: string; i: number; searchFocused: boolean; tiles: number; previewId: string | null; previewPos: number | null; started: number; playing: number; detail: string; hint: string };
+    await sleep(1000); // a preview would have started by now
+    const start = (await page.evaluate(START)) as Start;
+    check(start.zone === "toolbar" && start.i === -1 && start.searchFocused && start.tiles === 0 && start.previewId === null && start.previewPos === null && start.started === 0 && start.playing === 0,
+      "at start the search field is focused, no song is selected, nothing previews", start);
+    check(/Type to search, or press ↓ to browse/.test(start.detail) && /A–Z Search/.test(start.hint) && /↓ Browse/.test(start.hint), "the detail panel and the key hints say how to find a song", start);
     await shot(page, "01-song-select");
+    // ↓ goes into the list onto the first song, which previews.
+    await page.keyboard.press("ArrowDown");
     const preview = await waitFor<string>(page, "window.ugApp.select.preview.playingId", 5000);
+    const down = (await page.evaluate(START)) as Start;
+    const firstId = (await page.evaluate("window.ugApp.select.list.get(0)?.id")) as string;
+    check(down.zone === "grid" && down.i === 0 && !down.searchFocused && down.tiles === 1 && preview === firstId, "↓ selects the first song and its preview starts", { down, preview, firstId });
+    await shot(page, "01a-song-select-first");
     await sleep(1500);
     const pos = (await page.evaluate("window.ugApp.select.preview.position")) as number | null;
     const song0 = (await page.evaluate("window.ugApp.select.focused()")) as { preview_start_ms: number | null; notes_end_ms: number | null };
@@ -867,9 +904,15 @@ async function main(): Promise<void> {
     await sleep(1200);
     const mutedAfter = (await page.evaluate("({ muted: window.ugApp.select.preview.muted, started: window.ugApp.select.preview.started })")) as Record<string, unknown>;
     check(mutedAfter.muted === true && mutedAfter.started === 0, "mute is remembered across restarts", mutedAfter);
+    // A restart starts on the search field again: nothing to preview until ↓.
+    check(((await page.evaluate(START)) as Start).searchFocused, "after a restart the search field is focused again");
     await page.keyboard.press("Control+m");
+    await sleep(1200);
+    const quiet = (await page.evaluate(START)) as Start;
+    check(quiet.previewId === null && quiet.playing === 0 && !(await page.evaluate("window.ugSettings.value.previewMuted")), "Ctrl+M unmutes; with the search field focused nothing plays yet", quiet);
+    await page.keyboard.press("ArrowDown");
     const unmuted = await waitFor<string>(page, "window.ugApp.select.preview.playingId", 5000);
-    check(!!unmuted, "Ctrl+M again plays the preview", unmuted);
+    check(!!unmuted, "Ctrl+M again plays the preview (↓ to the first song)", unmuted);
 
     // Random song (whole library), then a reroll.
     const before = (await page.evaluate("window.ugApp.select.focusIndex")) as number;
