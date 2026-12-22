@@ -45,7 +45,7 @@ switch to all groups (`H`). Without the option all groups with a quality decisio
 listed.
 
 The server binds 127.0.0.1 only, serves media read-only from the library and extras folders,
-and writes nothing but `PLAN_DIR/compare-choices.json`.
+and writes nothing but `PLAN_DIR/compare-choices.json`. Only requests from the page itself are accepted: open it as `http://127.0.0.1:PORT/` or `http://localhost:PORT/` (another host name, e.g. a LAN address or an SSH tunnel on a different local port, gets 403), and requests from other web pages (a different Origin, a `Sec-Fetch-Site` other than `same-origin`/`none` except a plain link click, or a POST that is not `application/json`) are refused; see `tools/localguard.py`.
 
 ## Apply the choices
 

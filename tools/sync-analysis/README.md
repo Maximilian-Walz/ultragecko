@@ -26,6 +26,8 @@ python3 summary.py                      # flagged songs by class (markdown)
 python3 review_server.py                # listening review UI on http://127.0.0.1:8765/
 ```
 
+The review server (like the other review servers under `tools/`) answers only its own page: open it as `http://127.0.0.1:PORT/` or `http://localhost:PORT/` (another host name, e.g. a LAN address or an SSH tunnel on a different local port, gets 403), and requests from other web pages (a different Origin, a `Sec-Fetch-Site` other than `same-origin`/`none` except a plain link click, or a POST that is not `application/json`) are refused; see `tools/localguard.py`.
+
 Merged library (`library/`, several charts per folder possible) into its own output folder;
 the feature/stem cache in `.data/sync-analysis/stems/` is shared (keyed by audio SHA-1):
 

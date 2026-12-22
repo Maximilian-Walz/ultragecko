@@ -20,12 +20,14 @@ import mimetypes
 import os
 import re
 import sys
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(1, os.path.dirname(HERE))
 import review as rv  # noqa: E402
+from localguard import GuardedHandler, note_text, single_line  # noqa: E402
 
 A = None          # parsed args
 P: dict = {}      # proposals
@@ -174,7 +176,7 @@ def staged_payload(it: dict, variant: str) -> dict:
     return {"id": it["id"], "variant": variant, "columns": cols}
 
 
-class H(BaseHTTPRequestHandler):
+class H(GuardedHandler):
     server_version = "library-review/0.1"
 
     def log_message(self, fmt, *args):
@@ -310,12 +312,20 @@ class H(BaseHTTPRequestHandler):
                 if fields:
                     if not isinstance(text, dict) or any(not isinstance(text.get(f), str) or not text.get(f).strip() for f in fields):
                         return self.send_error(400, "all fields are needed")
+                    if not all(single_line(text[f]) for f in fields):
+                        return self.send_error(400, "no line breaks or control characters in a value")
                     text = {f: text[f].strip()[:200] for f in fields}
                 elif not isinstance(text, str) or (not text.strip() and it["section"] != "damaged"):
                     return self.send_error(400, "text needed")
+                elif not single_line(text):
+                    # the value goes into a chart header or line: a line break would add a line
+                    return self.send_error(400, "no line breaks or control characters in a value")
                 else:
                     text = text.strip()[:200] if it["section"] != "damaged" else text[:20]
-            note = str(body.get("note") or "")[:2000]
+            note = body.get("note") or ""
+            if not note_text(note):
+                return self.send_error(400, "note must be text without control characters")
+            note = note[:2000]
 
             def upd(d):
                 prev = d["items"].get(it["id"])

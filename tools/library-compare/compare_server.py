@@ -28,11 +28,13 @@ import re
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import common as cm  # noqa: E402
+from localguard import GuardedHandler, note_text  # noqa: E402
 
 LOCK = threading.Lock()
 PLAN: dict = {}
@@ -60,6 +62,8 @@ def listed_groups(all_: bool) -> list[dict]:
 
 def group(gid) -> dict | None:
     try:
+        if int(gid) < 0:
+            return None
         g = PLAN["groups"][int(gid)]
     except (ValueError, IndexError, TypeError):
         return None
@@ -159,7 +163,7 @@ def media_path(g: dict, key: str, role: str) -> str | None:
     return None
 
 
-class H(BaseHTTPRequestHandler):
+class H(GuardedHandler):
     server_version = "library-compare/0.1"
 
     def log_message(self, fmt, *args):
@@ -269,10 +273,14 @@ class H(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(n) or b"{}")
         except json.JSONDecodeError:
             return self.send_error(400)
+        if not isinstance(body, dict):
+            return self.send_error(400)
         g = group(body.get("group"))
         kind = body.get("choice")
         if not g or kind not in CHOICE_KINDS + ("clear",):
             return self.send_error(400)
+        if not note_text(body.get("note", "")):
+            return self.send_error(400, "note must be text without control characters")
         cps = cm.copies(PLAN, g)
         entry = None
         if kind != "clear":

@@ -24,7 +24,8 @@ from urllib.parse import unquote, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as cm  # noqa: E402
-import compare_server as cs  # noqa: E402
+import compare_server as cs  # noqa: E402   (also puts tools/ on sys.path)
+from localguard import note_text, single_line  # noqa: E402
 import versions as vs  # noqa: E402
 
 LOCK = threading.Lock()
@@ -244,10 +245,15 @@ class H(cs.H):
         kind = body.get("choice")
         if not g or kind not in KINDS + ("clear",):
             return self.send_error(400)
+        if not note_text(body.get("note", "")) or not single_line(body.get("suggestion", "")):
+            return self.send_error(400, "note and suggestion must be text without control characters")
         entry = None
         if kind != "clear":
             members = g["members"]
-            keep = [m for m in body.get("keep") or [] if m in members]
+            keep = body.get("keep") or []
+            if not isinstance(keep, list):
+                return self.send_error(400, "keep must be a list")
+            keep = [m for m in members if m in keep]   # only members, each once, in member order
             if kind == "keep_all":
                 keep = list(members)
             elif kind == "skip":

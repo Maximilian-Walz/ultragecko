@@ -10,6 +10,8 @@ python3 tools/library-review/server.py --library SONGS --proposals DIR --decisio
     --staging STAGED_SONGS --port 8768
 ```
 
+Only requests from the page itself are accepted: open it as `http://127.0.0.1:PORT/` or `http://localhost:PORT/` (another host name, e.g. a LAN address or an SSH tunnel on a different local port, gets 403), and requests from other web pages (a different Origin, a `Sec-Fetch-Site` other than `same-origin`/`none` except a plain link click, or a POST that is not `application/json`) are refused; see `tools/localguard.py`. Typed values (T) must be a single line without control characters; apply.py also refuses a header value or chart line with a line break, so a hand-edited decisions file cannot add lines to a chart.
+
 Open http://127.0.0.1:8768/. The page lists sections in order, each with its open questions:
 - big option buttons (keys 1–9)
 - "decide later" (L)

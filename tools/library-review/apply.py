@@ -152,6 +152,12 @@ class Run:
             for f, hv in (ins.get("header") or {}).items():
                 if f not in files:
                     self.block.append(f"{name}: header change for a file that is not installed: {f}")
+                for k, v in (hv or {}).items():
+                    try:
+                        rv.check_text(f"{name}/{f}: #{k}", k)
+                        rv.check_text(f"{name}/{f}: #{k}", v)
+                    except rv.EditError as ex:
+                        self.block.append(str(ex))
             self.steps.append(("prepare", ins, src, tmp))
 
         # 2. retire
@@ -271,7 +277,11 @@ class Run:
                 if not os.path.isfile(src):
                     continue   # reported above
                 text, bom = read_chart(src)
-                text = self.apply_overrides(text, (ins.get("header") or {}).get(f) or {}, P)
+                try:
+                    text = self.apply_overrides(text, (ins.get("header") or {}).get(f) or {}, P)
+                except rv.EditError as ex:
+                    self.block.append(f"{rel}: {ex}")
+                    continue
             elif rel in target_text or os.path.isfile(path):
                 if not os.path.isfile(path):
                     self.block.append(f"chart to edit is missing: {rel}")

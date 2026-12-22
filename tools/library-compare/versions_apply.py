@@ -81,6 +81,17 @@ def plan_group(gid: str, entry: dict, now: str) -> Plan:
     if not keep:
         pl.block.append("the choice keeps nothing; refusing to move every copy away")
         return pl
+    # The choices file is a file on disk: every path in it must be one of the group's members,
+    # a chart inside the library, before anything is moved.
+    members = entry.get("members") or []
+    for rel in list(keep) + list(drop):
+        if (not isinstance(rel, str) or rel not in members or os.path.isabs(rel)
+                or not cm.under(os.path.join(LIB, rel), (LIB,)) or not rel.lower().endswith(".txt")):
+            pl.block.append(f"not a chart of this group inside the library: {rel!r}")
+    if not pl.block and set(keep) & set(drop):
+        pl.block.append("an entry is both kept and moved away")
+    if pl.block:
+        return pl
     for k in keep:
         if not os.path.isfile(os.path.join(LIB, k)):
             pl.block.append(f"kept chart missing: {k} (the library changed since the choice; choose again)")

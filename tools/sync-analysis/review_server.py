@@ -30,10 +30,12 @@ import re
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from urllib.parse import unquote, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+from localguard import GuardedHandler, note_text  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(HERE))
 DATA = os.path.join(ROOT, ".data", "sync-analysis")
 RESULTS = os.path.join(DATA, "results")
@@ -157,7 +159,7 @@ def stem_path(it: dict, which: str) -> str | None:
     return p if p.startswith(STEMS_ROOT + os.sep) and os.path.isfile(p) else None
 
 
-class H(BaseHTTPRequestHandler):
+class H(GuardedHandler):
     server_version = "sync-review/0.1"
 
     def log_message(self, fmt, *args):
@@ -181,7 +183,7 @@ class H(BaseHTTPRequestHandler):
         code = 200
         if rng:
             m = re.match(r"bytes=(\d*)-(\d*)$", rng.strip())
-            if not m:
+            if not m or not (m.group(1) or m.group(2)):
                 self.send_error(416)
                 return
             if m.group(1):
@@ -218,8 +220,8 @@ class H(BaseHTTPRequestHandler):
 
     def item(self, sid):
         try:
-            return ITEMS[int(sid)]
-        except (ValueError, IndexError):
+            return ITEMS[int(sid)] if int(sid) >= 0 else None
+        except (ValueError, IndexError, TypeError):
             return None
 
     def do_GET(self):
@@ -259,10 +261,17 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0))
         if n > 1 << 16:
             return self.send_error(413)
-        body = json.loads(self.rfile.read(n) or b"{}")
+        try:
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except json.JSONDecodeError:
+            return self.send_error(400)
+        if not isinstance(body, dict):
+            return self.send_error(400)
         it = self.item(body.get("id"))
         if not it or body.get("choice") not in ("original_ok", "proposed_better", "both_wrong", "unsure"):
             return self.send_error(400)
+        if not note_text(body.get("note", "")) or not isinstance(body.get("listened", {}), dict):
+            return self.send_error(400, "note must be text without control characters; listened an object")
         r = load_result(it)
         v = r["analysis"]["verdict"]
         entry = {"choice": body["choice"], "note": str(body.get("note", ""))[:2000],

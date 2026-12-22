@@ -30,6 +30,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 
 FF = "�"
 NOTE = re.compile(r"^([:*FRG])([ \t]+)(-?\d+)([ \t]+)(-?\d+)([ \t]+)(-?\d+)(?:[ \t](.*))?$")
@@ -280,10 +281,30 @@ class EditError(Exception):
     pass
 
 
+_BREAKS = {"\u0085", "\u2028", "\u2029"}
+
+
+def check_text(what: str, v, allow: str = "") -> None:
+    """Refuses a value that would not stay on one line: a line break (or any other control
+    character but those in `allow`) in a header value or line would write extra lines into the
+    chart. decisions.json is a file on disk, so this is checked here too, not only by server.py."""
+    if v is None:
+        return
+    if not isinstance(v, str):
+        raise EditError(f"{what}: not text: {v!r}")
+    bad = [c for c in v if (unicodedata.category(c) == "Cc" or c in _BREAKS) and c not in allow]
+    if bad:
+        raise EditError(f"{what}: refusing a value with a line break or control character: {v!r}")
+
+
 def apply_header(lines: list[str], e: dict, rules: dict) -> str:
     """Applies one header edit in place. Returns 'done', 'already' (the file already has the new
     value) or raises EditError when the current value is neither the expected old one nor the new one."""
     key = e["key"]
+    if not isinstance(key, str) or not key or ":" in key or key != key.strip():
+        raise EditError(f"bad header key {key!r}")
+    check_text(f"#{key}", key)
+    check_text(f"#{key}", e["new"])
     hi = header_index(lines)
     cur = None
     if key in hi:
@@ -341,6 +362,7 @@ def apply_line_edits(lines: list[str], edits: list[dict]) -> list[str]:
         if i < 0:
             # already applied? the expected result is present
             want = _merge(old, es)
+            check_text(f"line {ln}", want, "\t")
             if want is not None and find_line(lines, {"line": ln, "old": want}) >= 0:
                 msgs.append(f"line {ln}: already done")
                 continue
@@ -348,6 +370,7 @@ def apply_line_edits(lines: list[str], edits: list[dict]) -> list[str]:
         new = _merge(old, es)
         if new is None:
             raise EditError(f"line {ln}: conflicting edits")
+        check_text(f"line {ln}", new, "\t")
         lines[i] = new
         msgs.append(f"line {ln}: {old!r} -> {new!r}")
     return msgs
