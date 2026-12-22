@@ -250,8 +250,8 @@ export class SongSelectScreen implements Screen {
         this.sortBtn,
         this.randomBtn,
         this.filterAnchor,
+        // The count takes the rest of the row (it is the bar's spacer): see style.css.
         this.countEl,
-        h("div", "bar-spacer"),
         this.previewBtn,
         this.micsBtn,
         this.settingsBtn,

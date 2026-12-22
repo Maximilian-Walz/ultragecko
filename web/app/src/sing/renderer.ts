@@ -17,7 +17,7 @@ import { FONT_SIGN, FONT_TEXT } from "../theme/fonts";
 import { geckoImage, playerLook, shapePath, type PlayerLook } from "../theme/geckos";
 import { capsule, clearGlowCache, dot, drawCapsule, imageGlow, neonText, withAlpha, type Canvas } from "../theme/glow";
 import { LINE_WORDS, lineLevel } from "../theme/ranks";
-import { LANE_SEMITONES, LONG_GAP_MS, LineCursor, type Line, type Note, type SongTimeline, type Track } from "./chart";
+import { isFree, LANE_SEMITONES, LONG_GAP_MS, LineCursor, type Line, type Note, type SongTimeline, type Track } from "./chart";
 import { Effects } from "./effects";
 import { SongOverview } from "./overview";
 import { dotLanePitch, referenceNote, TOLERANCE, type DotPlace } from "./pitch-dot";
@@ -40,6 +40,10 @@ const C = {
   text: "#f7f2ff",
   textDim: "#b6a6dc",
   sung: "#ff5ad9",
+  /** Freestyle syllables (not graded): italic, dim lilac, a dotted underline. */
+  free: "#b9a8e6",
+  freeDots: "rgba(196, 176, 255, 0.45)",
+  freeDotsLit: "#e3d8ff",
   /** Lane glass: light and see-through, so the video stays visible (4 players too). */
   panel: "rgba(34, 22, 70, 0.3)",
   panelEdge: "rgba(210, 192, 255, 0.1)",
@@ -123,13 +127,22 @@ interface LyricPanel {
   color: string | null;
   rect: Rect;
   shade: CanvasGradient;
+  /** What the last frame showed (tests): the current line, its left edge and baseline. */
+  line: Line | null;
+  x0: number;
+  y: number;
+  layout: LyricLayout | null;
 }
 
 interface LyricLayout {
   font: string;
+  /** The same face in italic (freestyle syllables). */
+  italic: string;
   size: number;
   /** x offset of each note's syllable, relative to the line's left edge. */
   xs: number[];
+  /** Width of each syllable's leading space (freestyle underlines start after it). */
+  leads: number[];
   ws: number[];
   width: number;
 }
@@ -247,6 +260,10 @@ export class SingRenderer {
         color: tracks.length > 1 ? (this.players.find((p) => p.track === track)?.color ?? null) : null,
         rect,
         shade,
+        line: null,
+        x0: 0,
+        y: 0,
+        layout: null,
       };
     });
 
@@ -863,24 +880,146 @@ export class SingRenderer {
     let s = size;
     let xs: number[] = [];
     let ws: number[] = [];
+    let leads: number[] = [];
     let width = 0;
     for (;;) {
-      ctx.font = `700 ${s}px ${FONT}`;
+      const font = `700 ${s}px ${FONT}`;
+      const italic = `italic ${font}`;
       xs = [];
       ws = [];
+      leads = [];
       width = 0;
       for (const n of line.notes) {
+        ctx.font = isFree(n) ? italic : font;
         const wN = ctx.measureText(n.text).width;
+        const lead = n.text.length - n.text.trimStart().length;
         xs.push(width);
         ws.push(wN);
+        leads.push(lead ? ctx.measureText(n.text.slice(0, lead)).width : 0);
         width += wN;
       }
       if (width <= maxW || s < size * 0.55) break;
       s *= Math.max(0.55, (maxW / width) * 0.98);
     }
-    const out = { font: `700 ${s}px ${FONT}`, size: s, xs, ws, width };
+    const out = { font: `700 ${s}px ${FONT}`, italic: `italic 700 ${s}px ${FONT}`, size: s, xs, leads, ws, width };
     byWidth.set(key, out);
     return out;
+  }
+
+  /**
+   * Draws a line's syllables: the dark outline under all of them, then scored syllables
+   * (upright; white ahead, wiped to pink or gold as they are sung) and freestyle ones
+   * (italic, dim lilac over a dotted underline, the dotted tube of the lanes; they are never
+   * filled with the sung colour: as the playhead passes, only their outline and dots light up). `t` null: the
+   * next line (all dim, nothing lit).
+   */
+  private drawSyllables(line: Line, L: LyricLayout, x0: number, y: number, t: number | null): void {
+    const ctx = this.ctx;
+    const notes = line.notes;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = C.outline;
+    ctx.lineWidth = Math.max(2, L.size * 0.14);
+    // A dark outline under every syllable keeps the line readable over any video.
+    ctx.font = L.font;
+    for (let i = 0; i < notes.length; i++) if (notes[i].text && !isFree(notes[i])) ctx.strokeText(notes[i].text, x0 + L.xs[i], y);
+    if (line.hasFree) {
+      this.drawFree(line, L, x0, y, t);
+      ctx.font = L.font;
+    }
+    for (let i = 0; i < notes.length; i++) {
+      const n = notes[i];
+      if (!n.text || isFree(n)) continue;
+      const x = x0 + L.xs[i];
+      if (t === null) {
+        ctx.fillStyle = C.textDim;
+        ctx.fillText(n.text, x, y);
+        continue;
+      }
+      const sungColor = n.golden ? C.gold : C.sung;
+      if (t >= n.endMs) {
+        ctx.fillStyle = sungColor;
+        ctx.fillText(n.text, x, y);
+      } else if (t <= n.startMs) {
+        ctx.fillStyle = C.text;
+        ctx.fillText(n.text, x, y);
+      } else {
+        // The syllable being sung: wipe from left to right over its duration.
+        const p = (t - n.startMs) / (n.endMs - n.startMs);
+        ctx.fillStyle = C.text;
+        ctx.fillText(n.text, x, y);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y - L.size, L.ws[i] * p, L.size * 1.4);
+        ctx.clip();
+        ctx.fillStyle = sungColor;
+        ctx.fillText(n.text, x, y);
+        ctx.restore();
+      }
+    }
+  }
+
+  /** The freestyle syllables of a line (see drawSyllables); leaves ctx.font italic. */
+  private drawFree(line: Line, L: LyricLayout, x0: number, y: number, t: number | null): void {
+    const ctx = this.ctx;
+    const notes = line.notes;
+    const dotR = Math.max(1, L.size * 0.045);
+    const gap = L.size * 0.17;
+    const dy = y + L.size * 0.2;
+    ctx.font = L.italic;
+    // Dark outlines: under the letters and under the dots.
+    for (let i = 0; i < notes.length; i++) if (notes[i].text && isFree(notes[i])) ctx.strokeText(notes[i].text, x0 + L.xs[i], y);
+    ctx.lineCap = "round";
+    ctx.setLineDash([0, gap]);
+    const dots = (color: string, width: number, upTo: number | null) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      for (let i = 0; i < notes.length; i++) {
+        const n = notes[i];
+        if (!isFree(n) || !n.text.trim()) continue;
+        // Under the letters only (not a leading space).
+        const sx = x0 + L.xs[i] + L.leads[i] + dotR;
+        let ex = x0 + L.xs[i] + L.ws[i] - dotR;
+        if (upTo !== null) {
+          if (t === null || t <= n.startMs) continue;
+          if (t < n.endMs) ex = Math.min(ex, sx + (ex - sx) * ((t - n.startMs) / (n.endMs - n.startMs)));
+        }
+        if (ex < sx) continue;
+        ctx.moveTo(sx, dy);
+        ctx.lineTo(ex + 0.01, dy);
+      }
+      ctx.stroke();
+    };
+    dots(C.outline, dotR * 2 + Math.max(2, L.size * 0.07), null);
+    dots(C.freeDots, dotR * 2, null);
+    if (t !== null) dots(C.freeDotsLit, dotR * 2, 0);
+    ctx.setLineDash([]);
+    ctx.lineCap = "butt";
+    // The letters: dim, never filled with the sung colour.
+    ctx.fillStyle = C.free;
+    for (let i = 0; i < notes.length; i++) if (notes[i].text && isFree(notes[i])) ctx.fillText(notes[i].text, x0 + L.xs[i], y);
+    if (t === null) return;
+    // Passed (or being passed): a thin light outline, wiped like a scored syllable; never the
+    // sung pink or gold fill, which only scored syllables get.
+    ctx.strokeStyle = C.freeDotsLit;
+    ctx.lineWidth = Math.max(1, L.size * 0.03);
+    for (let i = 0; i < notes.length; i++) {
+      const n = notes[i];
+      if (!n.text || !isFree(n) || t <= n.startMs) continue;
+      const x = x0 + L.xs[i];
+      if (t >= n.endMs) {
+        ctx.strokeText(n.text, x, y);
+        continue;
+      }
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y - L.size, L.ws[i] * ((t - n.startMs) / (n.endMs - n.startMs)), L.size * 1.4);
+      ctx.clip();
+      ctx.strokeText(n.text, x, y);
+      ctx.restore();
+    }
   }
 
   private drawLyrics(panel: LyricPanel, track: Track, idx: number, t: number): void {
@@ -894,63 +1033,23 @@ export class SingRenderer {
       ctx.fillRect(rect.x + 40 * u, rect.y + rect.h * 0.3, 6 * u, rect.h * 0.5);
     }
     const line = idx >= 0 ? track.lines[idx] : undefined;
+    panel.line = line ?? null;
     if (!line) return;
     const big = (panel.rect.h > 170 * u ? 64 : 52) * u;
     const maxW = rect.w - 160 * u;
     const mainY = rect.y + rect.h * 0.5;
     const L = this.lyricLayout(line, big, maxW);
     const x0 = (rect.w - L.width) / 2;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "alphabetic";
-    ctx.font = L.font;
-    // A dark outline under every syllable keeps the line readable over any video.
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = C.outline;
-    ctx.lineWidth = Math.max(2, L.size * 0.14);
-    for (let i = 0; i < line.notes.length; i++) {
-      const n = line.notes[i];
-      if (n.text) ctx.strokeText(n.text, x0 + L.xs[i], mainY);
-    }
-    for (let i = 0; i < line.notes.length; i++) {
-      const n = line.notes[i];
-      if (!n.text) continue;
-      const x = x0 + L.xs[i];
-      const sungColor = n.golden ? C.gold : C.sung;
-      if (n.kind === "freestyle") {
-        ctx.fillStyle = C.textDim;
-        ctx.fillText(n.text, x, mainY);
-      } else if (t >= n.endMs) {
-        ctx.fillStyle = sungColor;
-        ctx.fillText(n.text, x, mainY);
-      } else if (t <= n.startMs) {
-        ctx.fillStyle = C.text;
-        ctx.fillText(n.text, x, mainY);
-      } else {
-        // The syllable being sung: wipe from left to right over its duration.
-        const p = (t - n.startMs) / (n.endMs - n.startMs);
-        ctx.fillStyle = C.text;
-        ctx.fillText(n.text, x, mainY);
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(x, mainY - L.size, L.ws[i] * p, L.size * 1.4);
-        ctx.clip();
-        ctx.fillStyle = sungColor;
-        ctx.fillText(n.text, x, mainY);
-        ctx.restore();
-      }
-    }
+    panel.x0 = x0;
+    panel.y = mainY;
+    panel.layout = L;
+    this.drawSyllables(line, L, x0, mainY, t);
 
     // Next line, smaller and dimmer.
     const next = track.lines[idx + 1];
     if (next) {
       const N = this.lyricLayout(next, big * 0.62, maxW);
-      ctx.font = N.font;
-      const nx = (rect.w - N.width) / 2;
-      const ny = mainY + big * 0.35 + N.size * 1.05;
-      ctx.lineWidth = Math.max(2, N.size * 0.14);
-      for (let i = 0; i < next.notes.length; i++) if (next.notes[i].text) ctx.strokeText(next.notes[i].text, nx + N.xs[i], ny);
-      ctx.fillStyle = C.textDim;
-      for (let i = 0; i < next.notes.length; i++) if (next.notes[i].text) ctx.fillText(next.notes[i].text, nx + N.xs[i], ny);
+      this.drawSyllables(next, N, (rect.w - N.width) / 2, mainY + big * 0.35 + N.size * 1.05, null);
     }
 
     // Long gap before this line: a lit tube that runs out when singing starts.

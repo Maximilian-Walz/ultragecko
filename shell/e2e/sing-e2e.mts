@@ -45,7 +45,10 @@
  *  - pitch dot: a hum in the intro fixture shows on the waiting playhead folded to the first
  *    note, silence / the setting Off / the pause menu hide it; with 4, 2 and 3 (phone)
  *    players it stays on the playhead inside the lane and sits on the tube exactly when the
- *    scorer accepts the singing.
+ *    scorer accepts the singing;
+ *  - freestyle (not graded) notes look unscored: in a line mixing both, passed scored
+ *    syllables are filled pink, passed freestyle ones never are (italic, dim, a lit dotted
+ *    underline); on the song overview freestyle stretches are hollow, scored ones filled.
  * Screenshots: mic setup, sing with 1/2/3/4 players, pitch dot in the intro, duet, results,
  * song select.
  */
@@ -71,6 +74,8 @@ const DUET_Q = opt("duet-song", FIXTURES ? "duetbreaktest" : "hakuna matata")!;
 const INTRO_Q = opt("intro-song", FIXTURES ? "longintrotest" : SONG_Q)!;
 /** Skip outro: a song whose last note is followed by more than 12.5 s of music (none given: not tested). */
 const OUTRO_Q = opt("outro-song", FIXTURES ? "longoutrotest" : undefined);
+/** A song whose lines mix scored and freestyle notes (demo: Synthia Rowe – Laser Garden). */
+const FREE_Q = opt("freestyle-song", lib.demo ? "laser garden" : undefined);
 const shots = path.resolve(opt("shots", path.join(ROOT, "testdata/generated/sing-e2e-shots"))!);
 const size = opt("size", "1280x720")!;
 mkdirSync(shots, { recursive: true });
@@ -1078,6 +1083,7 @@ async function main(): Promise<void> {
     await backToSelect(page);
 
     if (OUTRO_Q) await outroTest(page, OUTRO_Q, L, R);
+    if (FREE_Q) await freestyleTest(page, FREE_Q, L);
 
     // Song select shows the highscores of the focused song.
     await page.keyboard.press("Escape");
@@ -1207,6 +1213,64 @@ async function outroTest(page: Page, q: string, l: string, r: string): Promise<v
     const music = await waitFor(page, "(() => { const a = window.ugApp.current.music?.audio; return a && !a.paused ? a.currentTime : null; })()", 15_000);
     check(music !== null, "Skip outro: the results music plays", music);
   } else info("preview muted: results music not checked");
+  await backToSelect(page);
+}
+
+/**
+ * Freestyle notes (UltraStar "F", never graded) must not look like sung or missed notes.
+ * One player plays a line that mixes scored and freestyle syllables (seeked: a practice
+ * run); in the frame where the playhead is past a scored syllable after the freestyle run,
+ * the canvas pixels show: every passed scored syllable filled with the sung pink, no
+ * freestyle syllable with any pink but a lit dotted underline under the passed ones (the
+ * lanes' dotted tube); on the song overview the freestyle stretch is hollow (dark inside)
+ * while the scored stretches are filled.
+ */
+async function freestyleTest(page: Page, q: string, mic: string): Promise<void> {
+  console.log("\n--- freestyle look");
+  await setPlayers(page, [["Fay", mic, "easy"]]);
+  const song = await findSong(page, q);
+  await page.evaluate(`window.ugApp.sing(${JSON.stringify(song.id)})`);
+  await waitOrFail(page, "window.ugApp.current?.state === 'playing' && !!window.ugApp.current.renderer", "the freestyle song to play", 30_000);
+  // The title card fades over the screen at first: measure without it.
+  await waitFor(page, "!document.querySelector('.title-card')", 20_000);
+  await sleep(500);
+  // A line of the second verse: scored, then freestyle, then scored syllables.
+  const pick = (await page.evaluate(`(() => { const lines = window.ugApp.current.timeline.tracks[0].lines;
+    const l = lines.find((l, j) => j >= 4 && l.stretches.length >= 3 && !l.stretches[0].free && l.stretches[1].free);
+    if (!l) return null; const k = l.notes.findIndex((n, k) => k > 0 && n.kind !== 'freestyle' && l.notes[k - 1].kind === 'freestyle');
+    return { index: l.index, at: l.notes[k].startMs + (l.notes[k].endMs - l.notes[k].startMs) * 0.6 }; })()`)) as { index: number; at: number } | null;
+  if (!check(!!pick, "the freestyle song has a line mixing scored and freestyle notes")) return;
+  await page.evaluate(`window.ugApp.current.engine.seek(${pick!.at - 1500})`);
+  await waitOrFail(page, `window.ugApp.current.renderer.lastT >= ${pick!.at}`, "the playhead past the freestyle run", 10_000);
+  // Pixel shares in the frame on the canvas: pink (the sung colour), light (bright text, dots, fills).
+  const look = (await page.evaluate(`(() => { const s = window.ugApp.current; const r = s.renderer; const c = r.canvas; const ctx = c.getContext('2d');
+    const k = c.width / c.getBoundingClientRect().width; const t = r.lastT; const P = r.panels[0]; const L = P.layout; const line = P.line;
+    const box = (x, y, w, h) => { const d = ctx.getImageData(Math.round(x * k), Math.round(y * k), Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))).data; let pink = 0, light = 0; const n = d.length / 4;
+      for (let i = 0; i < d.length; i += 4) { if (d[i] > 200 && d[i + 1] < 150 && d[i + 2] > 160) pink++; if (d[i] + d[i + 1] + d[i + 2] > 330) light++; } return { pink: +(pink / n).toFixed(3), light: +(light / n).toFixed(3) }; };
+    const syllables = line.notes.map((n, i) => { const x = P.x0 + L.xs[i] + L.leads[i], w = L.ws[i] - L.leads[i];
+      return { text: n.text, free: n.kind === 'freestyle', passed: t >= n.endMs, letters: box(x, P.y - L.size * 0.72, w, L.size * 0.72), dots: box(x, P.y + L.size * 0.14, w, L.size * 0.12) }; });
+    const o = r.overview; const span = o.endMs - o.startMs; const xOf = (ms) => o.barX + (Math.min(span, Math.max(0, ms - o.startMs)) / span) * o.barW;
+    const stretches = line.stretches.map((x) => { const x1 = xOf(x.startMs), x2 = xOf(x.endMs); return { free: x.free, inside: box(x1 + (x2 - x1) * 0.3, o.barY + o.barH * 0.3, Math.max(1, (x2 - x1) * 0.4), o.barH * 0.4) }; });
+    return { t: Math.round(t), line: line.index, italic: L.italic, syllables, stretches }; })()`)) as {
+    t: number; line: number; italic: string;
+    syllables: { text: string; free: boolean; passed: boolean; letters: { pink: number; light: number }; dots: { pink: number; light: number } }[];
+    stretches: { free: boolean; inside: { pink: number; light: number } }[];
+  };
+  await shot(page, "sing-freestyle");
+  const scoredPassed = look.syllables.filter((x) => !x.free && x.passed && x.text.trim());
+  const free = look.syllables.filter((x) => x.free && x.text.trim());
+  check(look.line === pick!.index && scoredPassed.length >= 2 && free.length >= 1 && free.every((x) => x.passed) &&
+      scoredPassed.every((x) => x.letters.pink >= 0.15) && free.every((x) => x.letters.pink === 0 && x.dots.light >= 0.05) && /italic/.test(look.italic),
+    "lyrics: passed scored syllables are filled pink, passed freestyle ones never (italic, a lit dotted underline)", look.syllables.map((x) => `${x.free ? "F" : "S"}${x.passed ? "+" : "-"}${x.text.trim()} pink ${x.letters.pink} dots ${x.dots.light}`));
+  check(look.stretches.some((x) => x.free) && look.stretches.every((x) => (x.free ? x.inside.light === 0 && x.inside.pink === 0 : x.inside.light >= 0.3)),
+    "song overview: the freestyle stretch is hollow, scored stretches are filled", look.stretches);
+  // Leave: pause menu, Finish song (a practice run: seeked), results, back to song select.
+  await page.keyboard.press("Escape");
+  await sleep(300);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await waitOrFail(page, `${screenName} === 'results'`, "the freestyle song's results", 10_000);
   await backToSelect(page);
 }
 

@@ -23,6 +23,16 @@ export interface Note {
   golden: boolean;
 }
 
+/**
+ * A stretch of a line whose notes are all scored or all freestyle (not graded): consecutive
+ * notes of the same kind merged, from the first one's start to the last one's end.
+ */
+export interface Stretch {
+  startMs: number;
+  endMs: number;
+  free: boolean;
+}
+
 export interface Line {
   index: number;
   /** Index of the line in the voice's chart (with empty lines): `LineResult.line`. */
@@ -36,6 +46,10 @@ export interface Line {
   low: number;
   /** Silence (ms) between the previous line's end (or the song start) and this line. */
   gapBeforeMs: number;
+  /** Scored and freestyle stretches in time order (one scored stretch: no freestyle). */
+  stretches: Stretch[];
+  /** The line has freestyle notes. */
+  hasFree: boolean;
 }
 
 export interface Track {
@@ -55,6 +69,21 @@ export interface SongTimeline {
 }
 
 const isGolden = (k: NoteKind) => k === "golden" || k === "rap_golden";
+
+/** Freestyle: shown, never graded (UltraStar "F" notes). */
+export const isFree = (n: { kind: NoteKind }) => n.kind === "freestyle";
+
+/** Splits a line's notes (time order) into scored and freestyle stretches. */
+export function stretchesOf(notes: { kind: NoteKind; startMs: number; endMs: number }[]): Stretch[] {
+  const out: Stretch[] = [];
+  for (const n of notes) {
+    const free = isFree(n);
+    const last = out[out.length - 1];
+    if (last && last.free === free) last.endMs = Math.max(last.endMs, n.endMs);
+    else out.push({ startMs: n.startMs, endMs: n.endMs, free });
+  }
+  return out;
+}
 
 function displayText(n: ChartNote): string {
   // "~" marks a held continuation of the previous syllable: sung, but nothing new to read.
@@ -96,6 +125,8 @@ export function buildTimeline(chart: Chart): SongTimeline {
         switchMs: 0,
         low,
         gapBeforeMs: 0,
+        stretches: [],
+        hasFree: false,
         notes: notes.map((n, i) => ({
           kind: n.kind,
           startMs: n.start_ms!,
@@ -106,6 +137,9 @@ export function buildTimeline(chart: Chart): SongTimeline {
           golden: isGolden(n.kind),
         })),
       });
+      const made = lines[lines.length - 1];
+      made.stretches = stretchesOf(made.notes);
+      made.hasFree = made.stretches.some((x) => x.free);
       // Line breaks belong to the end of a line in the file; the next line is shown from there.
       lines[lines.length - 1].switchMs = l.break_ms ?? lines[lines.length - 1].endMs;
     }

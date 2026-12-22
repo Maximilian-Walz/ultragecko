@@ -140,8 +140,10 @@ A gamepad source only needs to call `dispatch()` with the same actions.
     …", never a tag) and the origins ("Library: Juno & Felix").
   - Filters: one toolbar control after Random. Idle it reads "Filter"; with filters on it
     names them plainly, in panel order, "Filter: Duets · Christmas · Library: Juno",
-    on one line cut with an ellipsis (the search field gives up some room for it), lit
-    like an active search; the song count stays next to it. Enter or a click on it, or
+    on one line cut with an ellipsis, lit like an active search. The control has a fixed
+    width and the song count after it fills the rest of the row (tabular digits), so
+    choosing, combining or clearing filters never moves or resizes anything in the bar
+    (the smoke e2e compares every box). Enter or a click on it, or
     Ctrl+F anywhere, opens a small glass panel anchored under it (the pause menu's
     glass): rows "Duets: All / Only duets / No duets", "Tag: All / each `#TAGS` keyword"
     (only when the library has keywords, `GET /api/v1/keywords`), "Library: Everyone's /
@@ -569,11 +571,15 @@ one row per voice in use;
 one thin lane per scored player in lane order; a finished line is drawn in that player's own
 colour, how well it was sung shown by brightness and fill height (share of beats hit <35 %,
 <65 %, <90 %, ≥90 %: dim and low → bright, full and white-hot), no separate hue scale;
-lines to come, the current one and unscored ones stay neutral; the playhead is a thin
+lines to come, the current one and unscored ones stay neutral; freestyle stretches of a
+line (not graded) are hollow dashed outlines, never filled nor in a player's colour, and a
+line's grade fills only its scored stretches; the playhead is a thin
 white line with a dark edge drawn over everything; neutral colours are CSS custom
 properties read on resize), one lane per player (player gutter with name/score, the current line's notes laid out by
 time across the lane, time cursor), and one lyric panel per voice in use (current line with
-per-syllable wipe, next line below). Notes are glass tubes; golden notes a double amber
+per-syllable wipe, next line below; freestyle syllables are italic, dim lilac over a dotted
+underline and are never wiped pink or gold: as the playhead passes them only a thin light
+outline and their dots light up). Notes are glass tubes; golden notes a double amber
 tube with a white-hot core when hit and a 4-point star at the start (shape, not only
 colour), freestyle dashed outlines, rap slanted bars. After a gap longer than 4 s a bar runs out
 above the coming line and a 3-2-1 count-in appears left of it. Draw cost is reported in

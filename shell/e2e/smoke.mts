@@ -36,7 +36,8 @@
  * panel (↑↓ rows, ←→ change, live list, Esc closes). Counts against the API, random picks
  * within the filters; Esc clears the search, then every filter in one step. The toolbar's
  * children never overlap or leave the bar at 1024×640, 1280×720, 1366×768 and 1920×1080,
- * idle and with long filters, a long count and the update note.
+ * idle and with long filters, a five-digit count and the update note; and nothing in the
+ * bar (nor the list's top) moves or changes size as filters are chosen, combined or cleared.
  */
 import { _electron as electron, type ElectronApplication, type Page } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -248,6 +249,18 @@ type Bar = { text: string; active: boolean; open: boolean; duet: boolean | null;
   overlaps: string[]; outside: string[]; clipped: string[]; cut: string[]; labelCut: boolean; oneLine: boolean; size: string };
 /** No toolbar child overlaps another or leaves the bar; every label but the filters' names is whole. */
 const fits = (b: Bar) => b.overlaps.length === 0 && b.outside.length === 0 && b.clipped.length === 0 && b.cut.length === 0 && b.oneLine;
+/**
+ * Where everything in the toolbar is (every element in it, by document order, with its
+ * box; not the filter panel, not the names inside the Filter control, which change by
+ * design) and where the list starts: filters must never move any of it.
+ */
+const LAYOUT = `(() => { const bar = document.querySelector('.select-bar'); const r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(v => v.toFixed(1)).join(','); };
+  const o = {}; [...bar.querySelectorAll('*')].filter(e => !e.closest('.filter-panel') && !e.closest('svg') && !e.closest('.filter-label')).forEach((e, i) => { o[i + ' ' + e.classList[0]] = r(e); });
+  o.grid = r(document.querySelector('.grid-scroller')); return o; })()`;
+type Layout = Record<string, string>;
+/** The boxes of `now` that differ from `base` ("" when nothing moved). */
+const moved = (base: Layout, now: Layout) =>
+  Object.keys({ ...base, ...now }).filter((k) => base[k] !== now[k]).map((k) => `${k}: ${base[k]} → ${now[k]}`).join("; ");
 
 /**
  * Filters (see the header): the toolbar control, Ctrl+D / Ctrl+T / Ctrl+O, the panel,
@@ -262,6 +275,13 @@ async function filters(page: Page, fullCount: string): Promise<void> {
   const idle = await bar();
   check(idle.text === "Filter" && !idle.active && fits(idle) && /Ctrl F/.test((await page.evaluate("document.querySelector('.select-hints').textContent")) as string),
     "one Filter control in the toolbar (Ctrl F hint), the bar fits", idle);
+  // Nothing in the bar (nor the list's top) moves as filters change: compared after each step.
+  const layout0 = (await page.evaluate(LAYOUT)) as Layout;
+  const shifts: string[] = [];
+  const still = async (what: string) => {
+    const m = moved(layout0, (await page.evaluate(LAYOUT)) as Layout);
+    if (m) shifts.push(`${what}: ${m}`);
+  };
   // The detail panel names the focused song's origins ("From Juno").
   if (origins.length) {
     await page.keyboard.press("Home");
@@ -276,6 +296,7 @@ async function filters(page: Page, fullCount: string): Promise<void> {
   for (const want of [true, false, null]) {
     await page.keyboard.press("Control+d");
     seen.push(await settled(`b.duet === ${JSON.stringify(want)}`));
+    await still(`Ctrl+D → ${seen[seen.length - 1].text}`);
   }
   check(
     seen[0].text === "Filter: Duets" && seen[0].active && seen[0].total === duets && !seen[0].open &&
@@ -289,6 +310,7 @@ async function filters(page: Page, fullCount: string): Promise<void> {
     for (const k of [...keywords, null]) {
       await page.keyboard.press("Control+t");
       tags.push(await settled(`b.keyword === ${JSON.stringify(k?.value ?? null)}`));
+      await still(`Ctrl+T → ${tags[tags.length - 1].text}`);
     }
     check(tags.every((b, i) => (keywords[i] ? b.text === `Filter: ${keywords[i].value}` && b.total === keywords[i].count : b.text === "Filter")) && tags.every(fits),
       "Ctrl+T cycles the library's tags, the counts are the tags' songs", tags.map((b) => [b.text, b.total]));
@@ -307,6 +329,7 @@ async function filters(page: Page, fullCount: string): Promise<void> {
     for (const o of [...origins, null]) {
       await page.keyboard.press("Control+o");
       by.push(await settled(`b.origin === ${JSON.stringify(o?.value ?? null)}`));
+      await still(`Ctrl+O → ${by[by.length - 1].text}`);
     }
     check(by.every((b, i) => (origins[i] ? b.text === `Filter: Library: ${origins[i].value}` && b.total === origins[i].count : b.text === "Filter")) && by.every(fits),
       "Ctrl+O cycles the libraries the songs came from", by.map((b) => [b.text, b.total]));
@@ -319,10 +342,13 @@ async function filters(page: Page, fullCount: string): Promise<void> {
   const want3 = await total(q3);
   const three = await settled(`b.duet === true && b.total === ${want3}`);
   check(three.active && fits(three) && three.total === want3 && three.text.startsWith("Filter: Duets"), "three filters: one line in the control, the bar fits, the list is their intersection", { three, want3 });
+  await still(`three filters (${three.text})`);
   await shot(page, "02g-filters-three");
   // Duets only for random picks (Esc clears every filter, then Ctrl+D).
   await page.keyboard.press("Escape");
   await settled("b.duet === null && b.keyword === null && b.origin === null");
+  await still("Esc (every filter off)");
+  check(shifts.length === 0, "choosing, combining and clearing filters moves nothing in the toolbar, nor the list's top", shifts);
   await page.keyboard.press("Control+d");
   await settled("b.duet === true");
   await sleep(600);
@@ -404,12 +430,18 @@ async function toolbarSizes(appHandle: ElectronApplication, page: Page, restore:
       ["one", `${SEL}.duet = true; ${SEL}.renderToolbar()`],
       ["long", `${SEL}.origins = [{ value: ${JSON.stringify(LONG_ORIGIN)}, count: 1 }, { value: 'Rosa', count: 1 }]; ${SEL}.origin = ${JSON.stringify(LONG_ORIGIN)};
         ${SEL}.keyword = ${JSON.stringify(LONG_TAG)}; ${SEL}.duet = false; ${SEL}.setUpdate({ latest: '10.12.3' }); ${SEL}.renderToolbar();
-        ${SEL}.updateCount = () => {}; document.querySelector('.song-count').textContent = '123,456 songs'`],
+        ${SEL}.updateCount = () => {}; document.querySelector('.song-count').textContent = '99999 songs'`],
     ];
+    let base: Layout | null = null;
     for (const [name, js] of states) {
       await page.evaluate(js);
       await sleep(300);
       const b = await bar();
+      const now = (await page.evaluate(LAYOUT)) as Layout;
+      base ??= now;
+      const count = (await page.evaluate("(() => { const c = document.querySelector('.song-count'); return c.scrollWidth <= c.clientWidth + 1; })()")) as boolean;
+      check(moved(base, now) === "" && count, `${w}×${hgt} ${name}: nothing in the toolbar moved or changed size since idle (nor the list's top); the count is whole`,
+        { moved: moved(base, now), countWhole: count });
       const foot = (await page.evaluate(`(() => { const h = document.querySelector('.select-hints').getBoundingClientRect(); const u = document.querySelector('.update-note'); const r = u.getBoundingClientRect();
         return { overlap: !u.hidden && h.right > r.left + 0.5 && h.bottom > r.top, out: !u.hidden && r.right > innerWidth + 0.5 }; })()`)) as { overlap: boolean; out: boolean };
       check(fits(b) && !foot.overlap && !foot.out && (name === "long" || !b.labelCut),

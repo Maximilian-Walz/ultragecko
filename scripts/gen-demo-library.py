@@ -13,7 +13,9 @@ version, and an English and a Spanish chart of one song (#LANGUAGE); one chart c
 noisy #EDITION (a song-pack name, which the game must never show as a tag). One title names
 a featured artist ("(feat. …)", shown on the artist line), one song is known from a
 fictional musical (#ULTRAGECKO-FROM) and four carry #TAGS (Christmas, one long keyword) for
-the tag filter. Every artist, title, lyric and picture
+the tag filter. One song has freestyle notes (F: shown, never scored) in its verses: a run
+in the middle of most verse lines and one whole spoken line per verse, so a line mixes
+scored and freestyle syllables. Every artist, title, lyric and picture
 is invented here; none of it is, or is derived from, a real song or recording. `#ULTRAGECKO-ORIGIN` uses fictional
 first names, so the origin filter has something to show.
 
@@ -51,7 +53,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 #            song list tells them apart with tags)
 # extras: "suffix" appended to #TITLE only (not sung), "language" (#LANGUAGE, default
 #         English), "edition" (#EDITION), "from" (#ULTRAGECKO-FROM: the film, musical or
-#         show a song is known from), "tags" (#TAGS, comma-separated keywords).
+#         show a song is known from), "tags" (#TAGS, comma-separated keywords),
+#         "freestyle" (True: freestyle notes in the verses, see the docstring).
 SONGS: list[tuple] = [
     ("The Velvet Axolotls", "Bask-ing Lamp", "Juno", ""),
     # A featured artist in the title: shown on the artist line ("Mona Glasswing feat. Kip Moonwater").
@@ -82,7 +85,8 @@ SONGS: list[tuple] = [
     ("Felicity Drum", "Tin Roof Rain", "Felix", "", {"tags": "Christmas, Campfire Singalongs for Long Winter Evenings"}),
     ("Velvet Thunder Club", "Big Feel-ings, Small Tank", "Juno", ""),
     ("Momo & Pip", "Hel-lo A-gain, Hel-lo", "Rosa,Felix", "d"),
-    ("Synthia Rowe", "La-ser Gar-den", "Juno", "v"),
+    # Freestyle notes mixed into the verse lines (the sing screen shows them as not scored).
+    ("Synthia Rowe", "La-ser Gar-den", "Juno", "v", {"freestyle": True}),
     ("The Warm Rock Society", "Sun-beam Nap", "Felix", ""),
     ("Echo Lagoon", "Blue Hour Fer-ry", "Juno", ""),
     ("Pepper Moon", "Cha Cha Cha-me-le-on", "Rosa", ""),
@@ -391,6 +395,7 @@ class Song:
         self.edition: str | None = extras.get("edition")
         self.known_from: str | None = extras.get("from")
         self.tags: str | None = extras.get("tags")
+        self.freestyle: bool = extras.get("freestyle", False)
         self.artist = artist
         self.title_h = title_h
         self.title = slug(title_h)
@@ -473,9 +478,16 @@ def build_song(s: Song) -> dict:
                 targets = [line_no % 2]
             else:
                 targets = list(range(len(voices)))
+            # Note type: "*" golden, ":" normal, "F" freestyle (verse line 2 entirely, the
+            # middle third of the other verse lines' syllables).
+            n = len(mel)
+            free = set()
+            if s.freestyle and name == "verse":
+                free = set(range(n)) if li == 1 else set(range(n // 3, max(n // 3 + 1, (2 * n) // 3)))
+            kinds = ["F" if k in free else ("*" if g else ":") for k, (_a, _ln, _m, _t, g) in enumerate(mel)]
             for v in targets:
                 shift = -3 if (s.duet and v == 1 and name == "chorus") else 0
-                voices[v].append([(b0 + a, ln, max(48, degree_midi_shift(m, shift, scale, s.root)), t, g) for a, ln, m, t, g in mel])
+                voices[v].append([(b0 + a, ln, max(48, degree_midi_shift(m, shift, scale, s.root)), t, kd) for (a, ln, m, t, _g), kd in zip(mel, kinds)])
             for a, ln, m, t, g in mel:
                 events.append({"i": "lead", "t": (s.intro_bars * 16 + b0 + a) * beat_s, "d": ln * beat_s, "m": m, "v": 1.0})
             line_no += 1
@@ -565,8 +577,8 @@ def chart(s: Song, data: dict, files: dict[str, str]) -> str:
         if s.duet:
             body.append(f"P{v + 1}")
         for li, notes in enumerate(lines):
-            for a, ln, m, t, g in notes:
-                body.append(f"{'*' if g else ':'} {a} {ln} {m - 60} {t}")
+            for a, ln, m, t, kind in notes:
+                body.append(f"{kind} {a} {ln} {m - 60} {t}")
             if li < len(lines) - 1:
                 last = notes[-1]
                 nxt = lines[li + 1][0][0]

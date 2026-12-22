@@ -73,3 +73,25 @@ test("duets: one track per voice", () => {
   assert.equal(t.firstNoteMs, 0);
   assert.equal(t.lastNoteMs, 600);
 });
+
+test("freestyle notes split a line into scored and freestyle stretches", () => {
+  const t = buildTimeline(
+    chart([
+      [
+        { notes: [note(1000, 1200, 0), note(1300, 1500, 1, "a", "freestyle"), note(1500, 1700, 2, "b", "freestyle"), note(1800, 2000, 0, "c", "golden"), note(2000, 2100, 0, "d", "rap")] },
+        { notes: [note(3000, 3400, 4)] },
+        { notes: [note(4000, 4400, 4, "x", "freestyle")] },
+      ],
+    ]),
+  );
+  const [mixed, scored, free] = t.tracks[0].lines;
+  assert.deepEqual(mixed.stretches, [
+    { startMs: 1000, endMs: 1200, free: false },
+    { startMs: 1300, endMs: 1700, free: true },
+    { startMs: 1800, endMs: 2100, free: false }, // golden and rap are scored
+  ]);
+  assert.equal(mixed.hasFree, true);
+  assert.deepEqual(scored.stretches, [{ startMs: 3000, endMs: 3400, free: false }]);
+  assert.equal(scored.hasFree, false);
+  assert.deepEqual(free.stretches, [{ startMs: 4000, endMs: 4400, free: true }]);
+});

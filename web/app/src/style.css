@@ -48,6 +48,8 @@
   --overview-block: rgba(200, 180, 255, 0.26);
   --overview-block-current: rgba(225, 212, 255, 0.5);
   --overview-block-done: rgba(160, 140, 210, 0.45);
+  /* Freestyle stretches (not graded): a hollow dashed outline. */
+  --overview-free: rgba(220, 210, 255, 0.6);
   --overview-playhead: #f4eeff;
   --overview-text: var(--text-2);
   --overview-shade: rgba(9, 4, 22, 0.86);
@@ -422,8 +424,9 @@ kbd {
   text-shadow: 0 0 0.6rem rgba(63, 242, 255, 0.6);
 }
 
+/* 15rem: with the Filter control's fixed width, the bar keeps room for a five-digit count. */
 .tool.search {
-  min-width: 18rem;
+  min-width: 15rem;
   color: var(--text);
   border-radius: 0.9rem;
 }
@@ -498,25 +501,21 @@ kbd {
 }
 
 /* One "Filter" control (duets, tag, who added the song). Idle it reads "Filter"; with
-   filters on it names them ("Filter: Duets · Christmas"), cut with an ellipsis rather than
-   wrapping or pushing the bar, and is lit like an active search. */
+   filters on it names them ("Filter: Duets · Christmas"), lit like an active search.
+   Its box never changes: a fixed width, the names cut with an ellipsis, so choosing,
+   combining or clearing filters moves nothing in the bar (the song count after it starts
+   at the same place and takes the rest of the row, see .song-count). */
 .filter-anchor {
   position: relative;
   display: flex;
-  min-width: 0;
-  flex: 0 1 auto;
+  flex: none;
+  width: 14rem;
 }
 
 .tool.filter {
+  flex: 1;
   min-width: 0;
-  max-width: 30rem;
   gap: 0.45rem;
-}
-
-/* The bar is full at 120rem: with filters on, the search field gives up some room for
-   their names (the control is the one item that shrinks, down to an ellipsis). */
-.select-bar:has(.tool.filter.active) .tool.search:not(.active) {
-  min-width: 14rem;
 }
 
 .filter-word {
@@ -686,20 +685,18 @@ kbd {
   }
 }
 
+/* The count fills the rest of the row (no spacer): its box stays put however many digits
+   it shows (tabular), and an empty count (loading) keeps its place too. */
 .song-count {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-3);
   font-size: 1.15rem;
   margin-left: 0.4rem;
   font-variant-numeric: tabular-nums;
-}
-
-.song-count:empty {
-  display: none;
-}
-
-.bar-spacer {
-  flex: 1;
 }
 
 .select-main {
@@ -1190,11 +1187,14 @@ kbd {
   overflow-wrap: anywhere;
 }
 
+/* A fixed height (the hints' line plus padding): the update note (taller by a fraction of
+   a pixel) must not nudge the list above when it appears. */
 .select-foot {
   flex: none;
   display: flex;
   align-items: baseline;
   gap: 2rem;
+  height: 4.3rem;
   padding: 1.2rem 3rem 1.6rem;
 }
 
