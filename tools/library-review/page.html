@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library review</title>
+<style>
+  :root { --bg:#14161a; --panel:#1d2026; --panel2:#23272f; --line:#2c3038; --fg:#e6e8eb; --dim:#8b919c;
+          --acc:#4fa3ff; --hint:#f0b44c; --ok:#53c98b; --bad:#ff6b6b; --chosen:#1d5137; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg);
+         display:grid; grid-template-columns:290px 1fr; height:100vh; }
+  nav { background:var(--panel); border-right:1px solid var(--line); overflow-y:auto; display:flex; flex-direction:column; }
+  nav .top { padding:12px; border-bottom:1px solid var(--line); }
+  nav h1 { font-size:17px; margin:0 0 6px; }
+  .bar { height:8px; background:#0e1013; border-radius:4px; overflow:hidden; margin:6px 0 2px; }
+  .bar > div { height:100%; background:var(--ok); }
+  .small { font-size:12px; color:var(--dim); }
+  nav a { display:flex; justify-content:space-between; gap:8px; padding:8px 12px; color:var(--fg); text-decoration:none;
+          border-bottom:1px solid var(--line); cursor:pointer; }
+  nav a:hover { background:var(--panel2); }
+  nav a.cur { background:#2a3240; }
+  nav a .n { font-size:12px; border-radius:10px; padding:1px 8px; background:#3a3f48; white-space:nowrap; }
+  nav a .n.open { background:#5a4416; color:#ffd99a; }
+  nav a .n.done { background:var(--chosen); color:#bff0d3; }
+  nav .sep { padding:10px 12px 4px; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); }
+  main { overflow-y:auto; padding:16px 22px 60px; }
+  h2 { font-size:20px; margin:0 0 4px; }
+  .help { color:var(--dim); margin-bottom:12px; }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; margin:8px 0 12px; }
+  .chip { width:26px; height:20px; border-radius:4px; background:#3a3f48; cursor:pointer; font-size:10px; display:flex;
+          align-items:center; justify-content:center; color:var(--dim); border:2px solid transparent; }
+  .chip.decided { background:var(--chosen); color:#bff0d3; }
+  .chip.later { background:#5a4416; color:#ffd99a; }
+  .chip.cur { border-color:var(--acc); }
+  .card { background:var(--panel); border-radius:10px; padding:14px 16px; margin-bottom:14px; border:1px solid var(--line); }
+  .card h3 { margin:0 0 4px; font-size:18px; }
+  .badge { display:inline-block; font-size:11px; padding:1px 7px; border-radius:4px; background:#3a3f48; margin-left:6px; vertical-align:middle; }
+  .badge.high { background:#1d4031; color:#bff0d3; } .badge.medium { background:#4a3c16; color:#ffd99a; } .badge.low { background:#4a2424; color:#ffb3b3; }
+  .badge.warn { background:#5a2a16; color:#ffc49a; }
+  .why { color:#cfd3da; margin:6px 0 10px; }
+  .ctx { background:#0e1013; border-radius:8px; padding:8px 10px; margin:8px 0; font-size:14px; }
+  .ctx .t { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--dim); margin-bottom:4px; }
+  .ba { display:grid; grid-template-columns:60px 1fr; gap:2px 8px; font-family:ui-monospace, monospace; font-size:13.5px; }
+  .ba .b { color:#ff9b9b; } .ba .a { color:#9be7b9; }
+  .ff { background:#6b2020; color:#fff; border-radius:2px; padding:0 1px; }
+  .fix { background:#1f5a35; color:#fff; border-radius:2px; padding:0 1px; }
+  .opts { display:flex; flex-wrap:wrap; gap:10px; margin:12px 0 8px; }
+  .opt { background:var(--panel2); color:var(--fg); border:2px solid #3a3f48; border-radius:10px; padding:12px 16px; font:inherit;
+         font-size:16px; cursor:pointer; min-width:150px; text-align:left; max-width:100%; }
+  .opt:hover { border-color:var(--acc); }
+  .opt.chosen { background:var(--chosen); border-color:var(--ok); }
+  .opt.sugg { border-style:dashed; border-color:var(--hint); }
+  .opt .k { display:inline-block; min-width:20px; font:12px ui-monospace, monospace; color:var(--dim); border:1px solid #3a3f48; border-radius:3px;
+            padding:0 4px; margin-right:8px; text-align:center; }
+  .opt .ex { display:block; font-size:12.5px; color:var(--dim); margin-top:3px; font-family:ui-monospace, monospace; }
+  .opt .sg { font-size:11px; color:var(--hint); margin-left:6px; }
+  button { background:#262a31; color:var(--fg); border:1px solid #3a3f48; border-radius:6px; padding:6px 11px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  button.big { font-size:16px; padding:10px 18px; }
+  button.on { background:var(--chosen); border-color:var(--ok); }
+  button.danger.on { background:#5a2020; border-color:var(--bad); }
+  input[type=text], textarea { background:#0e1013; color:var(--fg); border:1px solid #3a3f48; border-radius:6px; padding:7px; font:inherit; }
+  textarea { width:100%; min-height:38px; }
+  select { background:#0e1013; color:var(--fg); border:1px solid #3a3f48; border-radius:6px; padding:5px; font:inherit; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  kbd { font:11px ui-monospace, monospace; background:#0e1013; border:1px solid #3a3f48; border-radius:3px; padding:0 4px; color:var(--dim); }
+  .status { color:var(--dim); font-size:13px; }
+  .status b { color:var(--fg); }
+  table { border-collapse:collapse; width:100%; font-size:13.5px; }
+  th, td { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--dim); font-weight:normal; font-size:12px; }
+  tr.flipped td { background:#2a2a14; }
+  tr.linked td { color:var(--dim); }
+  details { background:var(--panel); border:1px solid var(--line); border-radius:8px; margin:8px 0; }
+  details > summary { padding:10px 12px; cursor:pointer; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  details .body { padding:4px 12px 12px; }
+  .pre-row { display:grid; grid-template-columns:1fr auto; gap:6px; padding:6px 0; border-bottom:1px solid var(--line); }
+  .pre-row.rej { opacity:.5; }
+  .pre-row .d { font-size:13px; }
+  .voices { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:8px; }
+  .voices .v { background:#15181d; border-radius:6px; padding:6px 8px; font-size:13.5px; }
+  .voices .v b { color:var(--acc); }
+  .swap pre { white-space:pre-wrap; font:12.5px/1.4 ui-monospace, monospace; color:#cfd3da; background:#0e1013; padding:8px; border-radius:6px; margin:4px 0; }
+  .cols { display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(330px, 1fr)); margin-top:10px; }
+  .col { background:#15181d; border-radius:8px; padding:10px; border:2px solid transparent; min-width:0; }
+  .col.playing { border-color:var(--ok); }
+  .col h4 { margin:0 0 4px; font-size:14px; word-break:break-word; }
+  .col.staged h4 { color:#9be7b9; }
+  audio, video { width:100%; display:block; margin-top:4px; }
+  video { max-height:240px; background:#000; }
+  .lyr { background:#0e1013; border-radius:6px; padding:6px 8px; margin-top:6px; min-height:54px; font-size:16px; }
+  .lyr .l { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .lyr .l.next { color:var(--dim); font-size:13px; }
+  .lyr .s.on { color:#ffd99a; } .lyr .s.past { color:#9be7b9; } .lyr .s.g { text-decoration:underline; } .lyr .p2 { color:#9cc9ff; }
+  .kv { font:12px ui-monospace, monospace; color:var(--dim); }
+  .warnbox { background:#3a2a10; border:1px solid #6b4c16; border-radius:8px; padding:8px 10px; margin:8px 0; color:#ffd99a; }
+  .okbox { background:#16301f; border:1px solid #2b6b45; border-radius:8px; padding:8px 10px; margin:8px 0; color:#bff0d3; }
+  #toast { position:fixed; right:16px; bottom:16px; background:#2a3240; padding:8px 12px; border-radius:6px; opacity:0; transition:opacity .2s; }
+  #toast.show { opacity:1; }
+  .keys { color:var(--dim); font-size:12px; margin-top:16px; }
+  .filter { width:280px; }
+</style>
+</head>
+<body>
+<nav>
+  <div class="top">
+    <h1>Library review</h1>
+    <div class="bar"><div id="pbar" style="width:0"></div></div>
+    <div class="small" id="ptext">loading…</div>
+  </div>
+  <div id="secnav"></div>
+</nav>
+<main id="main"><h2>Loading…</h2></main>
+<div id="toast"></div>
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const FF = "�";
+async function api(p, opt) { const r = await fetch(p, opt); if (!r.ok) throw new Error(p + " " + r.status + " " + await r.text()); return r.json(); }
+const post = (p, body) => api(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("show"), 1600); }
+
+let S = null;            // /api/state
+let view = null;         // {kind:"section"|"pre"|"summary", key}
+let secItems = [];       // full items of the current section (questions/staged)
+let pos = 0;
+const undoStack = [];
+
+async function loadState() { S = await api("/api/state"); renderNav(); }
+function itemsOf(sec, types) { return S.items.filter(i => i.section === sec && (!types || types.includes(i.type))); }
+function renderNav() {
+  const q = S.items.filter(i => i.type === "question" || i.type === "staged");
+  const done = q.filter(i => i.status === "decided").length + (S.confirm.duplicates ? 1 : 0);
+  const total = q.length + 1;
+  $("#pbar").style.width = (100 * done / total).toFixed(1) + "%";
+  const later = q.filter(i => i.status === "later").length;
+  $("#ptext").innerHTML = `<b>${done}</b> of ${total} decisions made` + (later ? ` · ${later} marked "later"` : "") +
+    `<br>saved to <span title="${esc(S.decisions_file)}">${esc(S.decisions_file.split("/").slice(-2).join("/"))}</span>`;
+  let h = `<div class="sep">Decisions (in order of importance)</div>`;
+  S.sections.forEach((s, i) => {
+    if (!s.questions && s.key !== "duplicates") return;
+    const cls = s.open ? "open" : "done";
+    const label = s.key === "duplicates" ? (S.confirm.duplicates ? "confirmed" : "confirm") : (s.open ? `${s.open} open` : "done");
+    h += `<a data-s="${s.key}" class="${view && view.kind === "section" && view.key === s.key ? "cur" : ""}"><span>${i + 1}. ${esc(s.title)}</span><span class="n ${cls}">${label}</span></a>`;
+  });
+  const pre = S.categories.reduce((a, c) => a + c.count, 0), rej = S.categories.reduce((a, c) => a + c.rejected, 0);
+  h += `<div class="sep">Already decided</div>`;
+  h += `<a data-p="1" class="${view && view.kind === "pre" ? "cur" : ""}"><span>Pre-accepted changes</span><span class="n">${pre - rej}/${pre}</span></a>`;
+  h += `<a data-sum="1" class="${view && view.kind === "summary" ? "cur" : ""}"><span>Summary</span><span class="n">→</span></a>`;
+  $("#secnav").innerHTML = h;
+  $$("#secnav a[data-s]").forEach(a => a.onclick = () => openSection(a.dataset.s));
+  $("#secnav a[data-p]").onclick = () => openPre();
+  $("#secnav a[data-sum]").onclick = () => openSummary();
+}
+function setHash() { const v = view; history.replaceState(null, "", "#" + (v.kind === "section" ? "s=" + v.key + (secItems[pos] ? "&i=" + secItems[pos].id : "") : v.kind)); }
+
+// ------------------------------------------------------------------ question sections
+async function openSection(key, itemId) {
+  stopAll();
+  view = { kind: "section", key };
+  if (key === "duplicates") return openDups();
+  const d = await api(`/api/items?section=${encodeURIComponent(key)}`);
+  secItems = d.items.filter(i => i.type === "question" || i.type === "staged");
+  pos = itemId ? Math.max(0, secItems.findIndex(i => i.id === itemId)) : Math.max(0, secItems.findIndex(i => i.status === "open"));
+  renderNav(); renderSection();
+}
+function sec() { return S.sections.find(s => s.key === view.key); }
+function renderSection() {
+  const s = sec();
+  const it = secItems[pos];
+  let h = `<h2>${esc(s.title)}</h2><div class="help">${esc(s.help)}</div>`;
+  h += `<div class="chips">` + secItems.map((x, i) => `<div class="chip ${x.status} ${i === pos ? "cur" : ""}" data-i="${i}" title="${esc(x.title)}">${i + 1}</div>`).join("") + `</div>`;
+  if (!it) { $("#main").innerHTML = h + `<div class="card">Nothing to decide here.</div>`; return; }
+  h += `<div class="status">${pos + 1} / ${secItems.length} · ${secItems.filter(x => x.status === "decided").length} decided</div>`;
+  h += it.type === "staged" ? stagedCard(it) : questionCard(it);
+  h += keysHelp();
+  $("#main").innerHTML = h;
+  $$(".chip").forEach(c => c.onclick = () => { pos = +c.dataset.i; renderSection(); setHash(); });
+  bindCard(it);
+  setHash();
+  if (it.type === "staged") loadAudition(it, currentVariant(it));
+}
+function keysHelp() {
+  return `<div class="keys">Keys: <kbd>1</kbd>…<kbd>9</kbd> choose · <kbd>L</kbd> decide later · <kbd>J</kbd>/<kbd>↓</kbd> next · <kbd>K</kbd>/<kbd>↑</kbd> previous ·
+    <kbd>U</kbd> undo · <kbd>N</kbd> note · <kbd>T</kbd> type your own value · in the player: <kbd>Space</kbd> play/pause, <kbd>←</kbd>/<kbd>→</kbd> ±5 s,
+    <kbd>X</kbd> next player at the same place, <kbd>A</kbd>/<kbd>S</kbd>/<kbd>D</kbd> first note/middle/last note, <kbd>C</kbd> click/melody/off.
+    Every choice is saved at once; reloading the page resumes at the first open item. Nothing is applied from this page.</div>`;
+}
+function badges(it) {
+  let b = it.confidence ? `<span class="badge ${esc(it.confidence)}">${esc(it.confidence)} confidence</span>` : "";
+  (it.dropped || []).forEach(c => b += `<span class="badge warn" title="${esc(c)}">${it.charts.length > 1 ? esc(c.split("/")[0]) + ": " : ""}moved away as duplicate → skipped</span>`);
+  Object.entries(it.replaced || {}).forEach(([c, t]) => b += `<span class="badge" title="${esc(c)} → ${esc(t)}">goes to the staged song</span>`);
+  return b;
+}
+function markFF(s) { return esc(s).replace(/�/g, `<span class="ff">�</span>`); }
+function ctxBlock(c) {
+  if (c.kind === "header") return `<div class="ctx"><div class="t">${esc(c.chart || "")} · #${esc(c.key)}</div><div class="ba"><span>before</span><span class="b">${c.before == null ? "(none)" : esc(c.before) || "(empty)"}</span><span>after</span><span class="a">${c.after == null ? "(removed)" : esc(c.after)}</span></div></div>`;
+  if (c.kind === "lyrics") return `<div class="ctx"><div class="t">Lyric lines, before → after${c.more ? ` (and ${c.more} more)` : ""}</div><div class="ba">` +
+    c.rows.map(([b, a]) => `<span>before</span><span class="b">${markFF(b)}</span><span>after</span><span class="a">${esc(a)}</span>`).join("") + `</div></div>`;
+  if (c.kind === "lyrics_preview") return `<div class="ctx"><div class="t">First lyric lines</div>${c.lines.map(l => `<div>${markFF(l)}</div>`).join("")}</div>`;
+  if (c.kind === "list") return `<div class="ctx"><div class="t">${esc(c.title)}</div>${c.rows.map(r => `<div class="kv">${esc(r)}</div>`).join("")}</div>`;
+  if (c.kind === "text") return `<div class="ctx">${esc(c.text)}</div>`;
+  if (c.kind === "voices") return `<div class="ctx"><div class="t">Voices (first lines)</div><div class="voices">` +
+    c.voices.map(v => `<div class="v"><b>Voice ${v.n}</b> <span class="small">(${v.count} lines)</span>${v.lines.map(l => `<div>${esc(l)}</div>`).join("")}</div>`).join("") + `</div></div>`;
+  return "";
+}
+function optionButtons(it) {
+  const cur = it.option;
+  return `<div class="opts">` + it.options.map((o, k) => `<button class="opt ${cur === o.key ? "chosen" : ""} ${it.suggested === o.key ? "sugg" : ""}" data-k="${esc(o.key)}">
+      <span class="k">${k + 1}</span>${esc(o.label)}${it.suggested === o.key ? `<span class="sg">suggested</span>` : ""}
+      ${o.example ? `<span class="ex">${esc(o.example)}</span>` : ""}${o.note ? `<span class="ex">${esc(o.note)}</span>` : ""}</button>`).join("") + `</div>`;
+}
+function customBox(it) {
+  if (!it.custom) return "";
+  const dec = it.decision || {};
+  const fields = it.custom.fields;
+  const pre = (f) => esc(dec.choice === "custom" && dec.text && typeof dec.text === "object" ? dec.text[f] : (it.custom.prefill || {})[f] || "");
+  const inner = fields ? fields.map(f => `<label class="small">${esc(f)} <input type="text" data-f="${esc(f)}" value="${pre(f)}"></label>`).join(" ")
+    : `<input type="text" id="ctext" style="width:340px" value="${esc(dec.choice === "custom" && typeof dec.text === "string" ? dec.text : "")}">`;
+  return `<div class="row"><span class="small">${esc(it.custom.label)}:</span> ${inner} <button id="cuse" class="${it.option === "custom" ? "on" : ""}">Use this<kbd>T</kbd></button></div>`;
+}
+function statusLine(it) {
+  const d = it.decision;
+  if (!d || !d.choice) return `<div class="status">No decision yet.</div>`;
+  if (d.choice === "later") return `<div class="status">Marked <b>decide later</b> (${esc(d.time)})</div>`;
+  const o = it.options.find(o => o.key === d.choice);
+  return `<div class="status">Saved: <b>${esc(o ? o.label : d.choice === "custom" ? "your value: " + JSON.stringify(d.text) : d.choice)}</b> (${esc(d.time)})</div>`;
+}
+function questionCard(it) {
+  return `<div class="card"><h3>${esc(it.title)} ${badges(it)}</h3>
+    <div class="why">${esc(it.why)}</div>
+    ${(it.context || []).map(ctxBlock).join("")}
+    ${optionButtons(it)}
+    ${customBox(it)}
+    <div class="row"><button id="later" class="${it.status === "later" ? "on" : ""}">Decide later<kbd>L</kbd></button>
+      <button id="clear">Clear</button><button id="prev">Previous<kbd>K</kbd></button><button id="next">Next<kbd>J</kbd></button></div>
+    <textarea id="note" placeholder="Note (optional; saved when you leave the field)">${esc((it.decision || {}).note || "")}</textarea>
+    ${statusLine(it)}</div>`;
+}
+function bindCard(it) {
+  $$(".opt").forEach(b => b.onclick = () => decide(it, b.dataset.k));
+  const later = $("#later"); if (later) later.onclick = () => decide(it, "later");
+  const clr = $("#clear"); if (clr) clr.onclick = () => decide(it, null);
+  const pv = $("#prev"); if (pv) pv.onclick = () => move(-1);
+  const nx = $("#next"); if (nx) nx.onclick = () => move(1);
+  const cu = $("#cuse"); if (cu) cu.onclick = () => useCustom(it);
+  const n = $("#note");
+  if (n) { n.addEventListener("change", () => saveNote(it, n.value)); n.addEventListener("keydown", e => { if (e.key === "Escape") n.blur(); e.stopPropagation(); }); }
+  $$(".card input[type=text]").forEach(i => i.addEventListener("keydown", e => { if (e.key === "Enter") useCustom(it); if (e.key === "Escape") i.blur(); e.stopPropagation(); }));
+  if (it.type === "staged") bindStaged(it);
+}
+function customText(it) {
+  if (it.custom.fields) { const o = {}; $$(".card input[data-f]").forEach(i => o[i.dataset.f] = i.value); return o; }
+  return $("#ctext").value;
+}
+async function useCustom(it) { await decide(it, "custom", customText(it)); }
+async function saveNote(it, note) {
+  const d = it.decision || {};
+  await post("/api/decide", { id: it.id, choice: d.choice ? d.choice : "note", text: d.text, note });
+  it.decision = Object.assign({}, d, { note }); toast("note saved");
+}
+async function decide(it, choice, text, opts = {}) {
+  const prev = it.decision ? JSON.parse(JSON.stringify(it.decision)) : null;
+  const note = $("#note") ? $("#note").value : (it.decision || {}).note || "";
+  let r;
+  try { r = await post("/api/decide", { id: it.id, choice, text, note }); }
+  catch (e) { toast("not saved: " + e.message); return; }
+  if (!opts.noUndo) undoStack.push({ id: it.id, prev, view: JSON.parse(JSON.stringify(view)) });
+  it.decision = r.decision; it.status = r.state.status; it.option = r.state.option;
+  const li = S.items.find(x => x.id === it.id); if (li) { li.status = r.state.status; li.option = r.state.option; }
+  toast(choice === null ? "cleared" : "saved");
+  await loadState();
+  if (opts.stay) return;
+  if (view.kind === "section") {
+    if (choice && choice !== "later" && it.type !== "staged") { const j = secItems.findIndex((x, i) => i > pos && x.status === "open"); if (j >= 0) pos = j; }
+    renderSection();
+  }
+}
+async function undo() {
+  const u = undoStack.pop(); if (!u) return toast("nothing to undo");
+  const p = u.prev;
+  await post("/api/decide", { id: u.id, choice: p ? (p.choice || "note") : null, text: p ? p.text : undefined, note: p ? p.note || "" : "" });
+  toast("undone");
+  await loadState();
+  if (u.view.kind === "section") await openSection(u.view.key, u.id);
+  else if (u.view.kind === "pre") await openPre();
+}
+function move(d) { if (view.kind !== "section" || !secItems.length) return; stopAll(); pos = Math.min(secItems.length - 1, Math.max(0, pos + d)); renderSection(); }
+
+// ------------------------------------------------------------------ staged songs
+function currentVariant(it) { return it._variant || (it.option && it.option !== "original" ? it.option : "staged"); }
+function swapPre(t) { return `<pre>${esc(t || "–")}</pre>`; }
+function stagedCard(it) {
+  const s = it.swap || {};
+  const conf = s["Confidence"] || "", listen = s["Listen for"] || "";
+  const reenc = /RE-TIMED|re-encoded/i.test(s["What came from where (library-relative)"] || "");
+  const derived = /DERIVED/.test(s["Measurements"] || "");
+  const letters = Object.entries(it.letters).map(([r, l]) => `${l}: ${r}`);
+  let h = `<div class="card"><h3>${esc(it.title)}</h3>
+    <div class="why">${esc((s["_head"] || "").replace(/^#.*\n/, "").trim())}</div>
+    <div class="row">${reenc ? `<span class="badge warn">video re-encoded / re-timed</span>` : `<span class="badge high">video copied unmodified</span>`}
+      ${derived ? `<span class="badge medium">video offset derived, not measured</span>` : `<span class="badge high">video offset measured</span>`}
+      <span class="badge">${esc(conf.split("\n")[0])}</span></div>
+    ${listen ? `<div class="warnbox"><b>Listen for:</b> ${esc(listen)}</div>` : ""}
+    ${it.note ? `<div class="ctx"><div class="t">Your note in the duplicate review</div>${esc(it.note)}</div>` : ""}
+    <div class="ctx"><div class="t">Entries of this song in the library</div>${letters.map(l => `<div class="kv">${esc(l)}</div>`).join("")}
+      <div class="small">Planned in the duplicate review: keep ${esc(it.keep.map(k => it.letters[k]).join("+"))}${it.drop.length ? ", move " + esc(it.drop.map(k => it.letters[k]).join("+")) : ""}.
+      Using the staged version moves <b>all</b> of them (${it.charts.length}) to the duplicates safety folder and installs the staged folder.</div></div>
+    <div class="swap"><details><summary>What came from where · header changes</summary><div class="body">${swapPre(s["What came from where (library-relative)"])}${swapPre(s["Header changes (everything else byte-identical; UTF-8, LF kept)"])}</div></details>
+      <details><summary>Measurements and checks</summary><div class="body">${swapPre(s["Measurements"])}${swapPre(s["Checks"])}</div></details>
+      ${s["Alternatives"] ? `<details open><summary>Alternatives (SWAP.md)</summary><div class="body">${swapPre(s["Alternatives"])}</div></details>` : ""}
+      <details><summary>Full SWAP.md</summary><div class="body">${swapPre(it.swap_text)}</div></details></div>
+    <h3 style="margin-top:12px;font-size:15px">Audition</h3>
+    <div class="row"><span class="small">Staged variant to play:</span>
+      ${[{ key: "staged", label: "Staged" }].concat(it.alternatives || []).map(a => `<button class="variant ${currentVariant(it) === a.key ? "on" : ""}" data-v="${esc(a.key)}">${esc(a.key === "staged" ? "Staged" : a.label)}</button>`).join("")}</div>
+    <div class="row"><button id="pplay">Play / pause<kbd>Space</kbd></button><button id="pswitch">Same place, next player<kbd>X</kbd></button>
+      <button id="pfirst">First note<kbd>A</kbd></button><button id="pmid">Middle<kbd>S</kbd></button><button id="plast">Last note<kbd>D</kbd></button>
+      <label class="small">chart sound <select id="snd"><option value="off">off</option><option value="click">click on each note</option><option value="melody">melody</option></select></label>
+      <span class="status" id="pstat"></span></div>
+    <div class="cols" id="cols"><div class="small">loading players…</div></div>
+    <h3 style="margin-top:14px;font-size:15px">Your choice</h3>
+    ${optionButtons(it)}
+    <div class="row"><button id="later" class="${it.status === "later" ? "on" : ""}">Decide later<kbd>L</kbd></button><button id="clear">Clear</button>
+      <button id="prev">Previous<kbd>K</kbd></button><button id="next">Next<kbd>J</kbd></button></div>
+    <textarea id="note" placeholder="Note (optional)">${esc((it.decision || {}).note || "")}</textarea>
+    ${statusLine(it)}</div>`;
+  return h;
+}
+function bindStaged(it) {
+  $$(".variant").forEach(b => b.onclick = () => { it._variant = b.dataset.v; $$(".variant").forEach(x => x.classList.toggle("on", x === b)); loadAudition(it, b.dataset.v); });
+  $("#pplay").onclick = togglePlay; $("#pswitch").onclick = () => switchTo((active + 1) % Math.max(1, AUD.cols.length));
+  $("#pfirst").onclick = () => jump("first"); $("#pmid").onclick = () => jump("mid"); $("#plast").onclick = () => jump("end");
+  $("#snd").onchange = () => { ensureCtx(); $("#snd").blur(); };
+}
+
+// player (same approach as tools/library-compare/versions.html)
+let AUD = { cols: [] }, active = 0, lastT = {}, actx = null, tones = [];
+function fmtT(s) { if (s == null) return "–"; const m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(1).padStart(4, "0")}`; }
+async function loadAudition(it, variant) {
+  stopAll();
+  const d = await api(`/api/audition/${encodeURIComponent(it.id)}?variant=${encodeURIComponent(variant)}`);
+  if (!view || view.kind !== "section" || secItems[pos] !== it) return;
+  AUD = d; active = 0; lastT = {};
+  d.columns.forEach(c => { const ps = c.phrases.flatMap(p => p.s.map(x => x[4])).sort((a, b) => a - b); c.shift = ps.length ? -12 * Math.round(ps[ps.length >> 1] / 12) : 0; });
+  $("#cols").innerHTML = d.columns.map((c, k) => {
+    const a = c.media.audio, v = c.media.video, h = c.headers;
+    return `<div class="col ${c.staged ? "staged" : ""}" data-i="${k}"><h4>${k + 1}. ${esc(c.label)}</h4>
+      <div class="kv">BPM ${esc(h.BPM || "–")} · GAP ${esc(h.GAP || "–")} · VIDEOGAP ${esc(h.VIDEOGAP ?? "–")}${h.START ? " · START " + esc(h.START) : ""} · notes ${fmtT(c.first_note_s)}–${fmtT(c.last_note_s)}</div>
+      ${a && a.url ? `<audio controls preload="metadata" src="${a.url}"></audio><div class="kv">audio: ${esc(a.name)}</div>` : `<div class="warnbox">audio not found</div>`}
+      <div class="lyr"><div class="l cur">&nbsp;</div><div class="l next">&nbsp;</div></div>
+      ${v && v.url ? `<video muted preload="metadata" src="${v.url}"></video><div class="kv">video: ${esc(v.replaced_by || v.name)}${v.replaced_by ? " (original file from the library)" : ""} — follows the audio with #VIDEOGAP</div>`
+        : `<div class="kv">${v ? "video not found" : "no video"}</div>`}</div>`;
+  }).join("");
+  $$("#cols audio").forEach(a => {
+    a.addEventListener("play", () => { $$("#cols audio").forEach(o => { if (o !== a) o.pause(); }); active = +a.closest(".col").dataset.i;
+      $$("#cols .col").forEach(c => c.classList.toggle("playing", +c.dataset.i === active)); ensureCtx(); });
+    a.addEventListener("pause", () => { syncVideo(+a.closest(".col").dataset.i); stopTones(); });
+    a.addEventListener("seeking", () => { lastT[+a.closest(".col").dataset.i] = null; stopTones(); });
+  });
+  AUD.cols = d.columns;
+  d.columns.forEach((_, k) => drawLyrics(k, 0));
+}
+const audioOf = (k) => $(`#cols .col[data-i="${k}"] audio`), videoOf = (k) => $(`#cols .col[data-i="${k}"] video`);
+const playing = () => $$("#cols audio").find(a => !a.paused) || null;
+function stopAll() { $$("audio,video").forEach(a => { try { a.pause(); } catch (e) {} }); stopTones(); AUD = { cols: [] }; }
+function togglePlay() { const p = playing(); if (p) return p.pause(); const a = audioOf(active); if (a) a.play().catch(() => {}); }
+function seek(dt) { const a = playing() || audioOf(active); if (a) a.currentTime = Math.max(0, a.currentTime + dt); }
+function switchTo(k) {
+  const target = audioOf(k); if (!target) return;
+  const from = playing() || audioOf(active);
+  let t = from ? from.currentTime : 0;
+  if (from && k !== active) t = t - (AUD.cols[active].first_note_s || 0) + (AUD.cols[k].first_note_s || 0);
+  $$("#cols audio").forEach(a => { if (a !== target) a.pause(); });
+  target.currentTime = Math.max(0, t); active = k; target.play().catch(() => {});
+}
+function jump(w) { const c = AUD.cols[active]; if (!c) return; const f = c.first_note_s || 0, l = c.last_note_s || f;
+  const t = w === "first" ? f - 3 : w === "end" ? l - 15 : (f + l) / 2 - 5; const a = audioOf(active); if (a) { a.currentTime = Math.max(0, t); a.play().catch(() => {}); } }
+function drawLyrics(k, t) {
+  const box = $(`#cols .col[data-i="${k}"] .lyr`); if (!box) return;
+  const P = AUD.cols[k].phrases; let i = -1;
+  for (let j = 0; j < P.length; j++) { if (P[j].s.length && P[j].s[0][0] - 1.0 <= t) i = j; else if (P[j].s.length && P[j].s[0][0] - 1.0 > t && i >= 0) break; }
+  const line = (p, live) => !p ? "&nbsp;" : `<span class="${p.v > 1 ? "p2" : ""}">` + p.s.map(s => `<span class="s ${!live ? "" : t >= s[0] + s[1] ? "past" : t >= s[0] ? "on" : ""} ${s[3] === "*" || s[3] === "G" ? "g" : ""}">${esc(s[2])}</span>`).join("") + "</span>";
+  const cur = i >= 0 ? P[i] : null, nx = P[i + 1];
+  const idle = cur && nx && t > cur.s[cur.s.length - 1][0] + cur.s[cur.s.length - 1][1] + 2 && nx.s[0][0] - t > 3;
+  box.querySelector(".cur").innerHTML = idle ? `<span class="small">… next line in ${(nx.s[0][0] - t).toFixed(0)} s</span>` : line(cur, true);
+  box.querySelector(".next").innerHTML = line(nx, false);
+}
+function ensureCtx() { if (!actx) { try { actx = new AudioContext(); } catch (e) { actx = null; } } if (actx && actx.state === "suspended") actx.resume(); }
+function stopTones() { tones.forEach(o => { try { o.stop(); } catch (e) {} }); tones = []; }
+function beep(n, kind, shift) {
+  if (!actx) return;
+  const o = actx.createOscillator(), g = actx.createGain(), t0 = actx.currentTime;
+  if (kind === "click") { o.type = "square"; o.frequency.value = n[3] === "*" || n[3] === "G" ? 2400 : 1600;
+    g.gain.setValueAtTime(0.18, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.03); o.connect(g).connect(actx.destination); o.start(t0); o.stop(t0 + 0.04); }
+  else { o.type = "triangle"; o.frequency.value = 261.63 * Math.pow(2, ((n[4] ?? 0) + shift) / 12); const d = Math.max(0.06, Math.min(n[1], 4));
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.16, t0 + 0.01); g.gain.setValueAtTime(0.16, t0 + d - 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+    o.connect(g).connect(actx.destination); o.start(t0); o.stop(t0 + d + 0.01); }
+  tones.push(o); if (tones.length > 64) tones.shift();
+}
+function syncVideo(k) {
+  const v = videoOf(k), a = audioOf(k); if (!v || !a) return;
+  const want = a.currentTime + (AUD.cols[k].videogap || 0);
+  if (a.paused) { if (!v.paused) v.pause(); return; }
+  if (want < 0 || (v.duration && want > v.duration)) { if (!v.paused) v.pause(); return; }
+  if (Math.abs(v.currentTime - want) > 0.25) v.currentTime = want;
+  if (v.paused) v.play().catch(() => {});
+}
+function tick() {
+  requestAnimationFrame(tick);
+  if (!AUD.cols || !AUD.cols.length || !$("#cols")) return;
+  const mode = $("#snd") ? $("#snd").value : "off";
+  AUD.cols.forEach((c, k) => {
+    const a = audioOf(k); if (!a) return;
+    const t = a.currentTime; drawLyrics(k, t);
+    if (!a.paused) {
+      syncVideo(k);
+      const prev = lastT[k];
+      if (mode !== "off" && prev != null && t > prev && t - prev < 0.5)
+        for (const p of c.phrases) { if (!p.s.length || p.s[p.s.length - 1][0] < prev) continue; if (p.s[0][0] > t) continue;
+          for (const s of p.s) if (s[0] > prev && s[0] <= t && s[3] !== "F" && s[3] !== "R") beep(s, mode, c.shift); }
+      lastT[k] = t;
+      if (k === active && $("#pstat")) $("#pstat").textContent = `${fmtT(t)} · player ${k + 1}`;
+    }
+  });
+}
+requestAnimationFrame(tick);
+
+// ------------------------------------------------------------------ duplicates
+let dupItems = [];
+async function openDups() {
+  const d = await api("/api/items?section=duplicates");
+  dupItems = d.items; renderNav(); renderDups(); setHash();
+}
+function renderDups() {
+  const s = sec(), conf = S.confirm.duplicates;
+  const flipped = dupItems.filter(i => i.option !== "plan").length;
+  let h = `<h2>${esc(s.title)}</h2><div class="help">${esc(s.help)} Groups whose song has a staged combined version are decided in section 1 and shown greyed.</div>`;
+  h += conf ? `<div class="okbox">Confirmed ${esc(conf)}. Changing a row below keeps the confirmation. <button id="unconf">Withdraw confirmation</button></div>`
+    : `<div class="warnbox">Not confirmed yet: nothing in this list is moved until you confirm it. <button class="big" id="conf">Looks right – confirm the list</button></div>`;
+  h += `<div class="status">${dupItems.length} groups · ${flipped} changed from the plan</div>`;
+  h += `<table><tr><th>#</th><th>Song</th><th>Entries</th><th>Plan</th><th>Your note / correction</th><th>Choice</th></tr>`;
+  dupItems.forEach((it, i) => {
+    const L = it.letters;
+    const ent = Object.entries(L).map(([r, l]) => `<div class="kv"><b>${l}</b> ${esc(r.split("/")[0])}${it.keep.includes(r) ? " <span style='color:#9be7b9'>keep</span>" : " <span style='color:#ff9b9b'>move</span>"}</div>`).join("");
+    const sel = it.staged ? `<span class="small">see section 1</span>` : `<select data-id="${esc(it.id)}">` + it.options.map(o => `<option value="${esc(o.key)}" ${it.option === o.key ? "selected" : ""}>${esc(o.label)}</option>`).join("") + `</select>`;
+    h += `<tr class="${it.option !== "plan" ? "flipped" : ""} ${it.staged ? "linked" : ""}"><td>${i + 1}</td><td>${esc(it.title)}<div class="small">${esc(it.suggestion || "")}</div></td><td>${ent}</td>
+      <td>keep ${esc(it.keep.map(k => L[k]).join("+"))}</td><td>${esc(it.note || "")}${it.correction ? `<div class="small" style="color:#ffd99a">${esc(it.correction)}</div>` : ""}</td><td>${sel}</td></tr>`;
+  });
+  h += `</table>` + keysHelp();
+  $("#main").innerHTML = h;
+  if ($("#conf")) $("#conf").onclick = async () => { await post("/api/confirm", { what: "duplicates", value: true }); await loadState(); renderDups(); toast("confirmed"); };
+  if ($("#unconf")) $("#unconf").onclick = async () => { await post("/api/confirm", { what: "duplicates", value: false }); await loadState(); renderDups(); };
+  $$("select[data-id]").forEach(sl => sl.onchange = async () => {
+    const it = dupItems.find(x => x.id === sl.dataset.id);
+    await decide(it, sl.value === "plan" ? null : sl.value, undefined, { stay: true });
+    renderDups();
+  });
+}
+
+// ------------------------------------------------------------------ pre-accepted
+const preCache = {};
+async function openPre() {
+  stopAll(); view = { kind: "pre" }; renderNav(); setHash();
+  let h = `<h2>Pre-accepted changes</h2><div class="help">Everything here happens when the plan is applied, unless you reject it.
+    Open a category to see every single change; reject single rows or the whole category.</div>`;
+  S.categories.forEach(c => {
+    h += `<details data-c="${esc(c.key)}"><summary><b>${esc(c.title)}</b><span class="small">${c.count} changes · ${c.rejected} rejected</span>
+      ${c.category_rejected ? `<span class="badge low">whole category rejected</span>` : ""}</summary>
+      <div class="body"><div class="row"><button class="danger ${c.category_rejected ? "on" : ""}" data-rejall="${esc(c.key)}">${c.category_rejected ? "Whole category rejected – click to restore it" : "Reject this whole category"}</button></div>
+      <div class="list">loading…</div></div></details>`;
+  });
+  $("#main").innerHTML = h + keysHelp();
+  $$("details[data-c]").forEach(d => d.addEventListener("toggle", () => { if (d.open) fillPre(d); }));
+  $$("button[data-rejall]").forEach(b => b.onclick = async () => { const c = S.categories.find(x => x.key === b.dataset.rejall);
+    if (!c.category_rejected && !confirm(`Reject all ${c.count} changes of "${c.title}"?`)) return;
+    await post("/api/category", { category: c.key, rejected: !c.category_rejected }); preCache[c.key] = null; await loadState(); await openPre();
+    const d = $(`details[data-c="${c.key}"]`); if (d) d.open = true; });
+}
+function preDetail(it) {
+  return (it.context || []).map(c => {
+    if (c.kind === "header") return `<span class="kv">#${esc(c.key)}: <span style="color:#ff9b9b">${c.before == null ? "(none)" : esc(c.before) || "(empty)"}</span> → <span style="color:#9be7b9">${esc(c.after)}</span></span>`;
+    if (c.kind === "lyrics") return c.rows.slice(0, 2).map(([b, a]) => `<div class="kv"><span style="color:#ff9b9b">${markFF(b)}</span> → <span style="color:#9be7b9">${esc(a)}</span></div>`).join("") + (c.rows.length > 2 || c.more ? `<div class="small">+${(c.rows.length - 2 > 0 ? c.rows.length - 2 : 0) + (c.more || 0)} more line(s)</div>` : "");
+    if (c.kind === "list") return c.rows.slice(0, 6).map(r => `<div class="kv">${esc(r)}</div>`).join("");
+    return "";
+  }).join(" ");
+}
+async function fillPre(d, filter) {
+  const cat = d.dataset.c;
+  if (!preCache[cat]) preCache[cat] = (await api(`/api/items?type=change&category=${encodeURIComponent(cat)}`)).items;
+  const its = preCache[cat];
+  const f = (filter || "").toLowerCase();
+  const rows = its.filter(it => !f || (it.title + " " + it.why).toLowerCase().includes(f));
+  let h = `<div class="row"><input type="text" class="filter" placeholder="filter…" value="${esc(filter || "")}"> <span class="small">${rows.length} shown</span></div>`;
+  h += rows.map(it => {
+    const rej = it.status === "rejected";
+    const cust = it.custom && it.custom.fields ? `<div class="row">${it.custom.fields.map(fl => `<label class="small">${esc(fl)} <input type="text" data-f="${esc(fl)}" value="${esc(it.decision && it.decision.choice === "custom" ? it.decision.text[fl] : it.custom.prefill[fl])}"></label>`).join(" ")}<button data-cust="${esc(it.id)}" class="${it.option === "custom" ? "on" : ""}">Use typed names</button></div>` : "";
+    return `<div class="pre-row ${rej ? "rej" : ""}" data-id="${esc(it.id)}"><div><b>${esc(it.title)}</b> ${badges(it)}<div class="small">${esc(it.why)}</div><div class="d">${preDetail(it)}</div>${cust}</div>
+      <div><button data-tog="${esc(it.id)}" class="${rej ? "danger on" : ""}" ${it.by_category ? "disabled" : ""}>${rej ? "Rejected – restore" : "Reject"}</button></div></div>`;
+  }).join("");
+  const body = d.querySelector(".list"); body.innerHTML = h;
+  const inp = body.querySelector(".filter");
+  inp.addEventListener("keydown", e => e.stopPropagation());
+  inp.addEventListener("input", () => { clearTimeout(inp.t); inp.t = setTimeout(() => { fillPre(d, inp.value).then(() => { const i = d.querySelector(".filter"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 250); });
+  body.querySelectorAll("button[data-tog]").forEach(b => b.onclick = async () => {
+    const it = its.find(x => x.id === b.dataset.tog);
+    await decide(it, it.status === "rejected" ? null : "reject", undefined, { stay: true });
+    it.status = it.status === "rejected" ? "accepted" : "rejected";
+    preCache[cat] = null; fillPre(d, inp.value); renderNav();
+  });
+  body.querySelectorAll("button[data-cust]").forEach(b => b.onclick = async () => {
+    const it = its.find(x => x.id === b.dataset.cust); const o = {};
+    b.closest(".pre-row").querySelectorAll("input[data-f]").forEach(i => o[i.dataset.f] = i.value);
+    await decide(it, "custom", o, { stay: true }); preCache[cat] = null; fillPre(d, inp.value);
+  });
+  body.querySelectorAll("input[data-f]").forEach(i => i.addEventListener("keydown", e => e.stopPropagation()));
+}
+
+// ------------------------------------------------------------------ summary
+async function openSummary() {
+  stopAll(); view = { kind: "summary" }; renderNav(); setHash();
+  const s = await api("/api/summary");
+  let h = `<h2>Summary</h2><div class="help">What applying would do with the decisions as they are now. This page never applies anything;
+    run <code>tools/library-review/apply.py</code> (a dry run unless given <code>--apply</code>).</div>`;
+  if (s.open.length) h += `<div class="warnbox"><b>${s.open.length}</b> open question(s) – they change nothing until decided:<br>${s.open.slice(0, 40).map(o => `<a href="#" data-go="${esc(o.section)}|${esc(o.id)}" style="color:#ffd99a">${esc(o.title)}</a>`).join(" · ")}${s.open.length > 40 ? " …" : ""}</div>`;
+  if (s.conflicts.length) h += `<div class="warnbox"><b>Conflicts</b> (apply refuses until resolved):<br>${s.conflicts.map(esc).join("<br>")}</div>`;
+  if (!s.duplicates_confirmed) h += `<div class="warnbox">The duplicates list is not confirmed: no duplicate is moved (staged songs still are, if chosen).</div>`;
+  if (s.waiting_staged.length) h += `<div class="warnbox">Staged songs without a choice (nothing happens to those groups): ${s.waiting_staged.map(esc).join(", ")}</div>`;
+  h += `<div class="card"><table>
+    <tr><td>Charts edited</td><td><b>${s.charts_touched}</b> (${s.header_edits} header values, ${s.line_edits} lyric lines)</td></tr>
+    <tr><td>Entries moved to the duplicates safety folder</td><td><b>${s.retire.length}</b> chart(s) from ${s.retire_folders} folder(s)</td></tr>
+    <tr><td>Staged songs installed</td><td><b>${s.installs.length}</b> ${s.installs.map(i => esc(i.staged) + (i.variant !== "staged" ? " (alternative)" : "")).join(", ")}</td></tr>
+    <tr><td>Folder renames</td><td>${s.rename_folders ? "yes" : "no"}</td></tr>
+    <tr><td>Changes skipped (chart moved away)</td><td>${s.skipped.length}</td></tr>
+    <tr><td>Changes carried over to a staged song</td><td>${s.retargeted.length}</td></tr></table></div>`;
+  h += `<div class="card"><h3>Charts touched per category</h3><table>${s.per_category.map(c => `<tr><td>${esc(c.title)}</td><td>${c.charts} chart(s), ${s.edit_counts[c.key] || 0} change(s)</td></tr>`).join("")}</table></div>`;
+  h += `<details><summary>Entries that move (${s.retire.length})</summary><div class="body">${s.retire.map(r => `<div class="kv">${esc(r.chart)} <span class="small">— ${esc(r.why)}</span></div>`).join("")}</div></details>`;
+  h += `<details><summary>Skipped changes (${s.skipped.length})</summary><div class="body">${s.skipped.map(r => `<div class="kv">${esc(r.item)}: ${esc(r.chart)}</div>`).join("")}</div></details>`;
+  h += `<details><summary>Carried over to staged songs (${s.retargeted.length})</summary><div class="body">${s.retargeted.map(r => `<div class="kv">${esc(r.item)}: ${esc(r.from)} → ${esc(r.to)}</div>`).join("")}</div></details>`;
+  $("#main").innerHTML = h;
+  $$("a[data-go]").forEach(a => a.onclick = (e) => { e.preventDefault(); const [sk, id] = a.dataset.go.split("|"); openSection(sk, id); });
+}
+
+// ------------------------------------------------------------------ keys
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "u") { undo(); e.preventDefault(); return; }
+  if (!view || view.kind !== "section" || view.key === "duplicates") return;
+  const it = secItems[pos]; if (!it) return;
+  if (k >= "1" && k <= "9") { const o = it.options[+k - 1]; if (o) decide(it, o.key); }
+  else if (k === "l") decide(it, "later");
+  else if (k === "j" || k === "arrowdown") move(1);
+  else if (k === "k" || k === "arrowup") move(-1);
+  else if (k === "n") { const n = $("#note"); if (n) n.focus(); }
+  else if (k === "t" && it.custom) { const f = $(".card input[type=text]"); if (f) f.focus(); }
+  else if (it.type === "staged") {
+    if (k === " ") togglePlay(); else if (k === "arrowleft") seek(-5); else if (k === "arrowright") seek(5);
+    else if (k === "x") switchTo((active + 1) % Math.max(1, AUD.cols.length));
+    else if (k === "a") jump("first"); else if (k === "s") jump("mid"); else if (k === "d") jump("end");
+    else if (k === "c") { const s = $("#snd"); s.selectedIndex = (s.selectedIndex + 1) % 3; ensureCtx(); }
+    else return;
+  } else return;
+  e.preventDefault();
+});
+
+// ------------------------------------------------------------------ start: resume at the first open item
+(async () => {
+  await loadState();
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("s")) return openSection(h.get("s"), h.get("i"));
+  if (location.hash === "#pre") return openPre();
+  if (location.hash === "#summary") return openSummary();
+  const first = S.sections.find(s => s.open > 0);
+  if (first) return openSection(first.key);
+  openSummary();
+})();
+</script>
+</body>
+</html>

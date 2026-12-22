@@ -13,8 +13,9 @@ Per group in the choices file (default: DIR/../reviews/version-choices.json):
                    folder moves. If it also holds a chart that stays (a solo and a duet chart
                    side by side, say), only the dropped chart moves, plus the media files that
                    no remaining chart of that folder refers to.
-  keep_all         nothing is changed. Entries without #VERSION are listed with a suggested
-                   tag that would tell them apart in the song list (not written).
+  keep_all         nothing is changed. Entries without #RENDITION are listed with a suggested
+                   version tag that would tell them apart in the song list (not written).
+                   (#VERSION is the file-format version, never a song version.)
   skip             nothing.
 
 Safety: every move is checked before anything is done; if a target exists, a source is missing,
@@ -153,7 +154,8 @@ def plan_group(gid: str, entry: dict, now: str) -> Plan:
 
 
 def version_tags(entry: dict) -> list[str]:
-    """Suggested #VERSION values that would tell kept-together entries apart (printed only)."""
+    """Suggested #RENDITION values that would tell kept-together entries apart (printed only).
+    #VERSION is the chart file-format version, so it is never suggested here."""
     out = []
     facts = []
     for rel in entry.get("keep") or []:
@@ -167,14 +169,14 @@ def version_tags(entry: dict) -> list[str]:
     durs = [d for _, _, d in facts if d]
     for rel, ch, dur in facts:
         h = ch["headers"]
-        if h.get("VERSION"):
-            out.append(f"    {letter(entry, rel)} {rel}: has #VERSION:{h['VERSION']}")
+        if h.get("RENDITION"):
+            out.append(f"    {letter(entry, rel)} {rel}: has #RENDITION:{h['RENDITION']}")
             continue
         tag = "Duet" if ch["duet"] and not all(c["duet"] for _, c, _ in facts) else None
         if not tag and dur and len(durs) > 1 and max(durs) - min(durs) > 10:
             tag = "Long version" if dur == max(durs) else "Short version" if dur == min(durs) else None
-        out.append(f"    {letter(entry, rel)} {rel}: " + (f"could get #VERSION:{tag}" if tag else
-                                                           "no obvious tag; e.g. #VERSION:<what makes it different>")
+        out.append(f"    {letter(entry, rel)} {rel}: " + (f"could get #RENDITION:{tag}" if tag else
+                                                           "no obvious tag; e.g. #RENDITION:<what makes it different>")
                    + (f"  (audio {vs.fmt_t(dur)})" if dur else ""))
     return out
 
@@ -248,7 +250,7 @@ def main(argv=None):
     print(f"\n{len(todo)} group(s) to apply, {counts['applied']} already applied, "
           f"{counts['keep_all']} kept as they are, {counts['skip']} skipped.")
     if tags:
-        print("\nKept together (nothing is changed; a #VERSION tag would tell them apart in the song list):")
+        print("\nKept together (nothing is changed; a #RENDITION tag would tell them apart in the song list):")
         print("\n".join(tags))
     blocked = [pl for pl in todo if pl.block]
     if blocked:

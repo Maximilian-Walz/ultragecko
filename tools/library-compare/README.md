@@ -124,8 +124,8 @@ Every entry not kept moves to `EXTRAS/duplicates/<song>/<its folder name>/`, wit
 `<its folder name>.why.txt` next to it (what was kept, the choice, your note, the date). A
 folder that holds another chart that stays (a solo next to a duet) keeps that chart and the
 media it uses; only the dropped chart and the files nobody else refers to move. "Keep both"
-changes nothing; the run lists the kept-together entries with a suggested `#VERSION` tag, but
-does not write it. Nothing is deleted. If a target exists, a kept chart is missing or a move
+changes nothing; the run lists the kept-together entries with a suggested `#RENDITION` tag
+(`#VERSION` is the file-format version, not a song version), but does not write it. Nothing is deleted. If a target exists, a kept chart is missing or a move
 would cross file systems, the whole run refuses and changes nothing. Applied groups are
 recorded in `version-choices.applied.json` next to the choices file; an interrupted run can
 simply be started again.
