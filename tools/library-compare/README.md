@@ -100,6 +100,17 @@ goes with the choice. Every choice is saved at once to the choices file, by defa
 `~/Karaoke/reviews/version-choices.json`). The server reads the library only and writes
 nothing but that file; it refuses a choices file inside the library.
 
+**Lists.** Above the list: All / Solo + duet / Other (`F` cycles; remembered in the browser).
+"Solo + duet" are the groups whose entries differ in being a duet chart (decided when the server
+starts); "Other" are the rest. Each button shows how many groups it lists (with "only
+undecided" ticked: how many are undecided or skipped), and the progress line counts the groups
+of the chosen list. With "Solo + duet" chosen, "Keep both for all undecided solo + duet groups"
+asks for confirmation with the number, then saves "keep both/all" for every solo + duet group
+that has no choice yet (skipped ones are left alone), each exactly as if chosen on its page, so
+any of them can still be changed one by one. The page keeps the current group in the address
+(`#<group id>`) and in the browser: reloading the browser tab, or "Reload" (`R`), which fetches
+the list and the current group again, stays on the same group.
+
 **Apply** (a dry run unless `--apply` is given):
 
 ```sh

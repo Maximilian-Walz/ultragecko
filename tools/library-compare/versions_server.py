@@ -33,6 +33,7 @@ GROUPS: list[dict] = []
 BY_ID: dict[str, dict] = {}
 LETTERS = "ABCDEFGHI"
 KINDS = ("keep_one", "keep_all", "drop", "skip")
+GROUP_KINDS = ("solo_duet", "other")   # solo_duet: the entries differ in being a duet chart
 
 
 def default_choices(library: str) -> str:
@@ -51,9 +52,58 @@ def chart_path(rel: str) -> str | None:
     return p if cm.under(p, (LIB,)) and os.path.isfile(p) else None
 
 
+def member_duets(g: dict) -> list[bool | None]:
+    """Per member: is it a duet chart (None: chart not readable)."""
+    out = []
+    for rel in g["members"]:
+        p = chart_path(rel)
+        try:
+            out.append(vs.parse_chart(p)["duet"] if p else None)
+        except (OSError, ValueError):
+            out.append(None)
+    return out
+
+
+def group_kind(duets: list[bool | None]) -> str:
+    """'solo_duet' when the readable entries differ in being a duet chart, else 'other'."""
+    return "solo_duet" if len({d for d in duets if d is not None}) > 1 else "other"
+
+
+def bulk_suggestion(duets: list[bool | None]) -> str:
+    """The suggestion text the page shows for the group (vs.suggest decides solo/duet groups by the
+    duet flags alone), so a bulk choice records the same hint as one made on the page."""
+    return vs.suggest([{"duet": d} if d is not None else {"error": "unreadable"} for d in duets])["text"]
+
+
+def make_entry(g: dict, kind: str, keep: list[str], note: str, suggestion: str) -> dict:
+    members = g["members"]
+    drop = [m for m in members if m not in keep] if kind in ("keep_one", "drop") else []
+    return {"group": g["id"], "name": g["name"], "members": members, "choice": kind,
+            "keep": keep, "drop": drop,
+            "letters": {m: LETTERS[i] for i, m in enumerate(members)},
+            "suggestion": str(suggestion)[:500],
+            "note": str(note)[:2000],
+            "time": time.strftime("%Y-%m-%dT%H:%M:%S")}
+
+
+def save_choices(update) -> None:
+    """Read the choices file, let `update(choices_dict)` change it, write it back atomically."""
+    with LOCK:
+        data = load_choices()
+        data["kind"] = "in-library-versions"
+        data["library"] = LIB
+        data.setdefault("choices", {})
+        update(data["choices"])
+        os.makedirs(os.path.dirname(CHOICES), exist_ok=True)
+        tmp = CHOICES + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1, ensure_ascii=False)
+        os.replace(tmp, CHOICES)
+
+
 def summary(g: dict, ch: dict) -> dict:
     c = ch.get(g["id"])
-    return {"id": g["id"], "name": g["name"], "n": len(g["members"]),
+    return {"id": g["id"], "name": g["name"], "n": len(g["members"]), "kind": g.get("kind", "other"),
             "dirs": [os.path.dirname(m) or "." for m in g["members"]],
             "choice": c["choice"] if c else None,
             "keepTxt": "+".join(LETTERS[g["members"].index(m)] for m in c.get("keep", []) if m in g["members"]) if c else None}
@@ -175,15 +225,20 @@ class H(cs.H):
         self.send_error(404)
 
     def do_POST(self):
-        if urlparse(self.path).path != "/api/choice":
+        path = urlparse(self.path).path
+        if path not in ("/api/choice", "/api/bulk-keep-all"):
             return self.send_error(404)
         n = int(self.headers.get("Content-Length", 0))
-        if n > 1 << 16:
+        if n > 1 << 20:
             return self.send_error(413)
         try:
             body = json.loads(self.rfile.read(n) or b"{}")
         except json.JSONDecodeError:
             return self.send_error(400)
+        if not isinstance(body, dict):
+            return self.send_error(400)
+        if path == "/api/bulk-keep-all":
+            return self.bulk_keep_all(body)
         g = BY_ID.get(str(body.get("group")))
         kind = body.get("choice")
         if not g or kind not in KINDS + ("clear",):
@@ -200,28 +255,39 @@ class H(cs.H):
                 return self.send_error(400, "keep_one needs exactly one entry")
             elif kind == "drop" and not (1 <= len(keep) < len(members)):
                 return self.send_error(400, "drop must keep at least one entry and drop at least one")
-            drop = [m for m in members if m not in keep] if kind in ("keep_one", "drop") else []
-            entry = {"group": g["id"], "name": g["name"], "members": members, "choice": kind,
-                     "keep": keep, "drop": drop,
-                     "letters": {m: LETTERS[i] for i, m in enumerate(members)},
-                     "suggestion": str(body.get("suggestion", ""))[:500],
-                     "note": str(body.get("note", ""))[:2000],
-                     "time": time.strftime("%Y-%m-%dT%H:%M:%S")}
-        with LOCK:
-            data = load_choices()
-            data["kind"] = "in-library-versions"
-            data["library"] = LIB
-            data.setdefault("choices", {})
+            entry = make_entry(g, kind, keep, body.get("note", ""), body.get("suggestion", ""))
+
+        def update(choices):
             if entry:
-                data["choices"][g["id"]] = entry
+                choices[g["id"]] = entry
             else:
-                data["choices"].pop(g["id"], None)
-            os.makedirs(os.path.dirname(CHOICES), exist_ok=True)
-            tmp = CHOICES + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=1, ensure_ascii=False)
-            os.replace(tmp, CHOICES)
+                choices.pop(g["id"], None)
+        save_choices(update)
         self.send_json({"ok": True, "choice": entry})
+
+    def bulk_keep_all(self, body: dict):
+        """'Keep both/all' for the listed groups, each saved exactly as a single keep_all choice from
+        the page. Only groups that are solo + duet groups and have no saved choice at all (not even
+        'skip') are touched; the rest are reported back, unchanged. The page sends the ids it showed
+        in its confirmation, so nothing beyond what was confirmed is changed."""
+        ids = body.get("groups")
+        if not isinstance(ids, list) or not ids or len(ids) > len(GROUPS) or not all(isinstance(i, str) for i in ids):
+            return self.send_error(400, "groups must be a non-empty list of group ids")
+        if any(i not in BY_ID for i in ids):
+            return self.send_error(400, "unknown group id")
+        if any(BY_ID[i].get("kind") != "solo_duet" for i in ids):
+            return self.send_error(400, "only solo + duet groups can be kept together in bulk")
+        saved, skipped = {}, []
+
+        def update(choices):
+            for i in dict.fromkeys(ids):
+                if i in choices:
+                    skipped.append(i)   # decided (or skipped) meanwhile: leave it alone
+                    continue
+                g = BY_ID[i]
+                choices[i] = saved[i] = make_entry(g, "keep_all", list(g["members"]), "", g["suggestion"])
+        save_choices(update)
+        self.send_json({"ok": True, "saved": saved, "unchanged": skipped})
 
 
 def main(argv=None):
@@ -244,12 +310,17 @@ def main(argv=None):
     entries = vs.scan(LIB)
     GROUPS = vs.group(entries)
     BY_ID = {g["id"]: g for g in GROUPS}
+    for g in GROUPS:
+        duets = member_duets(g)
+        g["kind"] = group_kind(duets)
+        g["suggestion"] = bulk_suggestion(duets) if g["kind"] == "solo_duet" else ""
     sizes = {}
     for g in GROUPS:
         sizes[len(g["members"])] = sizes.get(len(g["members"]), 0) + 1
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
     print(f"{len(entries)} charts, {len(GROUPS)} groups in the library more than once "
-          f"({', '.join(f'{v} of {k}' for k, v in sorted(sizes.items()))}; scanned in {time.time() - t0:.1f} s). "
+          f"({', '.join(f'{v} of {k}' for k, v in sorted(sizes.items()))}; "
+          f"{sum(g['kind'] == 'solo_duet' for g in GROUPS)} solo + duet; scanned in {time.time() - t0:.1f} s). "
           f"Open http://127.0.0.1:{a.port}/  (choices -> {CHOICES})", flush=True)
     try:
         srv.serve_forever()

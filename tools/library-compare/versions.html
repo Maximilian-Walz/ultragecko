@@ -71,13 +71,22 @@
   #help { color:var(--dim); font-size:12px; margin-top:12px; }
   .note { color:var(--dim); font-size:12px; }
   label { font-size:13px; color:var(--dim); cursor:pointer; }
+  #kinds { display:flex; gap:4px; margin:6px 0 4px; flex-wrap:wrap; }
+  #kinds button { padding:3px 7px; font-size:12px; }
+  #kinds button.on { background:#2a3240; border-color:var(--acc); }
+  #bulk { margin-top:6px; }
+  #bulk button { font-size:12px; padding:4px 8px; }
+  #bulk .ask { color:var(--fg); margin:4px 0; }
 </style>
 </head>
 <body>
 <nav id="side">
   <div class="top">
     <div id="count"></div>
-    <div><label><input type="checkbox" id="onlyOpen"> only undecided</label></div>
+    <div id="kinds" title="Which groups to list (F cycles)"></div>
+    <div><label><input type="checkbox" id="onlyOpen"> only undecided</label>
+      <button id="reload" title="Fetch the list and the current group again, staying on this group" style="float:right;padding:1px 6px;font-size:11px">Reload<kbd>R</kbd></button></div>
+    <div id="bulk" hidden></div>
   </div>
   <div id="list"></div>
 </nav>
@@ -115,7 +124,8 @@
     <kbd>A</kbd>/<kbd>S</kbd>/<kbd>D</kbd> first note / middle / last note · <kbd>G</kbd> align by first note ·
     <kbd>T</kbd> chart sound off / click / melody ·
     <kbd>Q</kbd>/<kbd>W</kbd>/<kbd>E</kbd> keep only A / B / C · <kbd>B</kbd> keep both (all) · <kbd>P</kbd> skip (decide later) ·
-    <kbd>C</kbd> clear · <kbd>J</kbd>/<kbd>K</kbd> next/previous · <kbd>N</kbd> note.
+    <kbd>C</kbd> clear · <kbd>J</kbd>/<kbd>K</kbd> next/previous · <kbd>N</kbd> note ·
+    <kbd>F</kbd> list all / solo + duet / other groups · <kbd>R</kbd> reload (stays on this group).
     <br>The lyric box under each player shows that chart's line at the audio's position (current syllable highlighted);
     with "chart sound" on, the chart is also heard over the audio that is playing. The suggestion is only a hint; nothing is chosen for you.
     <br>This page only records choices into <code id="cfile"></code>. Nothing in the library changes until you run
@@ -128,22 +138,79 @@ const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").
 let groups = [], view = [], idx = 0, cur = null, active = 0;
 const LETTERS = "ABCDEFGHI";
 
+// ------------------------------------------------------------------ list filters (pure, see viewOf)
+const KINDS = [["all", "All"], ["solo_duet", "Solo + duet"], ["other", "Other"]];
+const KIND_TITLE = { all: "every group", solo_duet: "groups where one entry is a duet chart and another is solo",
+                     other: "groups where all entries are solo, or all are duets" };
+const ofKind = (g, kind) => kind === "all" || (g.kind || "other") === kind;
+const isOpen = (g) => !g.choice || g.choice === "skip";          // "only undecided" lists skipped ones too
+const isUndecided = (g) => !g.choice;                             // the bulk action leaves skipped ones alone
+function viewOf(gs, kind, only, keepId) { return gs.filter(g => ofKind(g, kind) && (!only || isOpen(g) || g.id === keepId)); }
+function bulkTargets(gs) { return gs.filter(g => g.kind === "solo_duet" && isUndecided(g)); }
+const LS_KIND = "versions.kind", LS_POS = "versions.pos";
+let kind = KINDS.some(k => k[0] === localStorage.getItem(LS_KIND)) ? localStorage.getItem(LS_KIND) : "all";
+
 async function api(p, opt) { const r = await fetch(p, opt); if (!r.ok) throw new Error(p + " " + r.status); return r.json(); }
-async function loadList(keepId) {
+async function loadList(keepId, reopen) {
   const d = await api("/api/groups");
   groups = d.groups;
   $("#cfile").textContent = d.choices_file;
-  filter(keepId);
+  filter(keepId, reopen);
 }
-function filter(keepId) {
+function setKind(k) {
+  kind = k; localStorage.setItem(LS_KIND, k);
+  bulkAsk = false;
+  filter(cur ? cur.id : null);
+}
+let bulkAsk = false;
+function renderCounts() {
   const only = $("#onlyOpen").checked;
-  view = groups.filter(g => !only || !g.choice || g.choice === "skip" || g.id === keepId);
-  const dec = groups.filter(g => g.choice && g.choice !== "skip").length, sk = groups.filter(g => g.choice === "skip").length;
-  $("#count").innerHTML = `<b>${groups.length}</b> songs in the library more than once · decided <b>${dec}</b> / ${groups.length}` + (sk ? ` · skipped ${sk}` : "");
+  $("#kinds").innerHTML = KINDS.map(([k, label]) => {
+    const all = groups.filter(g => ofKind(g, k)), open = all.filter(isOpen).length;
+    return `<button data-k="${k}" class="${k === kind ? "on" : ""}" title="${esc(KIND_TITLE[k])}: ${all.length} groups, ${open} undecided or skipped">${label} <b>${only ? open : all.length}</b></button>`;
+  }).join("");
+  $("#kinds").querySelectorAll("button").forEach(b => b.onclick = () => setKind(b.dataset.k));
+  const gs = groups.filter(g => ofKind(g, kind));
+  const dec = gs.filter(g => g.choice && g.choice !== "skip").length, sk = gs.filter(g => g.choice === "skip").length;
+  const what = kind === "all" ? "songs in the library more than once" : kind === "solo_duet" ? "solo + duet groups" : "other groups";
+  $("#count").innerHTML = `<b>${gs.length}</b> ${what} · decided <b>${dec}</b> / ${gs.length}` + (sk ? ` · skipped ${sk}` : "") +
+    (kind === "all" ? "" : ` <span class="note">(of ${groups.length} in all)</span>`);
+  renderBulk();
+}
+function renderBulk() {
+  const box = $("#bulk"), n = bulkTargets(groups).length;
+  box.hidden = kind !== "solo_duet";
+  if (box.hidden) return;
+  if (bulkAsk && n) {
+    box.innerHTML = `<div class="ask">Save "keep both" for <b>${n}</b> undecided solo + duet group${n === 1 ? "" : "s"}?
+      Each is saved like a single "keep both" choice and can still be changed one by one. Decided and skipped groups stay as they are.</div>
+      <button id="bulkYes">Yes, keep both for ${n}</button> <button id="bulkNo">Cancel</button>`;
+    $("#bulkYes").onclick = bulkKeepAll; $("#bulkNo").onclick = () => { bulkAsk = false; renderBulk(); };
+  } else {
+    bulkAsk = false;
+    box.innerHTML = `<button id="bulkAsk" ${n ? "" : "disabled"}>Keep both for all undecided solo + duet groups (${n})</button>`;
+    $("#bulkAsk").onclick = () => { bulkAsk = true; renderBulk(); };
+  }
+}
+async function bulkKeepAll() {
+  const ids = bulkTargets(groups).map(g => g.id);
+  bulkAsk = false;
+  if (!ids.length) return renderBulk();
+  const r = await api("/api/bulk-keep-all", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ groups: ids }) });
+  const n = Object.keys(r.saved).length;
+  $("#saved").textContent = `kept both in ${n} group${n === 1 ? "" : "s"}` + (r.unchanged.length ? ` (${r.unchanged.length} had a choice meanwhile, left as they were)` : "") + " " + new Date().toLocaleTimeString();
+  const here = cur ? cur.id : null;
+  await loadList(here, here != null && r.saved[here] != null);   // fresh list; re-show the current group if it changed
+}
+function filter(keepId, reopen) {
+  const only = $("#onlyOpen").checked;
+  view = viewOf(groups, kind, only, keepId);
+  renderCounts();
   let i = keepId != null ? view.findIndex(g => g.id === keepId) : -1;
   if (i < 0) { i = view.findIndex(g => !g.choice); if (i < 0) i = 0; }
   idx = i; renderList();
-  if (view.length && (!cur || cur.id !== view[i].id)) open(i);
+  if (view.length && (reopen || !cur || cur.id !== view[i].id)) open(i);
+  else if (!view.length) { cur = null; $("#title").textContent = "No groups in this list"; $("#sub").textContent = ""; $("#cols").innerHTML = ""; $("#decide").innerHTML = ""; $("#hint").textContent = ""; $("#now").textContent = ""; }
 }
 function renderList() {
   $("#list").innerHTML = "";
@@ -171,8 +238,13 @@ async function open(i) {
   stopTones();
   idx = i; renderList();
   const g = view[i];
+  if (!g) return;
   $("#title").textContent = g.name; $("#sub").textContent = "loading…";
-  cur = await api("/api/group/" + g.id);
+  try { localStorage.setItem(LS_POS, g.id); } catch (e) {}
+  if (location.hash !== "#" + g.id) history.replaceState(null, "", "#" + g.id);
+  const c = await api("/api/group/" + g.id);
+  if (view[idx] !== g) return;   // another group was opened meanwhile
+  cur = c;
   active = 0;
   render();
 }
@@ -311,9 +383,7 @@ async function choose(kind, keep) {
   g.choice = r.choice ? r.choice.choice : null;
   g.keepTxt = r.choice && r.choice.keep ? r.choice.keep.map(x => cur.entries.find(e => e.rel === x)?.letter).join("+") : null;
   $("#saved").textContent = (kind === "clear" ? "cleared " : "saved ") + new Date().toLocaleTimeString();
-  const dec = groups.filter(x => x.choice && x.choice !== "skip").length, sk = groups.filter(x => x.choice === "skip").length;
-  $("#count").innerHTML = `<b>${groups.length}</b> songs in the library more than once · decided <b>${dec}</b> / ${groups.length}` + (sk ? ` · skipped ${sk}` : "");
-  renderList(); render();
+  renderCounts(); renderList(); render();
   if (kind !== "clear" && $("#advance").checked) {
     let j = view.findIndex((x, i) => i > idx && !x.choice);
     if (j < 0) j = view.findIndex(x => !x.choice);
@@ -440,6 +510,7 @@ $("#toFirst").onclick = () => jump("first"); $("#toMid").onclick = () => jump("m
 $("#next").onclick = () => open(Math.min(view.length - 1, idx + 1));
 $("#prev").onclick = () => open(Math.max(0, idx - 1));
 $("#onlyOpen").onchange = () => filter(cur ? cur.id : null);
+$("#reload").onclick = () => loadList(cur ? cur.id : startId(), true);
 $("#snd").onchange = () => { ensureAudioCtx(); $("#snd").blur(); };
 $("#note").addEventListener("keydown", e => {
   if (e.key === "Escape") { e.target.blur(); e.preventDefault(); }
@@ -447,8 +518,15 @@ $("#note").addEventListener("keydown", e => {
   e.stopPropagation();
 });
 document.addEventListener("keydown", e => {
-  if (e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT" || e.ctrlKey || e.metaKey || e.altKey || !cur) return;
-  const k = e.key.toLowerCase(), E = cur.entries;
+  if (e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "f" || k === "r") {   // these work on an empty list too
+    if (k === "f") setKind(KINDS[(KINDS.findIndex(x => x[0] === kind) + 1) % KINDS.length][0]);
+    else $("#reload").onclick();
+    e.preventDefault(); return;
+  }
+  if (!cur) return;
+  const E = cur.entries;
   if (k === " ") togglePlay();
   else if (k >= "1" && k <= "9") { const n = +k - 1; if (n < E.length) switchTo(n); }
   else if (k === "x") $("#ab").onclick();
@@ -469,7 +547,9 @@ document.addEventListener("keydown", e => {
   else return;
   e.preventDefault();
 });
-loadList();
+// where to start: the group in the address (#id, kept up to date while moving) or the last one seen
+function startId() { return decodeURIComponent(location.hash.slice(1)) || localStorage.getItem(LS_POS) || null; }
+loadList(startId());
 </script>
 </body>
 </html>
