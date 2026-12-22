@@ -314,7 +314,11 @@ A blacklight terrarium at night: night violet, neon-tube light, glass. Code in
   tick (pitch varies ±6 %; on key repeat a softer purr, at most every 75 ms), confirm
   (glass ping), back (softer, lower ping), random (a run of rising ticks over a buzz),
   connect (a neon tube buzzing on, then a ping: a mic or phone appears; also the start
-  splash's sign, whose flicker follows the buzz), spark (new highscore). Results:
+  splash's sign, whose flicker follows the buzz), spark (new highscore), deny ("can't do
+  that": two muted, low taps a minor third apart, E♭4 then C4, 100 ms apart, the second
+  softer and longer; each a sine with a faint octave that bends down ~7 % into its pitch
+  over 30 ms, through a 900 Hz low-pass, 5 ms attack and a 75 / 110 ms decay: a dull tap
+  on glass, no buzz, no noise, so it never sounds like "connect"). Results:
   `startCountUp(seconds, rank, race?)` climbs a pentatonic ladder over a soft rising
   hum, in the race one step per 1,000 points of the leading score with a soft low knock
   when another player's tube stops (without `race`: 3 + rank steps), then `resolve(rank)` lands on a chord that grows with the rank (two notes
@@ -336,8 +340,39 @@ A blacklight terrarium at night: night violet, neon-tube light, glass. Code in
   (duet parts) and while paused (the song is stopped, its mic frames map to no song time).
   Resuming or restarting pings only when no note sounds there or starts within 1.5 s, so
   a tail never reaches a scored note; the title sign plays despite the gate
-  (`sfx.playDespite("sing", "connect")`, only with no note within 2 s). There is no
-  "can't do that" sound.
+  (`sfx.playDespite("sing", "connect")`, only with no note within 2 s).
+- "Can't do that": `refuse()` in `ui-sounds.ts` is the one way to say an input was refused
+  or cannot do anything. Called while a key is handled it plays "deny" instead of the key's
+  usual sound; called from a click handler it replaces the click's sound; called later (an
+  answer from the server) it just plays. Thinned in `sfx.ts`: presses less than 180 ms
+  apart sound once, and a held key refuses once (its repeats stay silent while they keep
+  coming less than 600 ms apart). Same level setting and blocks as every sound, so never
+  while a song plays or during calibration. A click on a disabled control refuses too.
+  Used for: Enter (or a second click) on an unplayable song, and Enter with a search that
+  finds nothing / an empty library; Ctrl+R with no songs in the list, or when no playable
+  song is found (after the shuffle sound); Ctrl+O when the library has no origins; Ctrl+U
+  with no update shown; Ctrl+A with no song focused, an unplayable song, or the server
+  refusing it (already queued, limits); Ctrl+N with an empty queue (song select, and on
+  results when the queue is on); in the queue list Enter or Backspace with nothing there
+  (an empty queue, Backspace on "Clear queue") and Shift+↑/↓ that cannot move the entry;
+  Settings ←/→ (or ‹ ›) where nothing changes (a value at its limit, links, actions, the
+  song count), Song folder when the library is fixed or a folder is being opened, the
+  server refusing a folder, Rescan while one runs or with no library; Microphones ←/→
+  where nothing changes (players 1 or 4, difficulty Easy/Hard, the only microphone
+  choice, latency at ±limit, channel at its end), ←/→ on a name or Calibrate, Tab with
+  one player inside a card, Calibrate with no connected microphone (no test tones then;
+  the panel says "No connected microphone."); the song folder picker: a folder refused,
+  "Try again" that still cannot open it, a folder with no songs, Enter/Esc/clicks while
+  a folder is being opened; Preview sounds ←/→ at Off / Normal.
+  Deliberately not: the end of a list or menu (↑/↓/←/→/Page/Home/End there keep their
+  tick, as before: a "no" on every list end would nag), typing and Backspace in the
+  search, keys a screen does not use at all, the queue keys while the queue is off,
+  Ctrl+L with an empty queue (it opens the list, which shows the guests' QR code), Ctrl+O
+  with a single origin (it still filters: songs without an origin drop out), the sing
+  screen (nothing is refused there while the song plays; Enter with nothing to skip stays
+  silent; paused, Enter belongs to the menu), the results preview (its keys play results
+  sounds), and the phone page (it has no interface sounds). Starting a song with no
+  microphone is allowed (results show "no mic"), so it is not refused.
 
 Effects (setting *Effects*: off / subtle / full):
 

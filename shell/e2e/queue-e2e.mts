@@ -453,6 +453,15 @@ async function main(): Promise<void> {
     await waitFor(game, "window.ugQueue.view.now_playing === null && window.ugQueue.view.entries.length === 0", 5000);
     v = await gq();
     check(v.now_playing === null && v.entries.length === 0, "a quit song is removed (not requeued)", v);
+    // Ctrl+N with nothing queued: refused ("can't do that" sound, theme/ui-sounds.ts), song select stays.
+    const n0 = (await game.evaluate("window.ugSfx.playedCount")) as number;
+    await game.keyboard.press("Control+N");
+    await sleep(300);
+    const { all, count } = (await game.evaluate("({ all: window.ugSfx.played.slice(), count: window.ugSfx.playedCount })")) as { all: string[]; count: number };
+    const refused = count === n0 ? [] : all.slice(-(count - n0));
+    const stays = await game.evaluate("window.ugApp.current === window.ugApp.select");
+    if (n0 > 0) check(JSON.stringify(refused) === '["deny"]' && stays, "Ctrl+N with an empty queue is refused (deny sound, song select stays)", { refused, stays });
+    else check(!!stays, "Ctrl+N with an empty queue does nothing (audio not running: sound not checked)");
 
     // A game UI reload mid-song puts the song back in front; the queue lives on the server.
     const titleB3 = await anna.add(SONG_B3);

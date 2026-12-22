@@ -6,6 +6,7 @@
 import type { QueueEntry } from "@ultragecko/pitch/queue.ts";
 import type { InputEvent } from "../input";
 import { addInputLayer, type Screen } from "../screens/screen";
+import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
 import type { QueueClient } from "./client";
 import { KEYS } from "./keys";
@@ -112,6 +113,10 @@ export class Handoff {
     }
     if (this.counting) {
       this.cancel();
+      return true;
+    }
+    if (e.action === "queueNext") {
+      refuse(); // nothing queued
       return true;
     }
     return false;

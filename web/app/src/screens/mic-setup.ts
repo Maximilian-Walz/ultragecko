@@ -27,6 +27,7 @@ import { SILENCE_LEVEL, type MicInfo } from "../mics/types";
 import { PLAYER_COLORS } from "../sing/players";
 import { playerLook, shapeSvg } from "../theme/geckos";
 import { sfx } from "../theme/sfx";
+import { refuse } from "../theme/ui-sounds";
 import { DIFFICULTIES, MIC_OFFSET_LIMIT_MS, NAME_MAX, settings, type MicChannels } from "../settings";
 import { h } from "../ui/dom";
 import { glassScroll } from "../ui/glass-scroll";
@@ -284,6 +285,13 @@ export class MicSetupScreen implements Screen {
     this.render();
   }
 
+  /** ←/→ (or ‹ ›): adjusts a value; refused where nothing changes (a value at its limit, one choice only). */
+  private change(item: Item, dir: number, fine: boolean): void {
+    const before = JSON.stringify(settings.value) + this.showAll;
+    this.adjust(item, dir, fine);
+    if (JSON.stringify(settings.value) + this.showAll === before) refuse();
+  }
+
   private adjust(item: Item, dir: number, fine: boolean): void {
     const s = settings.value;
     switch (item.kind) {
@@ -349,6 +357,18 @@ export class MicSetupScreen implements Screen {
   }
 
   // --- calibration -----------------------------------------------------------------------
+
+  /** Enter (or a click) on Calibrate: refused with no connected microphone (no test tones then). */
+  private startCalibration(): void {
+    if (this.calib) return;
+    if (!this.pickable().some((m) => m.connected)) {
+      refuse();
+      this.calibResults = []; // "No connected microphone."
+      this.render();
+      return;
+    }
+    void this.calibrate();
+  }
 
   /** Runs the latency calibration for every connected mic. `atCtxTime`: aligned start (tests). */
   calibrate(atCtxTime?: number): Promise<CalibrationResult[]> {
@@ -423,9 +443,9 @@ export class MicSetupScreen implements Screen {
       h(
         "span",
         "settings-value",
-        h("button", { class: "arrow", tabindex: -1, onclick: (e: Event) => (e.stopPropagation(), this.adjust(it, -1, false)) }, "‹"),
+        h("button", { class: "arrow", tabindex: -1, onclick: (e: Event) => (e.stopPropagation(), this.change(it, -1, false)) }, "‹"),
         h("span", "value-text", value),
-        h("button", { class: "arrow", tabindex: -1, onclick: (e: Event) => (e.stopPropagation(), this.adjust(it, 1, false)) }, "›"),
+        h("button", { class: "arrow", tabindex: -1, onclick: (e: Event) => (e.stopPropagation(), this.change(it, 1, false)) }, "›"),
       );
     // Value controls show ‹ › (←/→ change them); text fields (names) do not.
     const field = (it: Item, label: string, value: HTMLElement | string, extra?: HTMLElement | null, withArrows = true) =>
@@ -494,7 +514,7 @@ export class MicSetupScreen implements Screen {
       {
         class: `mic-action${isFocused({ kind: "calibrate" }) ? " focused" : ""}`,
         "data-sfx": "confirm",
-        onclick: () => void this.calibrate(),
+        onclick: () => this.startCalibration(),
       },
       h("strong", {}, calibrating ? "Calibrating…" : "Calibrate latency"),
       h("span", {}, "Plays short test tones through the speakers; every connected mic measures its delay."),
@@ -769,14 +789,17 @@ export class MicSetupScreen implements Screen {
         this.moveV(1);
         return true;
       case "tab":
-        return this.switchPlayer(e.fine ? -1 : 1);
+        // One player: no other card to switch to.
+        if (!this.switchPlayer(e.fine ? -1 : 1)) refuse();
+        return true;
       case "left":
       case "right":
-        // Names and the calibrate button have no value: ←/→ do nothing there.
-        if (it.kind !== "name" && it.kind !== "calibrate") this.adjust(it, e.action === "left" ? -1 : 1, e.fine);
-        return it.kind !== "name" && it.kind !== "calibrate";
+        // Names and the calibrate button have no value: ←/→ are refused there.
+        if (it.kind !== "name" && it.kind !== "calibrate") this.change(it, e.action === "left" ? -1 : 1, e.fine);
+        else refuse();
+        return true;
       case "confirm":
-        if (it.kind === "calibrate" || it.kind === "offset" || it.kind === "channel") void this.calibrate();
+        if (it.kind === "calibrate" || it.kind === "offset" || it.kind === "channel") this.startCalibration();
         else if (it.kind === "showAll") this.toggleShowAll();
         // Enter on a name finishes it: on to the microphone.
         else if (it.kind === "name") this.moveV(1);

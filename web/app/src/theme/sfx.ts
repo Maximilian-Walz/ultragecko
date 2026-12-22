@@ -1,6 +1,6 @@
 /**
  * Interface sounds, synthesised with Web Audio (no audio files): soft electric ticks,
- * glass-tube pings and neon buzz. Quiet and short, well under the preview music.
+ * glass-tube pings and neon buzz, and a muted low double tap for "can't do that". Quiet and short, well under the preview music.
  *
  * Never while singing or calibrating: live microphones would pick them up as pitch. The
  * calibration blocks them (`block()`); the sing screen gates them (`gate()`: blocked while
@@ -11,12 +11,19 @@
 import { audioContext } from "../playback/clock";
 import { settings } from "../settings";
 
-export type SoundName = "move" | "confirm" | "back" | "random" | "connect" | "spark";
+export type SoundName = "move" | "confirm" | "back" | "random" | "connect" | "spark" | "deny";
 
 /** Master gain per level; every sound peaks at about this (subtle ≈ −30 dBFS). */
 const LEVEL = { off: 0, subtle: 0.032, normal: 0.07 } as const;
 /** Holding a key: at most one (softer) tick per this many ms, a light purr. */
 const REPEAT_GAP_MS = 75;
+/**
+ * "Can't do that" ("deny"): presses closer together than this sound once, and a held key
+ * refuses once: its repeats stay silent while they keep coming less than
+ * `DENY_HOLD_GAP_MS` apart (a key held into a limit still refuses once).
+ */
+const DENY_MIN_GAP_MS = 180;
+const DENY_HOLD_GAP_MS = 600;
 
 /** Timing of the results race (seconds from the start), for `startCountUp`. */
 export interface CountUpRace {
@@ -34,6 +41,7 @@ class Sfx {
   /** Blocks that depend on state: a reason blocks while its function returns true. */
   private gates = new Map<string, () => boolean>();
   private lastMove = 0;
+  private lastDenyAsk = -Infinity;
   /** The last sounds that started (newest last) and how many started in all (tests read them). */
   readonly played: SoundName[] = [];
   playedCount = 0;
@@ -138,6 +146,12 @@ class Sfx {
     const o = this.out();
     if (!o) return;
     const { ctx, bus } = o;
+    if (name === "deny") {
+      const now = performance.now();
+      const since = now - this.lastDenyAsk;
+      this.lastDenyAsk = now;
+      if (since < (repeat ? DENY_HOLD_GAP_MS : DENY_MIN_GAP_MS)) return;
+    }
     this.played.push(name);
     this.playedCount++;
     if (this.played.length > 40) this.played.shift();
@@ -181,11 +195,45 @@ class Sfx {
         this.tone(ctx, bus, t + 0.32, "sine", 2093, 0.35, 0.25, 0.004);
         return;
       }
+      case "deny":
+        // "Can't do that": two muted, low taps a minor third apart, the second lower and
+        // softer (a gentle "uh-uh"). Warm sines bending down a little, through a low-pass:
+        // a dull tap on glass, never a buzz.
+        this.tap(ctx, bus, t, 311.13, 0.7, 0.075);
+        this.tap(ctx, bus, t + 0.1, 261.63, 0.55, 0.11);
+        return;
       case "spark":
         for (let i = 0; i < 4; i++) this.click(ctx, bus, t + i * 0.035 + Math.random() * 0.02, 0.5, 4500, 0.018);
         this.tone(ctx, bus, t + 0.05, "sine", 2637, 0.55, 0.4, 0.003);
         this.tone(ctx, bus, t + 0.05, "sine", 2637 * 2.76, 0.12, 0.2, 0.002);
         return;
+    }
+  }
+
+  /** A dull, muted tap: a sine (and a faint octave) bending down to `freq`, low-passed. */
+  private tap(ctx: AudioContext, dest: AudioNode, at: number, freq: number, amp: number, decay: number): void {
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 900;
+    lp.Q.value = 0.5;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(amp, at + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.005 + decay);
+    lp.connect(g).connect(dest);
+    for (const [mul, level] of [
+      [1, 1],
+      [2, 0.18],
+    ]) {
+      const o = ctx.createOscillator();
+      const og = ctx.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(freq * mul * 1.07, at);
+      o.frequency.exponentialRampToValueAtTime(freq * mul, at + 0.03);
+      og.gain.value = level;
+      o.connect(og).connect(lp);
+      o.start(at);
+      o.stop(at + decay + 0.03);
     }
   }
 

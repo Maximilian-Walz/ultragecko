@@ -7,6 +7,7 @@ import type { InputEvent } from "../input";
 import { settings } from "../settings";
 import { END_TITLES, HIBERNATING } from "../theme/ranks";
 import { sfx } from "../theme/sfx";
+import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
 import type { Screen } from "./screen";
 
@@ -57,6 +58,7 @@ export class SoundPreviewScreen implements Screen {
       },
       { label: "Confirm", note: "glass ping", play: () => sfx.play("confirm") },
       { label: "Back", note: "softer, lower ping", play: () => sfx.play("back") },
+      { label: "Can't do that", note: "muted low double tap: a refused key or click", play: () => sfx.play("deny") },
       { label: "Random song", note: "rising ticks over a buzz", play: () => sfx.play("random") },
       { label: "Connect", note: "a mic or phone appears", play: () => sfx.play("connect") },
       { label: "New highscore", note: "spark", play: () => sfx.play("spark") },
@@ -121,7 +123,9 @@ export class SoundPreviewScreen implements Screen {
 
   private setLevel(dir: number): void {
     const i = LEVELS.indexOf(settings.value.uiSounds);
-    settings.update({ uiSounds: LEVELS[Math.max(0, Math.min(LEVELS.length - 1, i + dir))] });
+    const next = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, i + dir))];
+    if (next === settings.value.uiSounds) return refuse(); // already Off / Normal
+    settings.update({ uiSounds: next });
     sfx.play("move");
   }
 

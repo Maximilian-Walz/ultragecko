@@ -8,6 +8,7 @@
 import { api, ApiError, type LibraryInfo } from "../api";
 import type { InputEvent } from "../input";
 import { chooseFolder, FOLDER_HINT } from "../library";
+import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
 import type { Screen } from "./screen";
 
@@ -122,7 +123,7 @@ export class LibraryPickerScreen implements Screen {
   }
 
   private activate(): void {
-    if (this.busy) return;
+    if (this.busy) return refuse(); // a folder is being opened
     this.choices[this.index]?.run();
   }
 
@@ -145,13 +146,15 @@ export class LibraryPickerScreen implements Screen {
     try {
       this.info = await request();
     } catch (e) {
-      // The folder was refused: keep the screen, say why.
+      // The folder was refused: keep the screen, say why (and the refusal sound).
+      refuse();
       this.refused = e instanceof ApiError ? e.message : String(e);
     }
     this.busy = false;
     this.setStatus("");
     this.render();
     if (this.info.status === "ready") this.waitForSongs();
+    else if (!this.refused) refuse(); // tried again: still cannot be opened
   }
 
   /** The library is open: go on as soon as it has songs; stay if its scan finds none. */
@@ -169,6 +172,7 @@ export class LibraryPickerScreen implements Screen {
     } else {
       this.setStatus("");
       this.render(); // "No songs in this folder"
+      refuse();
       return;
     }
     this.pollTimer = window.setTimeout(() => {
@@ -200,6 +204,7 @@ export class LibraryPickerScreen implements Screen {
         return true;
       case "back":
         if (!this.busy) this.cb.onQuit();
+        else refuse();
         return true;
       default:
         return false;

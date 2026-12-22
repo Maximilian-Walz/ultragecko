@@ -15,6 +15,7 @@ import type { InputEvent } from "../input";
 import { addInputLayer, type Screen } from "../screens/screen";
 import { SingScreen } from "../screens/sing";
 import { settings } from "../settings";
+import { refuse } from "../theme/ui-sounds";
 import { QueueApiError, QueueClient } from "./client";
 import { Handoff } from "./handoff";
 import { QueueIndicator, QueueManager } from "./indicator";
@@ -150,11 +151,16 @@ function pushSeats(): void {
 function singNext(app: QueueApp): void {
   const next = queue.next();
   if (next) app.singQueued(next);
+  else refuse(); // the queue is empty
 }
 
 async function addFocused(song: SongSummary | null, indicator: QueueIndicator): Promise<void> {
-  if (!song) return;
+  if (!song) {
+    refuse();
+    return;
+  }
   if (!song.playable) {
+    refuse();
     indicator.flash("This song can't be played", "error");
     return;
   }
@@ -162,6 +168,7 @@ async function addFocused(song: SongSummary | null, indicator: QueueIndicator): 
     await queue.add(song.id);
     indicator.flash(`Added: ${song.title}`);
   } catch (e) {
+    refuse(); // e.g. already queued, or the guest limit (the answer comes after the key's ping)
     indicator.flash(e instanceof QueueApiError ? e.message.charAt(0).toUpperCase() + e.message.slice(1) : String(e), "error");
   }
 }

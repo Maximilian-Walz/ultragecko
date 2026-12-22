@@ -94,6 +94,7 @@ const CTRL_ACTIONS: Record<string, Action> = {
 
 let target: InputHandler | null = null;
 let handledHook: ((e: InputEvent) => void) | null = null;
+let dispatching: InputEvent | null = null;
 
 /** Routes input to `h` (the active screen). */
 export function setInputTarget(h: InputHandler | null): void {
@@ -106,9 +107,20 @@ export function onHandled(fn: (e: InputEvent) => void): void {
 }
 
 export function dispatch(e: InputEvent): boolean {
-  const done = target?.handleInput(e) ?? false;
-  if (done) handledHook?.(e);
-  return done;
+  const outer = dispatching;
+  dispatching = e;
+  try {
+    const done = target?.handleInput(e) ?? false;
+    if (done) handledHook?.(e);
+    return done;
+  } finally {
+    dispatching = outer;
+  }
+}
+
+/** The input being handled right now (null outside `dispatch`, e.g. in a click handler). */
+export function currentInput(): InputEvent | null {
+  return dispatching;
 }
 
 export function dispatchRelease(action: Action): void {

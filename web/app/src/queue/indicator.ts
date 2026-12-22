@@ -7,6 +7,7 @@ import { api } from "../api";
 import type { InputEvent } from "../input";
 import { mics } from "../mics/manager";
 import type { SoundName } from "../theme/sfx";
+import { refuse } from "../theme/ui-sounds";
 import { h, hueOf, initials } from "../ui/dom";
 import type { QueueClient } from "./client";
 import { KEYS } from "./keys";
@@ -254,7 +255,7 @@ export class QueueManager {
         this.clearArmed = false;
         void this.client.clear();
       }
-    }
+    } else refuse(); // the queue is empty
   }
 
   /** The interface sound for the input just handled (theme/ui-sounds.ts); undefined: the usual one. */
@@ -270,13 +271,14 @@ export class QueueManager {
       case "down": {
         const dir = e.action === "up" ? -1 : 1;
         if (e.fine && focused) {
-          // Shift: move the entry.
+          // Shift: move the entry (not past either end).
           const to = this.index + dir;
           if (to >= 0 && to < entries.length) {
             this.index = to;
             void this.client.move(focused.id, to);
-          }
-        } else this.index = Math.max(0, Math.min(this.rows() - 1, this.index + dir));
+          } else refuse();
+        } else if (e.fine) refuse(); // nothing to move (the Clear row, an empty queue)
+        else this.index = Math.max(0, Math.min(this.rows() - 1, this.index + dir));
         break;
       }
       case "home":
@@ -287,6 +289,7 @@ export class QueueManager {
         break;
       case "backspace":
         if (focused) void this.client.remove(focused.id);
+        else refuse(); // the Clear row or an empty queue: nothing to remove
         this.sound = focused ? "back" : null;
         break;
       case "confirm":

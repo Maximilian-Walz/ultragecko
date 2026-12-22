@@ -24,6 +24,7 @@ import { PreviewPlayer } from "../select/preview";
 import { SongList } from "../select/song-list";
 import { settings } from "../settings";
 import type { SoundName } from "../theme/sfx";
+import { refuse } from "../theme/ui-sounds";
 import { formatTime, h, hueOf, initials } from "../ui/dom";
 import type { Screen } from "./screen";
 
@@ -269,8 +270,12 @@ export class SongSelectScreen implements Screen {
     this.updateNote.replaceChildren(...(u ? [h("span", "update-text", `Update available: ${u.latest}`), h("kbd", {}, "Ctrl U")] : []));
   }
 
+  /** Ctrl+U (or a click on the note); refused when no update is shown. */
   private openUpdate(): boolean {
-    if (this.updateNote.hidden) return false;
+    if (this.updateNote.hidden) {
+      refuse();
+      return true;
+    }
     shell?.openReleasePage?.();
     return true;
   }
@@ -978,7 +983,10 @@ export class SongSelectScreen implements Screen {
   /** Picks a random playable song of the current list (search, origin filter and sort apply). */
   async random(): Promise<void> {
     const list = this.list;
-    if (!list?.loaded || list.total === 0) return;
+    if (!list?.loaded || list.total === 0) {
+      if (list?.loaded) refuse(); // nothing to pick from (still loading: nothing yet)
+      return;
+    }
     const token = ++this.shuffleToken;
     this.endHold();
     this.zone = "grid";
@@ -992,7 +1000,9 @@ export class SongSelectScreen implements Screen {
       if (s?.playable) pick = i;
     }
     if (pick === undefined) {
-      // Nothing playable found (e.g. a search of unplayable songs): just shake the button.
+      // Nothing playable found (e.g. a search of unplayable songs): shake the button (the
+      // refusal comes after the shuffle sound: the list was searched first).
+      refuse();
       this.randomBtn.classList.remove("shake");
       void this.randomBtn.offsetWidth;
       this.randomBtn.classList.add("shake");
@@ -1075,8 +1085,14 @@ export class SongSelectScreen implements Screen {
 
   private confirm(): void {
     const s = this.focused();
-    if (!s) return;
+    // No song (a search without results, an empty library) or one that cannot be sung; a
+    // tile whose page is still loading just does nothing yet.
+    if (!s) {
+      if (this.list?.loaded && this.list.total === 0) refuse();
+      return;
+    }
     if (!s.playable) {
+      refuse();
       const tile = this.tiles.get(this.focusIndex);
       tile?.classList.remove("shake");
       void tile?.offsetWidth;
@@ -1103,7 +1119,10 @@ export class SongSelectScreen implements Screen {
 
   /** Ctrl+O: all songs → each origin in turn → all songs. */
   private cycleOrigin(): void {
-    if (!this.origins.length) return;
+    if (!this.origins.length) {
+      refuse(); // no origins in this library: nothing to filter by
+      return;
+    }
     const i = this.origin === null ? -1 : this.origins.findIndex((o) => o.value === this.origin);
     this.setOrigin(this.origins[i + 1]?.value ?? null);
   }
@@ -1174,7 +1193,7 @@ export class SongSelectScreen implements Screen {
         return true;
       case "origin":
         this.cycleOrigin();
-        return this.origins.length > 0;
+        return true;
       case "update":
         return this.openUpdate();
     }

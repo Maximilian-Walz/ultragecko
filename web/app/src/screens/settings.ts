@@ -3,6 +3,7 @@ import { api, ApiError, type LibraryInfo } from "../api";
 import type { InputEvent } from "../input";
 import { chooseFolder, FOLDER_HINT, scanning, shortPath, songsText } from "../library";
 import { AV_OFFSET_LIMIT_MS, QUEUE_MAX_PER_GUEST_LIMIT, settings, type Settings } from "../settings";
+import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
 import type { Screen } from "./screen";
 
@@ -184,6 +185,17 @@ const items: Item[] = [
   ...ADVANCED_ITEMS,
 ];
 
+/**
+ * ←/→ (or ‹ ›) on a row: adjusts its value; refused where nothing changes (a value at its
+ * limit, a row with no value to change: links, actions, the song count).
+ */
+function change(item: Item, dir: number, fine: boolean): void {
+  if (item.link || item.action || item.info) return refuse();
+  const before = JSON.stringify(settings.value);
+  item.adjust(dir, fine);
+  if (JSON.stringify(settings.value) === before) refuse();
+}
+
 export class SettingsScreen implements Screen {
   readonly el: HTMLElement;
   private index = 0;
@@ -222,9 +234,9 @@ export class SettingsScreen implements Screen {
         h(
           "span",
           "settings-value",
-          h("button", { class: "arrow", tabindex: -1, onclick: () => item.adjust(-1, false) }, "‹"),
+          h("button", { class: "arrow", tabindex: -1, onclick: () => change(item, -1, false) }, "‹"),
           h("span", "value-text"),
-          h("button", { class: "arrow", tabindex: -1, onclick: () => item.adjust(1, false) }, "›"),
+          h("button", { class: "arrow", tabindex: -1, onclick: () => change(item, 1, false) }, "›"),
         ),
       ),
     );
@@ -272,8 +284,9 @@ export class SettingsScreen implements Screen {
   }
 
   private async changeFolder(): Promise<void> {
-    if (this.libBusy) return;
+    if (this.libBusy) return refuse();
     if (this.view.lib && !this.view.lib.can_change) {
+      refuse();
       this.view.libNote = "This library is fixed by the server and cannot be changed here.";
       this.render();
       return;
@@ -288,6 +301,7 @@ export class SettingsScreen implements Screen {
       this.view.libNote = null;
       this.onLibraryChanged();
     } catch (e) {
+      refuse(); // the server refused the folder (answered after Enter's ping)
       this.view.libNote = `Can't use that folder. ${e instanceof ApiError ? e.message : String(e)}`;
     }
     this.libBusy = false;
@@ -298,7 +312,8 @@ export class SettingsScreen implements Screen {
   }
 
   private async rescan(): Promise<void> {
-    if (this.view.lib?.status !== "ready" || scanning(this.view.lib)) return;
+    // No library open, or a scan already running.
+    if (this.view.lib?.status !== "ready" || scanning(this.view.lib)) return refuse();
     try {
       await api.rescan();
       this.view.libNote = null;
@@ -338,14 +353,13 @@ export class SettingsScreen implements Screen {
         return true;
       case "left":
       case "right":
-        if (items[this.index].link || items[this.index].action) return true;
-        items[this.index].adjust(e.action === "left" ? -1 : 1, e.fine);
+        change(items[this.index], e.action === "left" ? -1 : 1, e.fine);
         return true;
       case "confirm": {
         const item = items[this.index];
         if (item.link) this.open(item.link);
         else if (item.action) this.run(item.action);
-        else item.adjust(1, false);
+        else change(item, 1, false);
         return true;
       }
       case "back":

@@ -70,6 +70,21 @@ async function search(page: Page, text: string): Promise<void> {
   await sleep(700);
 }
 
+/** Interface sounds that start while `fn` runs (theme/sfx.ts log); null: audio is not running yet. */
+async function soundsOf(page: Page, fn: () => Promise<void>): Promise<string[] | null> {
+  const n = (await page.evaluate("window.ugSfx.playedCount")) as number;
+  await fn();
+  const { all, count } = (await page.evaluate("({ all: window.ugSfx.played.slice(), count: window.ugSfx.playedCount })")) as { all: string[]; count: number };
+  if (n === 0 && count === 0) return null;
+  return count === n ? [] : all.slice(-(count - n));
+}
+
+/** Checks a "can't do that" refusal: exactly one "deny" (skipped while audio is not running). */
+function checkDenied(sounds: string[] | null, what: string, extra: Record<string, unknown> = {}): void {
+  if (sounds === null) console.log(`      audio not running: ${what} not checked`);
+  else check(JSON.stringify(sounds) === '["deny"]', `${what}: refused (deny sound only)`, { sounds, ...extra });
+}
+
 /** Builds the legacy-video fixture library; returns its root and the song's search text. */
 function legacyFixture(root: string): string {
   const src = path.join(path.resolve(library!), LEGACY_FOLDER);
@@ -792,6 +807,11 @@ async function main(): Promise<void> {
     await step(["ArrowUp"], (f) => f.label === "Players", "↑ on Players stays there");
     await step(["ArrowLeft"], (f) => f.label === "Players", "← back to 1 player");
     check((await page.evaluate("window.ugSettings.value.players")) === 1, "← on Players sets 1 player");
+    const minPlayers = await soundsOf(page, async () => {
+      await page.keyboard.press("ArrowLeft");
+      await sleep(250);
+    });
+    checkDenied(minPlayers, "← on Players at 1", { players: await page.evaluate("window.ugSettings.value.players") });
     await page.keyboard.press("Escape");
     await sleep(500);
     check((await page.evaluate(screenName)) === "select", "back to song select");
@@ -802,6 +822,25 @@ async function main(): Promise<void> {
     const blocked = await page.evaluate("document.querySelector('.detail-blocked')?.textContent");
     check(!!blocked, "unplayable song shows the reason", blocked ?? "none");
     await shot(page, "03-unplayable");
+    // "Can't do that" (theme/ui-sounds.ts): Enter on the unplayable song; Enter and Ctrl+R
+    // with a search that finds nothing.
+    const unplayable = await soundsOf(page, async () => {
+      await page.keyboard.press("Enter");
+      await sleep(300);
+    });
+    checkDenied(unplayable, "Enter on an unplayable song", { screen: await page.evaluate(screenName) });
+    check((await page.evaluate(screenName)) === "select", "Enter on an unplayable song stays on song select");
+    await search(page, "zzqx no such song");
+    const noResults = await soundsOf(page, async () => {
+      await page.keyboard.press("Enter");
+      await sleep(300);
+    });
+    checkDenied(noResults, "Enter on a search without results", { total: await page.evaluate("window.ugApp.select.list?.total") });
+    const noRandom = await soundsOf(page, async () => {
+      await page.keyboard.press("Control+R");
+      await sleep(300);
+    });
+    checkDenied(noRandom, "Ctrl+R on an empty list");
 
     await previews(page);
 
@@ -809,6 +848,14 @@ async function main(): Promise<void> {
     await page.keyboard.press("F10");
     await sleep(400);
     check((await page.evaluate(screenName)) === "settings", "F10 opens settings");
+    // ← on "Song folder" (an action, no value to change): refused.
+    checkDenied(
+      await soundsOf(page, async () => {
+        await page.keyboard.press("ArrowLeft");
+        await sleep(250);
+      }),
+      "← on Settings → Song folder",
+    );
     const avRow = (await page.evaluate("[...document.querySelectorAll('.settings-row .settings-label')].findIndex(e => e.textContent === 'A/V offset')")) as number;
     for (let k = 0; k < avRow; k++) await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowRight");

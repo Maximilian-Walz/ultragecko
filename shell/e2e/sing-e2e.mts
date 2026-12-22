@@ -1050,13 +1050,18 @@ async function outroTest(page: Page, q: string, l: string, r: string): Promise<v
     requestAnimationFrame(f);
   })()`);
   await sleep(1000);
-  // Enter near the last notes: nothing to skip, and no sound while the song plays.
+  // Enter near the last notes: nothing to skip, and no sound while the song plays; neither
+  // for keys that are refused elsewhere (no "can't do that" sound while singing).
   const s0 = await sfxCount(page);
+  for (const k of ["Enter", "ArrowUp", "Tab", "Backspace", "Control+R", "Control+N", "Control+O", "Control+U"]) {
+    await page.keyboard.press(k);
+    await sleep(60);
+  }
   await page.keyboard.press("Enter");
   await sleep(400);
   const playing = (await page.evaluate("({ state: window.ugApp.current.state, practice: window.ugApp.current.practice })")) as { state: string; practice: boolean };
   const quiet = await sfxSince(page, s0);
-  check(playing.state === "playing" && !playing.practice && quiet.length === 0, "Enter with nothing to skip: the song plays on, silently", { ...playing, sounds: quiet });
+  check(playing.state === "playing" && !playing.practice && quiet.length === 0, "Enter with nothing to skip (and other keys): the song plays on, silently (no refusal sound)", { ...playing, sounds: quiet });
   const shown = await waitFor(page, "window.__outro.firstAt !== null", 12_000);
   const st = (await page.evaluate("window.__outro")) as { firstAt: number | null; text: string | null; overlap: number };
   check(!!shown && st.text === "Enter Skip outro" && st.firstAt! >= last + 2400 && st.firstAt! < last + 3200, "Skip outro shows 2.5 s after the last note", { ...st, last });
