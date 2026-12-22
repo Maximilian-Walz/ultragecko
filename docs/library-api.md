@@ -87,7 +87,45 @@ read-only view of the library (search, song summary, cover image) under
   its songs are kept. The root is reported as unavailable, both in
   `ScanReport.unavailable_libraries` and as `available: false` in the stats.
 - **The index is a cache.** Deleting it is always safe. A schema change
-  rebuilds it on the next start.
+  rebuilds it on the next start, except where an upgrade in place is known:
+  the index of 0.1.0 (schema 4) gains the loudness columns and keeps
+  everything else, so no full rescan is needed.
+
+### Loudness
+
+After every background scan (`serve`, not `ultragecko scan`) the server
+measures the loudness of each audio file that is new or changed since it was
+last measured (keyed by the file's size and mtime, like the codec sniff), so
+the game can play every song at about the same volume:
+
+- **What:** integrated loudness per ITU-R BS.1770-4 / EBU R128 (K-weighting,
+  400 ms blocks, gates at −70 LUFS and −10 LU) and the true peak (4×
+  oversampled, dBTP), over the whole file (at most its first 20 minutes). A
+  mono file counts as dual mono, since both speakers play it. The server
+  decodes the files itself with pure-Rust decoders (no ffmpeg needed): MP3,
+  AAC-LC and HE-AAC (in MP4/M4A or ADTS), Vorbis, Opus (Ogg, WebM), FLAC and
+  PCM WAV, also when an MP4 or WebM file carries video. A file whose decoding
+  breaks off at a damaged stretch is measured up to there if that is at least
+  30 s. Files it cannot decode (most MP3-inside-WAV files, MPEG Layer I/II,
+  badly damaged files) and silent or shorter-than-0.4 s files get no
+  measurement; such songs play unchanged (1,359 of the 1,361 test songs are
+  measured).
+  ReplayGain, `R128_*` and iTunes Sound Check tags are ignored: the
+  measurement is the same for every format and authoritative.
+- **When:** in the background, a quarter of the logical CPUs (1 to 3
+  threads) at low priority (Linux: nice 10 per thread; Windows: lowest
+  thread priority), one file per thread at a time. It waits while a song is
+  being sung (the game reports songs it starts and ends to the queue,
+  `POST`/`DELETE /api/v1/queue/playing`) and stops when the library is
+  switched or the server shuts down; what was measured is kept, the rest is
+  done after the next scan. Each result is written as it comes, so songs
+  gain their measurement one by one. Progress is in the scan status
+  (`loudness`, below). On the test library of 1,361 songs the first pass
+  takes 5.6 minutes with 3 threads (`docs/performance.md`); later passes
+  only measure new or changed files.
+- **Where:** `loudness_lufs` and `peak_db` in every `SongSummary` (and so in
+  the song detail and queue entries); the game turns them into a playback
+  gain (`web/app/src/playback/loudness.ts`, `docs/game-ui.md`).
 
 ### Song ids
 
@@ -195,10 +233,16 @@ Response, `Page<SongSummary>`:
     "preview_start_ms": 12250.0, "notes_end_ms": 4000.0,
     "problems": {"errors": 0, "warnings": 0, "missing_media": 5},
     "library_id": 1, "path": "A/clean_modern.txt", "added_at": 1797593328,
-    "audio_codec": "mp3", "needs_conversion": false
+    "audio_codec": "mp3", "needs_conversion": false,
+    "loudness_lufs": -11.4, "peak_db": 0.8
   }]
 }
 ```
+
+`loudness_lufs` is the audio file's integrated loudness in LUFS and `peak_db`
+its true peak in dBTP (above 0 for clipped masters), both measured by the
+server after a scan (see "Loudness" above); both are `null` until the file
+was measured, and stay `null` when it cannot be decoded or is silent.
 
 `origins` lists whose library a song came from when libraries were merged
 with `ultragecko library apply` (see below): the comma-separated values of
@@ -361,11 +405,16 @@ header.
 ```json
 {"running": true, "phase": "parsing", "started_at": 1797593328,
  "files_found": 5000, "to_parse": 5000, "parsed": 1234,
- "last": null, "last_error": null}
+ "last": null, "last_error": null,
+ "loudness": {"running": false, "total": 0, "done": 0}}
 ```
 
 - `phase` is `idle`, `walking`, `parsing`, `writing` or `finishing`.
 - `last` is the `ScanReport` of the last finished scan.
+- `loudness` is the loudness measurement that follows a scan: `running`,
+  `total` (audio files this pass measures; one per file, so songs sharing an
+  audio file count once) and `done` (measured or found unmeasurable). The
+  game shows "Measuring loudness: 312 of 1,339" in Settings while it runs.
 
 `ScanReport` has these fields:
 

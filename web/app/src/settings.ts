@@ -77,6 +77,11 @@ export interface Settings {
   previewVolume: number;
   /** Song select preview muted (Ctrl+M / toolbar); nothing is fetched while muted. */
   previewMuted: boolean;
+  /**
+   * Even out song volume: songs (and their previews and replays) play at about the same
+   * loudness, from the server's measurement (playback/loudness.ts). Applies from the next song.
+   */
+  evenVolume: boolean;
   /** Always four slots; the first `players` are in the game. */
   slots: PlayerSlot[];
   mics: Record<string, MicSettings>;
@@ -107,6 +112,7 @@ export const defaults: Settings = {
   players: 1,
   previewVolume: 0.7,
   previewMuted: false,
+  evenVolume: true,
   slots: [1, 2, 3, 4].map((n) => ({ name: `Player ${n}`, mic: null, difficulty: "medium" as Difficulty })),
   mics: {},
   micChannels: {},
@@ -175,6 +181,7 @@ export function sanitize(raw: Record<string, unknown>): Settings {
     players: Math.round(clamp(num(raw.players, defaults.players), 1, 4)),
     previewVolume: clamp(num(raw.previewVolume, defaults.previewVolume), 0, 1),
     previewMuted: raw.previewMuted === true,
+    evenVolume: typeof raw.evenVolume === "boolean" ? raw.evenVolume : defaults.evenVolume,
     slots: sanitizeSlots(raw.slots),
     mics: sanitizeMics(raw.mics),
     micChannels: Object.fromEntries(

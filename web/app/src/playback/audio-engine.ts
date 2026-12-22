@@ -37,6 +37,11 @@
  * position and the format is decoded whole for the rest of the session. Positions the
  * head does not reach (a seek far ahead, a resume) wait for the whole buffer; formats not
  * known to work, short songs and failures decode the whole file first, as before.
+ *
+ * Volume (`setGain`, the song's loudness gain, playback/loudness.ts): every source plays
+ * through one GainNode in front of `output`, so the head and the whole buffer get the same
+ * gain and the hand-over stays seamless. It only scales samples: the clock, the scheduling
+ * and the microphones are not involved. Set between songs, never during one.
  */
 import { exactFrame, exactNearestFrame, firstDifference, HEAD_CODECS, HEAD_MAX_SHARE, HEAD_MIN_AHEAD_MS, HEAD_TAIL_GUARD_S, headBytes, id3v2Size } from "./head";
 
@@ -127,8 +132,12 @@ function abortError(): Error {
 
 export class AudioEngine implements SongClock {
   readonly ctx: AudioContext;
-  /** Where songs are played to (tests put a recorder in between). */
+  /** Where songs are played to, after the gain (tests put a recorder in between). */
   output: AudioNode;
+  /** The song's gain node (created on first use, connected to `output`). */
+  private gainNode: GainNode | null = null;
+  private gainOutput: AudioNode | null = null;
+  private _gain = 1;
   /** The whole song, once decoded. */
   private full: AudioBuffer | null = null;
   /** The song's first part while the whole decodes, with its trusted length in frames. */
@@ -176,6 +185,28 @@ export class AudioEngine implements SongClock {
 
   get playing(): boolean {
     return this._playing;
+  }
+
+  /** The linear gain songs play at (1: unchanged). */
+  get gain(): number {
+    return this._gain;
+  }
+
+  /** Sets the song's gain (linear). Call before `play`; it applies to the whole song. */
+  setGain(gain: number): void {
+    this._gain = Number.isFinite(gain) && gain >= 0 ? gain : 1;
+    if (this.gainNode) this.gainNode.gain.value = this._gain;
+  }
+
+  /** The node sources connect to: the gain node, (re)connected to the current `output`. */
+  private sink(): AudioNode {
+    if (!this.gainNode || this.gainOutput !== this.output) {
+      this.gainNode?.disconnect();
+      this.gainNode = new GainNode(this.ctx, { gain: this._gain });
+      this.gainNode.connect(this.output);
+      this.gainOutput = this.output;
+    }
+    return this.gainNode;
   }
 
   /** The song's length; Infinity while only the head is decoded; 0 with nothing loaded. */
@@ -403,7 +434,7 @@ export class AudioEngine implements SongClock {
   private startSource(buf: AudioBuffer, startFrame: number, offsetFrame: number): void {
     const sr = this.ctx.sampleRate;
     const src = new AudioBufferSourceNode(this.ctx, { buffer: buf });
-    src.connect(this.output);
+    src.connect(this.sink());
     const isHead = buf === this.head;
     if (isHead) {
       // The head plays up to its trusted end at most; the hand-over normally comes long before.

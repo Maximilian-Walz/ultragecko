@@ -829,8 +829,10 @@ fn probe_audio(
             Some((*rowid, codec, key))
         })
         .collect();
+    // A changed file's loudness is stale: the loudness pass measures it again.
     let mut update = tx.prepare(
-        "UPDATE media SET codec = ?, probe_key = ? WHERE song_rowid = ? AND kind = 'audio'",
+        "UPDATE media SET codec = ?, probe_key = ?, loudness_lufs = NULL, loudness_peak_db = NULL,
+         loudness_note = NULL WHERE song_rowid = ? AND kind = 'audio'",
     )?;
     for (rowid, codec, key) in probed {
         update.execute(params![codec, key, rowid])?;
@@ -840,7 +842,7 @@ fn probe_audio(
 }
 
 /// The `"size:mtime_ns"` stamp of a file, or `None` if it cannot be read.
-fn file_stamp(path: &Path) -> Option<String> {
+pub(super) fn file_stamp(path: &Path) -> Option<String> {
     let m = std::fs::metadata(path).ok()?;
     let mtime = m
         .modified()

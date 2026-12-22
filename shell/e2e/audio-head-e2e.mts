@@ -16,12 +16,18 @@
  *    history gives for that frame, bit for bit, before, across and after the hand-over;
  *    also with pause/resume, restart and a seek past the head before the hand-over, with a
  *    head that runs out (stall), and the song clock must not step at the hand-over.
+ *    The song plays through the engine's gain ("Even out song volume", the song's loudness
+ *    gain): the expected samples are the whole decode's times that gain, rounded to float32
+ *    as the GainNode does; one run with the setting off checks gain 1 (unchanged samples).
  * 3. Quitting while the whole file still decodes: nothing is installed later, no errors.
+ * 5. Evening out: a quiet and a loud fixture (the same signal 12 dB apart) are sung with the
+ *    output recorded; with the setting on their output levels differ by less than 1 dB, with
+ *    it off by the original 12 dB.
  * 4. With `--all`, the head check of 1 for every song of `--library` (read only), counted
  *    by format: the evidence for which formats the quick start may use.
  *
  *   node e2e/audio-head-e2e.mts [--library DIR] [--all] [--limit N] [--real N]
- *       [--only formats,output,cases,quit] [--repeat N]
+ *       [--only formats,output,cases,quit,levels] [--repeat N]
  *   (pnpm audio-head-e2e …)
  *
  * --real N: also run the output test (2, plain start) on N songs per format of --library.
@@ -40,8 +46,8 @@ const given = opt("library");
 const ALL = flag("all");
 const LIMIT = Number(opt("limit", "0"));
 const REAL = Number(opt("real", given ? "1" : "0"));
-/** Sections to run (default all): formats, output, cases, quit. */
-const ONLY = (opt("only") ?? "formats,output,cases,quit").split(",");
+/** Sections to run (default all): formats, output, cases, quit, levels. */
+const ONLY = (opt("only") ?? "formats,output,cases,quit,levels").split(",");
 /** Repeats of each plain-start output test. */
 const REPEAT = Number(opt("repeat", "1"));
 
@@ -59,6 +65,10 @@ interface Fixture {
   head: boolean;
   seconds?: number;
   startMs?: number;
+  /** Extra ffmpeg audio filter (the level fixtures). */
+  filter?: string;
+  /** Not part of the per-format sections (formats, output). */
+  levelOnly?: boolean;
 }
 
 const FIXTURES: Fixture[] = [
@@ -79,7 +89,14 @@ const FIXTURES: Fixture[] = [
   { name: "mp3 in wav", file: "a.wav", args: ["-ar", "44100", "-c:a", "libmp3lame", "-b:a", "192k"], head: true },
   { name: "short song", file: "a.mp3", args: ["-ar", "44100", "-c:a", "libmp3lame", "-b:a", "192k"], head: false, seconds: 25 },
   { name: "late start", file: "a.mp3", args: ["-ar", "44100", "-c:a", "libmp3lame", "-b:a", "192k"], head: false, startMs: 60_000 },
+  // Section 5: the same signal 12 dB apart. The source measures about −17.7 LUFS with its
+  // true peak at −9.3 dBTP, so the quiet one (−23.7 LUFS) needs a +7.7 dB boost (within the
+  // +9 dB cap, peaks stay below −1 dBTP) and the loud one (−11.7 LUFS) a 4.3 dB cut.
+  { name: "level quiet", file: "a.mp3", args: ["-ar", "44100", "-c:a", "libmp3lame", "-b:a", "192k"], head: true, filter: "volume=-6dB", levelOnly: true },
+  { name: "level loud", file: "a.mp3", args: ["-ar", "44100", "-c:a", "libmp3lame", "-b:a", "192k"], head: true, filter: "volume=6dB", levelOnly: true },
 ];
+/** Level difference of the level fixtures (dB). */
+const LEVEL_GAP_DB = 12;
 
 /** A made-up UltraStar chart: one note every 2 s from 4 s on. */
 function chart(title: string, audio: string, seconds: number, startMs?: number): string {
@@ -117,7 +134,7 @@ function makeFixtures(dir: string): void {
       execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "nullsrc=s=520x520,geq=random(1)*255:128:128", "-frames:v", "1", "-c:v", "png", cover]);
       execFileSync("ffmpeg", ["-v", "error", "-y", "-i", src, "-i", cover, ...len, "-map", "0:a", "-map", "1:v", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "192k", "-c:v", "copy", "-id3v2_version", "3", "-disposition:v", "attached_pic", out]);
     } else {
-      execFileSync("ffmpeg", ["-v", "error", "-y", "-i", src, ...len, ...f.args, out]);
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-i", src, ...len, ...(f.filter ? ["-af", f.filter] : []), ...f.args, out]);
     }
     writeFileSync(path.join(d, `Head Test - ${f.name}.txt`), chart(f.name, f.file, f.seconds ?? 85, f.startMs));
   }
@@ -197,8 +214,10 @@ window.__ah = {
     // (seen: the frame where the source has stopped counted as inside its segment).
     const segs = engine.history.map((s) => ({ s0: Math.round(s.ctxStart * sr), s1: s.ctxEnd === Infinity ? Infinity : Math.round(s.ctxEnd * sr), p0: Math.round(s.songMs * sr / 1000) }));
     const data = [...Array(nch).keys()].map((c) => full.getChannelData(c));
-    const at = (p, c) => (p >= 0 && p < full.length ? data[Math.min(c, nch - 1)][p] : 0);
-    const r = { frames: 0, exact: 0, silent: 0, tail: 0, bad: 0, firstBad: null, from: rec.blocks.length ? rec.blocks[0].f : 0, to: 0, inSegments: 0 };
+    // The song's gain: a GainNode multiplies each float32 sample by its float32 gain.
+    const g = Math.fround(engine.gain);
+    const at = (p, c) => (p >= 0 && p < full.length ? (g === 1 ? data[Math.min(c, nch - 1)][p] : Math.fround(data[Math.min(c, nch - 1)][p] * g)) : 0);
+    const r = { frames: 0, exact: 0, silent: 0, tail: 0, bad: 0, firstBad: null, from: rec.blocks.length ? rec.blocks[0].f : 0, to: 0, inSegments: 0, gain: g, sumSq: 0 };
     // The worklet runs once per render quantum, so block n starts 128·n frames after block 0.
     // Its \`currentFrame\` is occasionally stale (measured: a label repeats and the next one
     // skips a quantum), so frames are counted, anchored at the label most blocks agree on.
@@ -222,7 +241,7 @@ window.__ah = {
           r.inSegments++;
           const p = seg.p0 + (f - seg.s0);
           let ok = true;
-          for (let c = 0; c < nch; c++) if (!Object.is(v(c), at(p, c)) && v(c) !== at(p, c)) ok = false;
+          for (let c = 0; c < nch; c++) { if (!Object.is(v(c), at(p, c)) && v(c) !== at(p, c)) ok = false; r.sumSq += v(c) * v(c) / nch; }
           if (ok) r.exact++;
           else {
             r.bad++;
@@ -253,7 +272,7 @@ window.__ah = {
 `;
 
 interface SingRun {
-  verify: { frames: number; exact: number; silent: number; tail: number; bad: number; inSegments: number; firstBad: unknown; labelSteps?: unknown; labelAgreement: number };
+  verify: { frames: number; exact: number; silent: number; tail: number; bad: number; inSegments: number; firstBad: unknown; labelSteps?: unknown; labelAgreement: number; gain: number; sumSq: number };
   handover: { ctxTime: number | null; songMs: number | null; matched: boolean | null } | null;
   mode: string;
   stalls: number;
@@ -318,8 +337,8 @@ async function singRecorded(page: Page, id: string, opts: { delayFullMs?: number
 
 function reportRun(label: string, r: SingRun, expect: { handover?: boolean; stalls?: number; segments?: number } = {}): void {
   const v = r.verify;
-  info(`${label}: mode ${r.mode}, ${v.frames} frames recorded, ${v.exact} exact, ${v.silent} silent, ${v.tail} stop tail, ${v.bad} wrong; segments ${r.segments}; hand-over ${r.handover ? `at ${r.handover.songMs?.toFixed(1)} ms song time` : "none"}; song clock vs wall clock per frame: p50 ${r.clock.p50StepMs.toFixed(2)} / max ${r.clock.maxStepMs.toFixed(2)} ms, at the hand-over ${r.clock.atHandover?.toFixed(2) ?? "–"} ms`);
-  check(v.bad === 0 && v.exact > 48_000, `${label}: every recorded frame is the whole decode's sample at the clock's position (bit-exact)`, v.firstBad ? { firstBad: v.firstBad, labelSteps: v.labelSteps } : "");
+  info(`${label}: gain ${v.gain === 1 ? "1" : `${(20 * Math.log10(v.gain)).toFixed(2)} dB`}, mode ${r.mode}, ${v.frames} frames recorded, ${v.exact} exact, ${v.silent} silent, ${v.tail} stop tail, ${v.bad} wrong; segments ${r.segments}; hand-over ${r.handover ? `at ${r.handover.songMs?.toFixed(1)} ms song time` : "none"}; song clock vs wall clock per frame: p50 ${r.clock.p50StepMs.toFixed(2)} / max ${r.clock.maxStepMs.toFixed(2)} ms, at the hand-over ${r.clock.atHandover?.toFixed(2) ?? "–"} ms`);
+  check(v.bad === 0 && v.exact > 48_000, `${label}: every recorded frame is the whole decode's sample (times the song's gain) at the clock's position (bit-exact)`, v.firstBad ? { firstBad: v.firstBad, labelSteps: v.labelSteps } : "");
   if (expect.handover !== false) {
     check(!!r.handover && r.handover.ctxTime !== null && r.handover.matched === true, `${label}: the hand-over happened inside the recording and the head matched`, r.handover ?? "no hand-over");
     check(r.clock.mapOk, `${label}: the playback history maps the hand-over frame and the one before it continuously`);
@@ -382,7 +401,7 @@ async function main(): Promise<void> {
 
     // 1. Formats.
     if (ONLY.includes("formats")) console.log("\n# 1. Head vs whole decode, per format (generated files)");
-    for (const f of ONLY.includes("formats") ? FIXTURES : []) {
+    for (const f of ONLY.includes("formats") ? FIXTURES.filter((x) => !x.levelOnly) : []) {
       const id = await songIdByTitle(page, f.name);
       const r = (await page.evaluate(`window.__ah.headCheck(${JSON.stringify(id)})`)) as Record<string, number | string | boolean | null>;
       info(`${f.name}: ${JSON.stringify(r)}`);
@@ -395,7 +414,14 @@ async function main(): Promise<void> {
 
     // 2. Output across the hand-over.
     if (ONLY.includes("output")) console.log("\n# 2. Engine output across the hand-over (recorded, frame by frame)");
-    for (const f of ONLY.includes("output") ? FIXTURES.filter((x) => x.head) : []) {
+    // The songs' loudness gains (section 5 too): wait for the server's measurement after the scan.
+    await waitOrFail(
+      page,
+      "window.__ah.songs().then((l) => l.filter((s) => s.artist === 'Head Test' && s.title !== 'mp3 in wav').every((s) => s.loudness_lufs != null))",
+      "the loudness measurement of the fixtures",
+      300_000,
+    );
+    for (const f of ONLY.includes("output") ? FIXTURES.filter((x) => x.head && !x.levelOnly) : []) {
       const id = await songIdByTitle(page, f.name);
       for (let i = 0; i < REPEAT; i++) reportRun(`${f.name}, plain start`, await singRecorded(page, id), { segments: 1 });
     }
@@ -424,6 +450,33 @@ async function main(): Promise<void> {
     );
     const stall = await singRecorded(page, mp3, { delayFullMs: 27_000, tailMs: 1500 });
     reportRun("the head runs out before the whole buffer (stall)", stall, { handover: false, stalls: 1, segments: 2 });
+    // With "Even out song volume" off the samples are the decode's, unchanged (gain 1).
+    await page.evaluate("window.ugSettings.update({ evenVolume: false })");
+    const off = await singRecorded(page, mp3, { delayFullMs: 3000 });
+    await page.evaluate("window.ugSettings.update({ evenVolume: true })");
+    check(off.verify.gain === 1, "even out song volume off: gain 1", off.verify.gain);
+    reportRun("even out song volume off", off, { segments: 1 });
+    }
+
+    // 5. Evening out: the output level of a quiet and a loud song.
+    if (ONLY.includes("levels")) {
+      console.log("\n# 5. Output level of a quiet and a loud song, evening out on and off");
+      const quiet = await songIdByTitle(page, "level quiet");
+      const loud = await songIdByTitle(page, "level loud");
+      const level = (r: SingRun) => 10 * Math.log10(r.verify.sumSq / Math.max(1, r.verify.inSegments));
+      const levels: Record<string, number[]> = {};
+      for (const on of [true, false]) {
+        await page.evaluate(`window.ugSettings.update({ evenVolume: ${on} })`);
+        const runs = [await singRecorded(page, quiet), await singRecorded(page, loud)];
+        runs.forEach((r, i) => reportRun(`${on ? "on" : "off"}, ${i ? "loud" : "quiet"} song`, r, { segments: 1 }));
+        levels[on ? "on" : "off"] = runs.map(level);
+        info(`evening out ${on ? "on" : "off"}: output level quiet ${levels[on ? "on" : "off"][0].toFixed(2)} dB, loud ${levels[on ? "on" : "off"][1].toFixed(2)} dB (gains ${runs.map((r) => (20 * Math.log10(r.verify.gain)).toFixed(2)).join(", ")} dB)`);
+      }
+      await page.evaluate("window.ugSettings.update({ evenVolume: true })");
+      const dOn = Math.abs(levels.on[1] - levels.on[0]);
+      const dOff = levels.off[1] - levels.off[0];
+      check(dOn < 1, "on: the quiet and the loud song come out within 1 dB of each other", `${dOn.toFixed(2)} dB`);
+      check(Math.abs(dOff - LEVEL_GAP_DB) < 0.5, `off: they come out ${LEVEL_GAP_DB} dB apart, as in the files`, `${dOff.toFixed(2)} dB`);
     }
 
     // 3. Quit while the whole file still decodes.

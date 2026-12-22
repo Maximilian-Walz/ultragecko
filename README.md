@@ -24,6 +24,8 @@ microphones and song request remotes.
 - **Large libraries.** Songs are indexed in SQLite and rescanned in the background. The
   virtualised song grid is tested with 5,000 songs. You can search as you type, sort,
   pick a random song and preview audio.
+- **Even song volume.** The server measures every song's loudness, and the game plays
+  them all at about the same volume (a setting, on by default).
 - **Library tools.** `ultragecko library plan/apply` merges several people's libraries
   into one: duplicates are grouped and the best copy is kept, charts are fixed
   (encoding, line endings, headers, media names), unplayable media is converted, and

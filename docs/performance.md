@@ -354,7 +354,9 @@ Simulated phones over TLS and WebSocket, loopback.
 | phone page total | about 400 KiB |
 | server binary, before / after | 17.6 / 18.9 MiB (13.9 / 14.9 MiB stripped) |
 
-The binary grew by 1.3 MiB because of the PNG and JPEG codecs used for thumbnails.
+The binary grew by 1.3 MiB because of the PNG and JPEG codecs used for thumbnails. The
+loudness measurement ("Loudness measurement" below) added 2.3 MiB to the stripped binary
+(`cargo build --profile dist`: 15.0 → 17.3 MiB, same embedded UI).
 
 ## What was slow and why
 
@@ -431,6 +433,35 @@ transaction.
   because the thread pool now starts.
 - The scan report gains `write_ms` and `probe_ms` (`crates/server/src/api/types.rs`,
   `crates/server/src/report.rs`).
+
+### Loudness measurement
+
+`crates/server/src/library/loudness.rs` and the loudness pass in
+`crates/server/src/library/mod.rs`: after a scan the server decodes every new or changed
+audio file and measures its integrated loudness and true peak, so the game can even out
+song volume (`docs/game-ui.md`, "Song volume"; `docs/library-api.md`, "Loudness").
+
+- **Time, whole test library** (1,361 songs, 1,339 distinct audio files: 1,135 MP3, 192
+  AAC in MP4 of which 83 HE-AAC, 10 Opus in WebM, 2 MP3 in WAV; from an existing 0.1.0
+  index, which is upgraded in place without a rescan): **5.6 minutes** (333 s) with 3
+  threads at nice 10 on this 12-thread machine, while the desktop was in normal use. With
+  2 threads it took 8.1 minutes (while a build was running). The thread count is a
+  quarter of the logical CPUs, 1 to 3. 1,337 files measured, 1 damaged MP3 failed, 1 MP3
+  in WAV is not supported.
+- **Cost per file**: decoding is most of it. Single-threaded, MP3 and AAC-LC decode and
+  measure at about 430× real time (650× with the sample peak instead of the true peak:
+  the 4× oversampling costs a third); HE-AAC (`aac-decoder`, SBR) at about 80× real time,
+  so its 83 files are a fifth of the work.
+- **Accuracy**: against ffmpeg's `ebur128` filter on 15 real files (HE-AAC, AAC-LC, Opus)
+  the integrated loudness agrees within 0.05 LU and the true peak within 0.15 dB; unit
+  tests check generated sines at 44.1 and 48 kHz, mono and stereo, within 0.1 LU.
+- **While singing** the pass waits (the game reports the song it plays to the queue),
+  so it never competes with a running song; between songs it continues.
+- **Later scans** measure only files whose size or mtime changed (none on a normal
+  start), so the pass costs one indexed query.
+- **Binary**: +2.3 MiB stripped (Symphonia's MP3, AAC, Vorbis, FLAC, PCM decoders and
+  MP4, Ogg, Matroska, WAV readers; `symphonia-opus`; `aac-decoder`; `ebur128`).
+- **Index**: four nullable columns on the `media` rows of audio files.
 
 ### TCP_NODELAY on both listeners
 

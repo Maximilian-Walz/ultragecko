@@ -757,6 +757,16 @@ impl Queue {
         })
     }
 
+    /// A song is being sung now: the game reported its start and not yet its
+    /// end. A start older than an hour counts as over (a game that crashed
+    /// mid-song leaves its start behind until it restarts).
+    pub fn song_playing(&self) -> bool {
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.playing
+            .as_ref()
+            .is_some_and(|p| now_unix().saturating_sub(p.started_at) < 3600)
+    }
+
     /// Song ids the queue refers to: its entries and the song playing now.
     pub fn song_ids(&self) -> Vec<String> {
         let st = self.state.lock().unwrap();

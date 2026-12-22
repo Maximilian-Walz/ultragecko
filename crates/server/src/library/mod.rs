@@ -13,6 +13,7 @@
 //! batch by batch during long scans.
 
 mod convert;
+pub mod loudness;
 pub(crate) mod media;
 pub mod probe;
 pub mod query;
@@ -36,7 +37,16 @@ use rusqlite::Connection;
 pub use media::MediaKind;
 pub use query::{DiagnosticGroup, MediaFile, QueryError, ScanSummary};
 
-use crate::api::types::{ScanReport, ScanStatus};
+use crate::api::types::{LoudnessPass, ScanReport, ScanStatus};
+
+/// Threads of the loudness pass: a quarter of the logical CPUs, 1 to 3. Each
+/// decodes one file at a time at low priority (`docs/performance.md`: the
+/// pass over 1,361 songs).
+fn loudness_threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| (n.get() / 4).clamp(1, 3))
+}
+/// While a song is being sung the loudness pass waits, checking this often.
+const BUSY_POLL: Duration = Duration::from_millis(500);
 
 /// Width of the thumbnails made after a scan: the song-select tiles
 /// (`api.coverUrl` asks for 240 CSS px, snapped up to this).
@@ -95,6 +105,23 @@ pub struct Library {
     covers_dir: OnceLock<PathBuf>,
     progress: Progress,
     status: Mutex<StatusInner>,
+    /// A loudness pass is running.
+    loudness_running: AtomicBool,
+    /// Another loudness pass was asked for while one ran: it runs again.
+    loudness_again: AtomicBool,
+    loudness_total: AtomicU64,
+    loudness_done: AtomicU64,
+    /// Whether the game is busy (a song is being sung); the loudness pass
+    /// waits meanwhile. Set by the library host.
+    busy: OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
+}
+
+/// An audio file the loudness pass measures.
+struct LoudnessJob {
+    library_id: i64,
+    root: PathBuf,
+    rel: String,
+    probe_key: String,
 }
 
 /// Resets a flag when dropped, also when the scan panics.
@@ -145,6 +172,11 @@ impl Library {
                 last: None,
                 last_error: None,
             }),
+            loudness_running: AtomicBool::new(false),
+            loudness_again: AtomicBool::new(false),
+            loudness_total: AtomicU64::new(0),
+            loudness_done: AtomicU64::new(0),
+            busy: OnceLock::new(),
         }))
     }
 
@@ -238,8 +270,10 @@ impl Library {
 
     /// [`Library::start_scan`], then runs `then` on the scan thread when the
     /// scan has ended (also after a failed scan; not if none was started or
-    /// it was cancelled). Afterwards, if a cover cache is set, makes the
-    /// missing tile thumbnails in the background ([`Library::make_thumbnails`]).
+    /// it was cancelled). Afterwards starts the loudness pass
+    /// ([`Library::measure_loudness`], on threads of its own) and, if a cover
+    /// cache is set, makes the missing tile thumbnails
+    /// ([`Library::make_thumbnails`]).
     pub fn start_scan_then(self: &Arc<Self>, then: impl FnOnce(&Library) + Send + 'static) -> bool {
         // Claimed here, not on the scan thread: a status request right after
         // this returns must see the scan running, not the previous report.
@@ -253,6 +287,7 @@ impl Library {
                 log_scan(lib.scan_claimed().map(Some));
                 if !lib.is_cancelled() {
                     then(&lib);
+                    lib.start_loudness_pass();
                     lib.make_thumbnails();
                 }
             });
@@ -264,7 +299,7 @@ impl Library {
         true
     }
 
-    /// Stops the running scan and thumbnail pass at their next check (used
+    /// Stops the running scan, thumbnail and loudness passes at their next check (used
     /// when switching libraries and on shutdown). Stays in effect until
     /// [`Library::resume`].
     pub fn cancel(&self) {
@@ -280,12 +315,15 @@ impl Library {
         self.cancelled.load(Ordering::SeqCst)
     }
 
-    /// Waits until no scan or thumbnail pass runs, at most `timeout`; `true`
+    /// Waits until no scan, thumbnail or loudness pass runs, at most `timeout`; `true`
     /// if idle.
     pub fn wait_idle(&self, timeout: Duration) -> bool {
         let until = Instant::now() + timeout;
         loop {
-            if !self.running.load(Ordering::SeqCst) && !self.thumbs_running.load(Ordering::SeqCst) {
+            if !self.running.load(Ordering::SeqCst)
+                && !self.thumbs_running.load(Ordering::SeqCst)
+                && !self.loudness_running.load(Ordering::SeqCst)
+            {
                 return true;
             }
             if Instant::now() >= until {
@@ -367,7 +405,159 @@ impl Library {
             parsed: self.progress.parsed.load(Ordering::Relaxed),
             last: s.last.clone(),
             last_error: s.last_error.clone(),
+            loudness: LoudnessPass {
+                running: self.loudness_running.load(Ordering::SeqCst),
+                total: self.loudness_total.load(Ordering::Relaxed),
+                done: self.loudness_done.load(Ordering::Relaxed),
+            },
         }
+    }
+
+    /// Tells the loudness pass when the game is busy (a song is being
+    /// sung): it then waits. Only the first call has an effect.
+    pub fn set_busy_probe(&self, busy: impl Fn() -> bool + Send + Sync + 'static) {
+        let _ = self.busy.set(Box::new(busy));
+    }
+
+    /// [`Library::measure_loudness`] on a thread of its own.
+    pub fn start_loudness_pass(self: &Arc<Self>) {
+        let lib = Arc::clone(self);
+        let spawned = std::thread::Builder::new()
+            .name("library-loudness".into())
+            .spawn(move || lib.measure_loudness());
+        if let Err(e) = spawned {
+            tracing::warn!("cannot start the loudness pass: {e}");
+        }
+    }
+
+    /// Measures the loudness ([`loudness::measure`]) of every resolved audio
+    /// file that was not measured at its current size and mtime, on
+    /// [`loudness_threads`] low-priority threads, writing each result as it
+    /// comes. Waits while the game is busy (see
+    /// [`Library::set_busy_probe`]) and stops on [`Library::cancel`].
+    /// Blocking. If a pass is already running, it runs once more when done
+    /// instead (the scan that asked may have found new files).
+    pub fn measure_loudness(&self) {
+        self.loudness_again.store(true, Ordering::SeqCst);
+        loop {
+            if self.loudness_running.swap(true, Ordering::SeqCst) {
+                return; // the running pass sees `loudness_again`
+            }
+            {
+                let _running = ClearOnDrop(&self.loudness_running);
+                while self.loudness_again.swap(false, Ordering::SeqCst) && !self.is_cancelled() {
+                    self.loudness_pass();
+                }
+            }
+            // Asked again between the last check and clearing the flag?
+            if !self.loudness_again.load(Ordering::SeqCst) || self.is_cancelled() {
+                return;
+            }
+        }
+    }
+
+    fn loudness_pass(&self) {
+        let jobs = match self.with_conn(loudness_jobs) {
+            Ok(j) => j,
+            Err(e) => {
+                tracing::warn!("listing audio files for the loudness pass: {e:#}");
+                return;
+            }
+        };
+        self.loudness_total
+            .store(jobs.len() as u64, Ordering::Relaxed);
+        self.loudness_done.store(0, Ordering::Relaxed);
+        if jobs.is_empty() {
+            return;
+        }
+        let started = Instant::now();
+        let next = AtomicU64::new(0);
+        let counts: Mutex<std::collections::BTreeMap<&'static str, u64>> = Mutex::default();
+        std::thread::scope(|scope| {
+            for _ in 0..loudness_threads().min(jobs.len()) {
+                scope.spawn(|| {
+                    loudness::lower_thread_priority();
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed) as usize;
+                        let Some(job) = jobs.get(i) else { break };
+                        if !self.keep_measuring() {
+                            break;
+                        }
+                        let outcome = self.measure_job(job);
+                        if outcome == loudness::Outcome::Stopped {
+                            break;
+                        }
+                        *counts
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .entry(outcome.note().unwrap_or("measured"))
+                            .or_default() += 1;
+                        self.loudness_done.fetch_add(1, Ordering::Relaxed);
+                    }
+                });
+            }
+        });
+        tracing::info!(
+            files = jobs.len(),
+            outcomes = ?counts.into_inner().unwrap_or_else(|e| e.into_inner()),
+            ms = started.elapsed().as_millis() as u64,
+            cancelled = self.is_cancelled(),
+            "loudness pass finished"
+        );
+    }
+
+    /// Measures one file and records the result.
+    fn measure_job(&self, job: &LoudnessJob) -> loudness::Outcome {
+        let path = job.root.join(&job.rel);
+        // Changed since the scan sniffed it: the next scan probes it again
+        // (and clears its loudness), the next pass measures it then.
+        if scan::file_stamp(&path).as_deref() != Some(job.probe_key.as_str()) {
+            return loudness::Outcome::Failed("changed since the scan".into());
+        }
+        let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            loudness::measure(&path, &mut || self.keep_measuring())
+        }))
+        .unwrap_or_else(|_| loudness::Outcome::Failed("the decoder crashed on this file".into()));
+        match &outcome {
+            loudness::Outcome::Stopped => return outcome,
+            loudness::Outcome::Unsupported(why) | loudness::Outcome::Failed(why) => {
+                tracing::debug!(path = %path.display(), "loudness not measured: {why}");
+            }
+            _ => {}
+        }
+        let (lufs, peak) = match &outcome {
+            loudness::Outcome::Measured(l) => (Some(l.lufs), Some(l.peak_db)),
+            _ => (None, None),
+        };
+        let written = self.with_conn(|conn| -> anyhow::Result<usize> {
+            Ok(conn
+                .prepare_cached(
+                    "UPDATE media SET loudness_lufs = ?1, loudness_peak_db = ?2, loudness_key = ?3,
+                     loudness_note = ?4
+                     WHERE kind = 'audio' AND resolved = ?5 AND probe_key = ?3
+                       AND song_rowid IN (SELECT rowid FROM songs WHERE library_id = ?6)",
+                )?
+                .execute(rusqlite::params![
+                    lufs,
+                    peak,
+                    job.probe_key,
+                    outcome.note(),
+                    job.rel,
+                    job.library_id
+                ])?)
+        });
+        if let Err(e) = written {
+            tracing::warn!("recording loudness: {e:#}");
+        }
+        outcome
+    }
+
+    /// Waits while the game is busy; `false` once the pass should stop.
+    fn keep_measuring(&self) -> bool {
+        while !self.is_cancelled() && self.busy.get().is_some_and(|busy| busy()) {
+            std::thread::sleep(BUSY_POLL);
+        }
+        !self.is_cancelled()
     }
 
     pub(crate) fn set_phase(&self, phase: Phase) {
@@ -381,6 +571,30 @@ impl Library {
     fn lock_status(&self) -> std::sync::MutexGuard<'_, StatusInner> {
         self.status.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+/// Audio files whose loudness was not measured at their current stamp:
+/// one per file (songs sharing a file share the measurement), listed songs
+/// first. Files the game cannot play (MPEG Layer I/II) are skipped.
+fn loudness_jobs(conn: &Connection) -> anyhow::Result<Vec<LoudnessJob>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.library_id, l.path, m.resolved, m.probe_key, max(s.is_primary) AS p, min(s.rowid) AS r
+         FROM media m JOIN songs s ON s.rowid = m.song_rowid JOIN libraries l ON l.id = s.library_id
+         WHERE m.kind = 'audio' AND m.resolved IS NOT NULL AND m.probe_key IS NOT NULL
+           AND m.loudness_key IS NOT m.probe_key AND l.available
+           AND (m.codec IS NULL OR m.codec NOT IN ('mp1', 'mp2'))
+         GROUP BY s.library_id, m.resolved, m.probe_key
+         ORDER BY p DESC, r",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(LoudnessJob {
+            library_id: r.get(0)?,
+            root: PathBuf::from(r.get::<_, String>(1)?),
+            rel: r.get(2)?,
+            probe_key: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 fn log_scan(result: anyhow::Result<Option<ScanReport>>) {
@@ -402,4 +616,131 @@ pub(crate) fn unix_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, sync::atomic::AtomicBool};
+
+    use super::*;
+    use crate::library::loudness::tests::{sine, write_wav};
+
+    /// A library of `levels.len()` songs whose audio is a stereo sine of
+    /// the given peak level (dBFS), 3 s each.
+    fn library(dir: &Path, levels: &[f64]) -> (PathBuf, Arc<Library>) {
+        let root = dir.join("Songs");
+        for (i, level) in levels.iter().enumerate() {
+            let song = root.join(format!("s{i}"));
+            fs::create_dir_all(&song).unwrap();
+            fs::write(
+                song.join("song.txt"),
+                format!("#TITLE:T{i}\n#ARTIST:A\n#MP3:a.wav\n#BPM:100\n: 0 4 0 la\nE\n"),
+            )
+            .unwrap();
+            let amp = 10f64.powf(level / 20.0);
+            write_wav(
+                &song.join("a.wav"),
+                44_100,
+                2,
+                &sine(44_100, 2, 997.0, amp, 3.0),
+            );
+        }
+        let root = fs::canonicalize(&root).unwrap();
+        let lib = Library::open(&dir.join("i.sqlite"), std::slice::from_ref(&root)).unwrap();
+        (root, lib)
+    }
+
+    fn loudness_of(lib: &Library) -> Vec<(String, Option<f64>, Option<f64>)> {
+        lib.with_conn(|c| -> anyhow::Result<_> {
+            let mut s = c.prepare(
+                "SELECT m.resolved, m.loudness_lufs, m.loudness_peak_db FROM media m
+                 WHERE m.kind = 'audio' ORDER BY m.resolved",
+            )?;
+            Ok(s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<_, _>>()?)
+        })
+        .unwrap()
+    }
+
+    /// The pass measures every file, is incremental, re-measures a changed
+    /// file after the next scan, and the listing carries the result.
+    #[test]
+    fn loudness_pass_is_incremental() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, lib) = library(tmp.path(), &[-20.0, -8.0]);
+        lib.scan_blocking().unwrap();
+        lib.measure_loudness();
+        let got = loudness_of(&lib);
+        assert_eq!(got.len(), 2);
+        assert!((got[0].1.unwrap() + 20.0).abs() < 0.1, "{got:?}");
+        assert!((got[1].1.unwrap() + 8.0).abs() < 0.1, "{got:?}");
+        assert!((got[1].2.unwrap() + 8.0).abs() < 0.2, "{got:?}");
+        let status = lib.scan_status().loudness;
+        assert_eq!((status.running, status.total, status.done), (false, 2, 2));
+
+        // Nothing new: nothing measured.
+        lib.scan_blocking().unwrap();
+        lib.measure_loudness();
+        assert_eq!(lib.scan_status().loudness.total, 0);
+
+        // A replaced audio file: cleared by the scan, measured again.
+        write_wav(
+            &root.join("s0/a.wav"),
+            44_100,
+            2,
+            &sine(44_100, 2, 997.0, 0.05, 4.0),
+        );
+        lib.scan_blocking().unwrap();
+        assert_eq!(loudness_of(&lib)[0].1, None, "stale value cleared");
+        lib.measure_loudness();
+        assert_eq!(lib.scan_status().loudness.total, 1);
+        let l = loudness_of(&lib)[0].1.unwrap();
+        assert!((l - 20.0 * 0.05f64.log10()).abs() < 0.1, "{l}");
+
+        // The listing carries it.
+        let page = lib
+            .with_conn(|c| query::list_songs(c, &Default::default()))
+            .unwrap();
+        assert!(
+            page.items
+                .iter()
+                .all(|s| s.loudness_lufs.is_some() && s.peak_db.is_some())
+        );
+    }
+
+    /// A cancelled library measures nothing; a busy game pauses the pass
+    /// until it is no longer busy.
+    #[test]
+    fn loudness_pass_cancels_and_pauses() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_root, lib) = library(tmp.path(), &[-20.0, -10.0, -15.0]);
+        lib.scan_blocking().unwrap();
+        lib.cancel();
+        lib.measure_loudness();
+        assert!(loudness_of(&lib).iter().all(|r| r.1.is_none()));
+        lib.resume();
+
+        let busy = Arc::new(AtomicBool::new(true));
+        let b = Arc::clone(&busy);
+        lib.set_busy_probe(move || b.load(Ordering::SeqCst));
+        lib.start_loudness_pass();
+        std::thread::sleep(Duration::from_millis(600));
+        let s = lib.scan_status().loudness;
+        assert!(s.running && s.done == 0, "paused while busy: {s:?}");
+        busy.store(false, Ordering::SeqCst);
+        assert!(lib.wait_idle(Duration::from_secs(30)));
+        assert!(loudness_of(&lib).iter().all(|r| r.1.is_some()));
+
+        // Cancelling a paused pass ends it.
+        lib.with_conn(|c| -> anyhow::Result<()> {
+            c.execute_batch("UPDATE media SET loudness_key = NULL")?;
+            Ok(())
+        })
+        .unwrap();
+        busy.store(true, Ordering::SeqCst);
+        lib.start_loudness_pass();
+        std::thread::sleep(Duration::from_millis(200));
+        lib.cancel();
+        assert!(lib.wait_idle(Duration::from_secs(5)), "the pass stopped");
+    }
 }

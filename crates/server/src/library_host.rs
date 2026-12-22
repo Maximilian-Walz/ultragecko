@@ -141,7 +141,8 @@ pub struct LibraryHost {
     active: Arc<RwLock<Active>>,
     /// Serializes switches.
     switching: Mutex<()>,
-    queue: OnceLock<Arc<Queue>>,
+    /// Shared with the libraries' busy probes (see `open_library`).
+    queue: Arc<OnceLock<Arc<Queue>>>,
     /// Every opened library by index file, so switching back to a library
     /// whose old instance is still alive (a scan winding down, a request in
     /// flight) reuses it: never two instances, and two scanners, on one index.
@@ -169,7 +170,7 @@ impl LibraryHost {
                 problem: None,
             })),
             switching: Mutex::new(()),
-            queue: OnceLock::new(),
+            queue: Arc::default(),
             opened: Mutex::default(),
         })
     }
@@ -190,7 +191,7 @@ impl LibraryHost {
                 problem: None,
             })),
             switching: Mutex::new(()),
-            queue: OnceLock::new(),
+            queue: Arc::default(),
             opened: Mutex::default(),
         });
         if let Some(r) = resolve(cfg)? {
@@ -216,7 +217,8 @@ impl LibraryHost {
     }
 
     /// Opens the library with `index`, or returns the instance already open
-    /// on it. Sets its thumbnail cache.
+    /// on it. Sets its thumbnail cache, and pauses its loudness pass while a
+    /// song is being sung (the game reports songs to the queue).
     fn open_library(&self, index: &Path, roots: &[PathBuf]) -> anyhow::Result<Arc<Library>> {
         let mut opened = self.opened.lock().unwrap_or_else(|e| e.into_inner());
         opened.retain(|_, w| w.strong_count() > 0);
@@ -229,6 +231,8 @@ impl LibraryHost {
         if let Some(cache) = self.cache_dir() {
             lib.set_covers_dir(cache.join("covers"));
         }
+        let queue = Arc::clone(&self.queue);
+        lib.set_busy_probe(move || queue.get().is_some_and(|q| q.song_playing()));
         opened.insert(index.to_path_buf(), Arc::downgrade(&lib));
         Ok(lib)
     }

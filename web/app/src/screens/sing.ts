@@ -14,6 +14,7 @@ import type { InputEvent } from "../input";
 import { mics } from "../mics/manager";
 import { AudioEngine, type LoadResult } from "../playback/audio-engine";
 import { audioContext, OffsetClock } from "../playback/clock";
+import { songGain } from "../playback/loudness";
 import { settings, type Difficulty } from "../settings";
 import { Background } from "../sing/background";
 import { buildTimeline, type SongTimeline } from "../sing/chart";
@@ -269,6 +270,8 @@ export class SingScreen implements Screen {
       // Starts from the audio's head while the rest decodes (AudioEngine.load); the
       // song's length is known once the whole file is decoded (audioComplete).
       const fromMs = this.opts.fromMs ?? timeline.startMs;
+      // The song's loudness gain, fixed for the whole song (Settings: Even out song volume).
+      this.engine.setGain(songGain(song, settings.value.evenVolume));
       const audio = await this.engine.load(song.media.audio.url, {
         signal: this.abort.signal,
         fromMs,

@@ -53,9 +53,11 @@ fn page_bounds(limit: Option<u32>, offset: Option<u32>) -> (u32, u32) {
 const SUMMARY_COLS: &str = "s.rowid, s.song_id, s.title, s.artist, s.year, s.is_duet, s.playable, \
     s.has_video, s.has_cover, s.preview_start_ms, s.notes_end_ms, s.error_count, s.warning_count, \
     s.missing_count, s.library_id, s.rel_path, s.added_at, s.audio_codec, s.needs_conversion, \
-    (SELECT mc.probe_key FROM media mc WHERE mc.song_rowid = s.rowid AND mc.kind = 'cover' AND mc.resolved IS NOT NULL)";
+    (SELECT mc.probe_key FROM media mc WHERE mc.song_rowid = s.rowid AND mc.kind = 'cover' AND mc.resolved IS NOT NULL), \
+    (SELECT ma.loudness_lufs FROM media ma WHERE ma.song_rowid = s.rowid AND ma.kind = 'audio'), \
+    (SELECT ma.loudness_peak_db FROM media ma WHERE ma.song_rowid = s.rowid AND ma.kind = 'audio')";
 /// Number of columns in [`SUMMARY_COLS`]; columns a query adds after them start here.
-const SUMMARY_N: usize = 20;
+const SUMMARY_N: usize = 22;
 
 /// Reads [`SUMMARY_COLS`] (without the multi-valued fields).
 fn summary_from_row(r: &Row) -> rusqlite::Result<(i64, SongSummary)> {
@@ -87,6 +89,13 @@ fn summary_from_row(r: &Row) -> rusqlite::Result<(i64, SongSummary)> {
             added_at: r.get(16)?,
             audio_codec: r.get(17)?,
             needs_conversion: r.get(18)?,
+            // Both or neither: a measurement always has both.
+            loudness_lufs: r
+                .get::<_, Option<f64>>(20)?
+                .filter(|_| r.get::<_, Option<f64>>(21).ok().flatten().is_some()),
+            peak_db: r
+                .get::<_, Option<f64>>(21)?
+                .filter(|_| r.get::<_, Option<f64>>(20).ok().flatten().is_some()),
             languages: Vec::new(),
             genres: Vec::new(),
             editions: Vec::new(),

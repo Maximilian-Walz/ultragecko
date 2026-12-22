@@ -3,8 +3,13 @@
  * after a short debounce (so scrolling through the list stays quiet), fades in, and fades
  * out when focus moves on. Streams through an <audio> element (no full decode).
  * While muted nothing is requested at all (no element, no fetch, no decode).
+ * With "Even out song volume" on, each preview plays at the preview volume times the song's
+ * loudness gain (playback/loudness.ts); an element cannot play above full volume, so a boost
+ * stops there.
  */
 import { api, type SongSummary } from "../api";
+import { songGain } from "../playback/loudness";
+import { settings } from "../settings";
 
 const DEBOUNCE_MS = 450;
 const FADE_IN_MS = 1200;
@@ -36,6 +41,9 @@ export class PreviewPlayer {
   private current: HTMLAudioElement | null = null;
   private timer = 0;
   private stopTimer = 0;
+
+  /** Volume the current preview fades in to (tests). */
+  targetVolume = 0;
 
   /** Position (s) of the audible preview, or null if nothing plays (tests, UI). */
   get position(): number | null {
@@ -80,12 +88,14 @@ export class PreviewPlayer {
     this.current = a;
     this.playingId = song.id;
     this.onState?.(song.id);
+    const volume = Math.min(1, this.volume * songGain(song, settings.value.evenVolume));
+    this.targetVolume = volume;
     const begin = () => {
       if (this.current !== a) return;
       const start = previewStartMs(song) / 1000;
       if (Number.isFinite(a.duration) && start < a.duration - 5) a.currentTime = start;
       a.play()
-        .then(() => ramp(a, this.volume, FADE_IN_MS))
+        .then(() => ramp(a, volume, FADE_IN_MS))
         .catch(() => {});
     };
     a.addEventListener("loadedmetadata", begin, { once: true });

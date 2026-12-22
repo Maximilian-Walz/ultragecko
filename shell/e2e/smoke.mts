@@ -355,15 +355,15 @@ async function previews(page: Page): Promise<void> {
   const four = (await page.evaluate(info)) as Info;
   check(four.cards === 4 && new Set(four.signs).size === 4, "↑ adds players up to 4, each with a different title", four);
   await shot(page, "12-preview-results-4p");
-  // The song again, quietly, after the race (a third of the song's volume, from its highlight).
-  const music = await waitFor<{ vol: number; t: number; paused: boolean; start: number }>(
+  // The song again, quietly, after the race (a third of the song's evened-out volume, from its highlight).
+  const music = await waitFor<{ vol: number; target: number; t: number; paused: boolean; start: number }>(
     page,
     `(() => { const m = window.ugApp.current.results?.music; const a = m?.audio; const f = window.ugApp.select.focused();
       const start = (f.preview_start_ms ?? f.notes_end_ms * 0.4) / 1000;
-      return a && !a.paused && a.volume > 0.3 ? { vol: a.volume, t: a.currentTime, paused: a.paused, start } : null; })()`,
+      return a && !a.paused && a.volume >= m.volume * 0.95 ? { vol: a.volume, target: m.volume, t: a.currentTime, paused: a.paused, start } : null; })()`,
     10_000,
   );
-  check(!!music && music.vol <= 0.34 && music.t >= music.start - 1, "results: the song plays again quietly from its highlight", music);
+  check(!!music && music.vol <= music.target + 0.01 && music.target <= 1 && music.t >= music.start - 1, "results: the song plays again quietly from its highlight", music);
   // Ctrl+M mutes it (the song select preview's mute, same setting), and back.
   await page.evaluate("window.__m1 = window.ugApp.current.results?.music?.audio");
   await page.keyboard.press("Control+m");

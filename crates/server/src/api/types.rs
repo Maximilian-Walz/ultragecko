@@ -184,6 +184,16 @@ pub struct SongSummary {
     /// Layer I/II, often found in files named `.mp3`). Such songs are not
     /// `playable` until the file is converted.
     pub needs_conversion: bool,
+    /// Integrated loudness of the audio file (ITU-R BS.1770 / EBU R128),
+    /// LUFS, measured by the server after a scan; `null` until measured, or
+    /// when the file cannot be decoded by the server or is silent. Clients
+    /// derive their playback gain from it and `peak_db`.
+    #[serde(default)]
+    pub loudness_lufs: Option<f64>,
+    /// True peak of the audio file, dBTP (can be above 0 for clipped
+    /// masters); `null` exactly when `loudness_lufs` is.
+    #[serde(default)]
+    pub peak_db: Option<f64>,
 }
 
 /// Counts of a song's problems.
@@ -544,6 +554,22 @@ pub struct ScanStatus {
     pub last: Option<ScanReport>,
     /// Error that aborted the last scan, if any.
     pub last_error: Option<String>,
+    /// The loudness measurement after the scan (see [`LoudnessPass`]).
+    #[serde(default)]
+    pub loudness: LoudnessPass,
+}
+
+/// Progress of the background loudness measurement that follows a scan:
+/// audio files that are new or changed since they were last measured are
+/// decoded and measured, a couple at a time at low priority.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct LoudnessPass {
+    /// The pass is running (it pauses while a song is being sung).
+    pub running: bool,
+    /// Audio files this pass measures.
+    pub total: u64,
+    /// Of those, done so far (measured or found unmeasurable).
+    pub done: u64,
 }
 
 /// Result of a finished scan.

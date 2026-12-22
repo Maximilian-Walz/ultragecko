@@ -4,8 +4,12 @@
  * medley, the chorus guessed from the lyrics, else 40 % in; the same start as the song
  * select preview) fades in at a third of the song's volume and loops; leaving fades it out.
  * Nothing plays while the song select preview is muted (Ctrl+M) or the song has no audio.
+ * With "Even out song volume" on, the third is of the evened-out level (times the song's
+ * loudness gain, up to full volume).
  */
 import { api, type SongDetail } from "../api";
+import { songGain } from "../playback/loudness";
+import { settings } from "../settings";
 import { previewStartMs } from "../select/preview";
 
 /** A third of the song's volume (songs play at full volume). */
@@ -20,8 +24,12 @@ export class ResultsMusic {
   audio: HTMLAudioElement | null = null;
   private fadeTimer = 0;
   private stopped = false;
+  /** The level the passage fades in to: a third of the song's (evened-out) volume. */
+  readonly volume: number;
 
-  constructor(private readonly song: SongDetail) {}
+  constructor(private readonly song: SongDetail) {
+    this.volume = Math.min(1, RESULTS_MUSIC_VOLUME * songGain(song, settings.value.evenVolume));
+  }
 
   /** Whether this song can play here. */
   static available(song: SongDetail, muted: boolean): boolean {
@@ -50,7 +58,7 @@ export class ResultsMusic {
             // stop() ran while play() was pending: it already released the element; a
             // fade-in now would replace (cancel) its fade-out and leave the music playing.
             if (this.stopped) return release(a);
-            this.fade(RESULTS_MUSIC_VOLUME, FADE_IN_MS);
+            this.fade(this.volume, FADE_IN_MS);
           },
           () => {},
         );
@@ -66,7 +74,7 @@ export class ResultsMusic {
         if (this.stopped) return;
         a.currentTime = from;
         looping = false;
-        this.fade(RESULTS_MUSIC_VOLUME, FADE_IN_MS);
+        this.fade(this.volume, FADE_IN_MS);
       });
     });
   }

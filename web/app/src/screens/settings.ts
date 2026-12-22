@@ -62,7 +62,7 @@ const LIBRARY_ITEMS: Item[] = [
       libHelp(
         scanning(v.lib)
           ? "Looking for new and changed songs in the folder. The song list fills in while this runs."
-          : "Songs found in the folder at the last scan (duplicates counted once).",
+          : ["Songs found in the folder at the last scan (duplicates counted once).", loudnessProgress(v.lib)].filter(Boolean).join("\n\n"),
       )(v),
     value: (_s, v) => songsText(v.lib),
     adjust: () => {},
@@ -179,11 +179,29 @@ const items: Item[] = [
     value: (s) => `${Math.round(s.previewVolume * 100)} %`,
     adjust: (dir) => settings.update({ previewVolume: Math.round(settings.value.previewVolume * 10 + dir) / 10 }),
   },
+  {
+    label: "Even out song volume",
+    help: (v) => {
+      const parts = ["Plays every song at about the same loudness, so the volume needs no adjusting between songs (from the next song on)."];
+      const m = loudnessProgress(v.lib);
+      if (m) parts.push(`${m}. Songs not measured yet play at their own volume.`);
+      return parts.join("\n\n");
+    },
+    value: (s) => (s.evenVolume ? "On" : "Off"),
+    adjust: () => settings.update({ evenVolume: !settings.value.evenVolume }),
+  },
   MICS_ITEM,
   ...LOOK_ITEMS,
   ...QUEUE_ITEMS,
   ...ADVANCED_ITEMS,
 ];
+
+/** "Measuring loudness: 312 of 1,339" while the server measures songs after a scan, else null. */
+function loudnessProgress(lib: LibraryInfo | null): string | null {
+  const m = lib?.scan?.loudness;
+  if (!m?.running || !m.total) return null;
+  return `Measuring loudness: ${m.done.toLocaleString("en")} of ${m.total.toLocaleString("en")}`;
+}
 
 /**
  * ←/→ (or ‹ ›) on a row: adjusts its value; refused where nothing changes (a value at its

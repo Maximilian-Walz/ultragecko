@@ -40,6 +40,14 @@ export interface SongSummary {
   audio_codec: string | null;
   /** The audio is in a format the player can't decode (MPEG Layer I/II); not playable. */
   needs_conversion: boolean;
+  /**
+   * Integrated loudness of the audio (LUFS, measured by the server after a scan); null until
+   * measured, or when the server cannot decode the file. With `peak_db` it gives the playback
+   * gain (playback/loudness.ts). Optional: older servers do not send it.
+   */
+  loudness_lufs?: number | null;
+  /** True peak of the audio (dBTP); null exactly when `loudness_lufs` is. */
+  peak_db?: number | null;
 }
 
 /** What a cover URL needs: the song id and its cover version (cache-busting). */
@@ -167,6 +175,8 @@ export interface ScanStatus {
   /** The last finished scan. */
   last?: { duration_ms: number } | null;
   last_error?: string | null;
+  /** The loudness measurement after a scan (audio files measured of total). */
+  loudness?: { running: boolean; total: number; done: number };
 }
 
 /** `GET /api/v1/library`: the song folder in use (loopback only). */

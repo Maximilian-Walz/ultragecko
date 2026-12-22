@@ -113,7 +113,8 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   a × button and the Esc hint), sort by artist, title, year, recently added (and best
   match while searching). Preview (`select/preview.ts`):
   `<audio>` streaming from the preview start (`#PREVIEWSTART`/medley, else the chorus guessed from the lyrics, else 40 % into the
-  notes), 450 ms debounce, 1.2 s fade-in, 0.35 s fade-out, 30 s. Ctrl+M (or the toolbar
+  notes), 450 ms debounce, 1.2 s fade-in, 0.35 s fade-out, 30 s, at the preview volume times
+  the song's loudness gain (see "Song volume"). Ctrl+M (or the toolbar
   toggle) mutes it, remembered in `previewMuted`; while muted nothing is fetched. Unplayable songs are
   greyed with "Can't play" ("Needs conversion" for MPEG Layer I/II audio) and the reason
   from the song detail.
@@ -218,7 +219,7 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   little above its gecko's head (placed per gecko from the art, `HEAD_X` in results.ts;
   all stages keep room for it; a gentle bob with effects on). Effects off: the final state at once. Enter continues at any time. After
   the race and its chord (1.4 s after the reveal) the song plays again quietly
-  (`screens/results-music.ts`): a third of the song's volume, fading in from the song's
+  (`screens/results-music.ts`): a third of the song's (evened-out) volume, fading in from the song's
   highlight and looping a 30 s passage, fading out on leaving; not while the song select
   preview is muted or the song has no audio; Ctrl+M (or clicking the "Ctrl M Music
   off/on" hint) toggles the same persisted mute on the results screen too (the Settings preview plays it for
@@ -243,8 +244,9 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   Interface sounds level there.
 - **Settings** (`screens/settings.ts`), in groups: *Library* (song folder: Enter opens the
   native dialog and switches at once; song count or scan progress; Rescan now), *Game* (A/V
-  offset, 5 ms steps, Shift for 1 ms; preview volume; link to microphones & players, where the
-  number of players is set), *Look & sound* (effects, interface sounds, encouraging lines),
+  offset, 5 ms steps, Shift for 1 ms; preview volume; even out song volume, with "Measuring
+  loudness: 312 of 1,339" in its help (and the song count's) while the server measures; link
+  to microphones & players, where the number of players is set), *Look & sound* (effects, interface sounds, encouraging lines),
   *Party queue* (song queue on/off, auto-advance, songs per guest), *Advanced* (check for
   updates, preview results, preview sounds). The list scrolls; the focused row's help is shown beside it.
   Changing the folder tells song select to drop its list, search and origin filter.
@@ -434,6 +436,50 @@ is saved until a load succeeded: if the settings cannot be loaded the game runs 
 defaults, says so in a banner with Retry (`ui/notice.ts`) and never writes the defaults
 over the file; a failed save shows the same banner. The song folder is not part of it: the server keeps it
 (`library.json`, `GET/PUT /api/v1/library`, see `docs/library-api.md`).
+
+## Song volume ("Even out song volume")
+
+Songs are mastered at very different levels (the test library: −33.5 to −2.7 LUFS, median
+−11.9), so without help the volume knob moves between songs. With **Even out song volume**
+on (Settings → Game, default on) every song plays at about the same loudness:
+
+- **Measurement**, on the server after each scan: integrated loudness (ITU-R BS.1770 / EBU
+  R128, LUFS) and true peak (dBTP) of each audio file, decoded by the server itself
+  (`crates/server/src/library/loudness.rs`, `docs/library-api.md` "Loudness"). Songs
+  carry `loudness_lufs` and `peak_db`; both are null until measured or when the server
+  cannot decode the file.
+- **Gain** (`playback/loudness.ts`): target − loudness with the target at **−16 LUFS**;
+  a boost never lifts the true peak above −1 dBTP (no limiter or compressor, so no
+  clipping is added), cuts are not limited by the peak (a clipped master turned down
+  clips less, never more); the result is kept within −12…+9 dB. Unmeasured songs play
+  unchanged (gain 1): unity is the safe default for a file the server could not read,
+  and too few songs lack a measurement (2 of 1,361 in the test library) for a library
+  average to be worth guessing. ReplayGain/R128 tags in the files are ignored.
+- **Why −16 LUFS**: in the test library (1,359 measured songs) the loudness is
+  p5 −19.7, p25 −14.3, median −11.9, p75 −10.1, p95 −7.3 LUFS (histogram in 2 LU steps:
+  −34…−22: 30 songs, −22…−20: 34, −20…−18: 52, −18…−16: 110, −16…−14: 137, −14…−12: 294,
+  −12…−10: 376, −10…−8: 218, −8…−6: 94, −6…−2: 14); the median true peak is −0.1 dBTP and
+  646 songs peak above 0 dBTP. At −16, 1,133 songs are turned down (median −4.6 dB) and
+  226 boosted, 138 of them by 3 dB or less; the peak limit holds back 58 boosts by more
+  than 0.5 dB; 1,315 songs (96.8 %) end within 1 LU of the target. −14 (the streaming
+  norm) would boost 363 songs, and peak limits would leave 107 more songs more than 1 LU
+  off (88.9 % within); −18 gets 98.8 % within 1 LU but turns the typical song down by
+  6.3 dB instead of 4.6.
+- **Where it applies**, chosen when the song (or preview) starts and never changed while
+  it plays; the setting takes effect from the next song or preview:
+  - the sing screen: `AudioEngine.setGain`, one GainNode between every source and the
+    output, so the head and the whole buffer of the quick start play through the same gain
+    and the hand-over stays seamless. It only scales samples: the clock, scheduling and
+    playback history are untouched, and the microphones never pass through it; scoring
+    uses only the mics' pitch, so it does not depend on the output level
+    (`pnpm audio-head-e2e` checks every output sample bit-exactly with the gain applied,
+    once with the setting off, and that a quiet and a loud song come out within 1 dB);
+  - the song select preview: preview volume × gain, as the `<audio>` element's volume, which
+    cannot exceed 1: at the default preview volume (0.7) a boost stops at +3.1 dB (74 songs of
+    the test library would get more in the song itself);
+  - the results screen's replay: a third of the evened-out level (× gain, up to 1);
+  - background videos are always muted, and phones never play song audio, so nothing else
+    needs it.
 
 ## Sing screen timing model
 

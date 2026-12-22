@@ -1,5 +1,6 @@
 //! SQLite schema of the index. The index is a cache: on a schema version
-//! mismatch all tables are dropped and the next scan rebuilds everything.
+//! mismatch all tables are dropped and the next scan rebuilds everything,
+//! except for versions listed in [`UPGRADES`], which are upgraded in place.
 
 use std::path::{Path, PathBuf};
 
@@ -7,7 +8,18 @@ use anyhow::Context;
 use rusqlite::Connection;
 
 /// Bump when the schema or the meaning of stored values changes.
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
+
+/// In-place upgrades: `(from version, SQL)`, applied in order. A step must
+/// leave the index as a fresh one of the next version would be after a scan
+/// (new columns start empty and are filled by the passes after the next scan).
+const UPGRADES: &[(i64, &str)] = &[(
+    4,
+    "ALTER TABLE media ADD COLUMN loudness_lufs REAL;
+     ALTER TABLE media ADD COLUMN loudness_peak_db REAL;
+     ALTER TABLE media ADD COLUMN loudness_key TEXT;
+     ALTER TABLE media ADD COLUMN loudness_note TEXT;",
+)];
 
 const SCHEMA: &str = r#"
 CREATE TABLE libraries (
@@ -65,6 +77,11 @@ CREATE TABLE media (
     missing_reason TEXT,
     codec          TEXT,                 -- audio only: sniffed format
     probe_key      TEXT,                 -- audio: "size:mtime_ns" the codec was sniffed at; cover: its "size:mtime_ns"
+    -- audio only, filled by the loudness pass after a scan (loudness.rs):
+    loudness_lufs    REAL,               -- integrated loudness (BS.1770), NULL if not measured
+    loudness_peak_db REAL,               -- true peak, dBTP
+    loudness_key     TEXT,               -- probe_key the file was measured (or tried) at
+    loudness_note    TEXT,               -- NULL when measured, else silent / unsupported / failed
     PRIMARY KEY (song_rowid, kind)
 ) WITHOUT ROWID;
 
@@ -122,7 +139,17 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
-    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    let mut version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    for (from, sql) in UPGRADES {
+        if version == *from {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(sql)
+                .with_context(|| format!("upgrade index from version {from}"))?;
+            tx.pragma_update(None, "user_version", from + 1)?;
+            tx.commit()?;
+            version = from + 1;
+        }
+    }
     if version != SCHEMA_VERSION {
         let tx = conn.unchecked_transaction()?;
         for t in TABLES {
@@ -142,4 +169,64 @@ pub fn stored_roots(conn: &Connection) -> anyhow::Result<Vec<PathBuf>> {
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(roots.into_iter().map(PathBuf::from).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A version 4 index (the 0.1.0 release) is upgraded in place: its songs
+    /// stay, the loudness columns appear empty.
+    #[test]
+    fn upgrades_version_4_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("i.sqlite");
+        {
+            let conn = open(&path).unwrap();
+            // Make it look like version 4: without the new columns.
+            for c in [
+                "loudness_lufs",
+                "loudness_peak_db",
+                "loudness_key",
+                "loudness_note",
+            ] {
+                conn.execute_batch(&format!("ALTER TABLE media DROP COLUMN {c}"))
+                    .unwrap();
+            }
+            conn.execute_batch(
+                "INSERT INTO libraries (id, path, name) VALUES (1, '/x', 'x');
+                 INSERT INTO songs (rowid, library_id, rel_path, file_size, file_mtime_ns, song_id,
+                    title, artist, title_key, artist_key, encoding, is_duet, note_count, parse_ok,
+                    playable, error_count, warning_count, missing_count, has_video, has_cover,
+                    added_at, modified_at)
+                 VALUES (1, 1, 'a/a.txt', 1, 1, 'abc', 'T', 'A', 't', 'a', 'utf8', 0, 1, 1, 1, 0, 0,
+                    0, 0, 0, 0, 0);
+                 INSERT INTO media (song_rowid, kind, declared, resolved, codec, probe_key)
+                 VALUES (1, 'audio', 'a.mp3', 'a/a.mp3', 'mp3', '1:1');
+                 PRAGMA user_version = 4;",
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let v: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, SCHEMA_VERSION);
+        let row: (String, Option<String>, Option<f64>) = conn
+            .query_row(
+                "SELECT s.title, m.probe_key, m.loudness_lufs FROM songs s JOIN media m ON m.song_rowid = s.rowid",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("T".to_string(), Some("1:1".to_string()), None));
+        // Any other version is rebuilt.
+        conn.execute_batch("PRAGMA user_version = 3;").unwrap();
+        drop(conn);
+        let conn = open(&path).unwrap();
+        let n: i64 = conn
+            .query_row("SELECT count(*) FROM songs", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
+    }
 }
