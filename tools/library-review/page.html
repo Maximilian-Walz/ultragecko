@@ -377,12 +377,22 @@ function switchTo(k) {
 }
 function jump(w) { const c = AUD.cols[active]; if (!c) return; const f = c.first_note_s || 0, l = c.last_note_s || f;
   const t = w === "first" ? f - 3 : w === "end" ? l - 15 : (f + l) / 2 - 5; const a = audioOf(active); if (a) { a.currentTime = Math.max(0, t); a.play().catch(() => {}); } }
+// the line shown at time t: a line stays until its last note has ended (as in the game); the next one
+// appears up to 1 s early only when the gap allows it. Voices of a duet are merged in time order.
+function linesAt(P, t) {
+  const Q = P.filter(p => p.s.length).slice().sort((a, b) => a.s[0][0] - b.s[0][0]);
+  if (!Q.length || t < Q[0].s[0][0] - 1.0) return [null, Q[0]];
+  for (let i = 0; i < Q.length; i++) {
+    const nx = Q[i + 1]; if (!nx) return [Q[i], undefined];
+    const end = Math.max(...Q[i].s.map(s => s[0] + s[1])), ns = nx.s[0][0];
+    if (t < Math.min(ns, Math.max(end, ns - 1.0))) return [Q[i], nx];
+  }
+  return [null, undefined];
+}
 function drawLyrics(k, t) {
   const box = $(`#cols .col[data-i="${k}"] .lyr`); if (!box) return;
-  const P = AUD.cols[k].phrases; let i = -1;
-  for (let j = 0; j < P.length; j++) { if (P[j].s.length && P[j].s[0][0] - 1.0 <= t) i = j; else if (P[j].s.length && P[j].s[0][0] - 1.0 > t && i >= 0) break; }
+  const [cur, nx] = linesAt(AUD.cols[k].phrases || [], t);
   const line = (p, live) => !p ? "&nbsp;" : `<span class="${p.v > 1 ? "p2" : ""}">` + p.s.map(s => `<span class="s ${!live ? "" : t >= s[0] + s[1] ? "past" : t >= s[0] ? "on" : ""} ${s[3] === "*" || s[3] === "G" ? "g" : ""}">${esc(s[2])}</span>`).join("") + "</span>";
-  const cur = i >= 0 ? P[i] : null, nx = P[i + 1];
   const idle = cur && nx && t > cur.s[cur.s.length - 1][0] + cur.s[cur.s.length - 1][1] + 2 && nx.s[0][0] - t > 3;
   box.querySelector(".cur").innerHTML = idle ? `<span class="small">… next line in ${(nx.s[0][0] - t).toFixed(0)} s</span>` : line(cur, true);
   box.querySelector(".next").innerHTML = line(nx, false);

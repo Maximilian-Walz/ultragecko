@@ -426,24 +426,25 @@ function status() {
 }
 
 // lyric display: the phrase at time t of entry k (phrases: {v, s: [[t, d, text, kind], ...]})
-function phraseAt(k, t) {
-  const P = cur.entries[k].phrases || [];
-  let best = -1;
-  for (let i = 0; i < P.length; i++) {
-    const s = P[i].s; if (!s.length) continue;
-    if (s[0][0] - 1.0 <= t) best = i; else break;
+// the line shown at time t: a line stays until its last note has ended (as in the game); the next one
+// appears up to 1 s early only when the gap allows it. Voices of a duet are merged in time order.
+function linesAt(P, t) {
+  const Q = P.filter(p => p.s.length).slice().sort((a, b) => a.s[0][0] - b.s[0][0]);
+  if (!Q.length || t < Q[0].s[0][0] - 1.0) return [null, Q[0]];
+  for (let i = 0; i < Q.length; i++) {
+    const nx = Q[i + 1]; if (!nx) return [Q[i], undefined];
+    const end = Math.max(...Q[i].s.map(s => s[0] + s[1])), ns = nx.s[0][0];
+    if (t < Math.min(ns, Math.max(end, ns - 1.0))) return [Q[i], nx];
   }
-  return best;
+  return [null, undefined];
 }
 function drawLyrics(k, t) {
   const col = document.querySelector(`#cols .col[data-i="${k}"] .lyr`); if (!col) return;
-  const P = cur.entries[k].phrases || [];
-  const i = phraseAt(k, t);
+  const [curP, nextP] = linesAt(cur.entries[k].phrases || [], t);
   const line = (p, live) => !p ? "&nbsp;" : `<span class="${p.v > 1 ? "p2" : ""}">` + p.s.map(s => {
     const cls = !live ? "" : t >= s[0] + s[1] ? "past" : t >= s[0] ? "on" : "";
     return `<span class="s ${cls} ${s[3] === "*" || s[3] === "G" ? "g" : ""}">${esc(s[2])}</span>`;
   }).join("") + "</span>";
-  const curP = i >= 0 ? P[i] : null, nextP = P[i + 1];
   const idle = curP && t > curP.s[curP.s.length - 1][0] + curP.s[curP.s.length - 1][1] + 2 && nextP && nextP.s[0][0] - t > 3;
   col.querySelector(".cur").innerHTML = idle ? `<span class="note">… next line in ${(nextP.s[0][0] - t).toFixed(0)} s</span>` : line(curP, true);
   col.querySelector(".next").innerHTML = line(nextP, false);
