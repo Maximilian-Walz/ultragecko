@@ -94,11 +94,20 @@ or "keep both" for solo/duet pairs, very different lengths or mostly different l
 as a hint only.
 
 Choices: keep A / keep B / keep C (`Q`/`W`/`E`), keep both or all (`B`), skip (`P`),
-clear (`C`); for three or more entries also "move only this one away". An optional note
+clear (`C`); for three or more entries also "move only this one away", and a row of tick boxes
+"Keep exactly these" to keep any subset, e.g. B and C (`V` saves it; saved as choice `drop`
+with the kept entries in `keep`, which apply handles like keep one). An optional note
 goes with the choice. Every choice is saved at once to the choices file, by default
 `LIBRARY/../reviews/version-choices.json` (for `~/Karaoke/songs` that is
 `~/Karaoke/reviews/version-choices.json`). The server reads the library only and writes
 nothing but that file; it refuses a choices file inside the library.
+
+**Given groups (`--groups-from JSON`).** Instead of scanning, the server can list exactly the
+groups in a JSON file, for a later round over a few songs the scan does not group (other
+spellings) or that were not compared yet: a list, or `{"groups": [...]}`, of
+`{"members": ["<folder>/<chart>.txt", ...], "name": "optional"}`, paths relative to `--library`.
+Every chart must exist, or the server refuses to start. Use a separate `--choices` file per
+round and give the same file to `apply_choices.py --in-library --choices`.
 
 **Lists.** Above the list: All / Solo + duet / Other (`F` cycles; remembered in the browser).
 "Solo + duet" are the groups whose entries differ in being a duet chart (decided when the server

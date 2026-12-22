@@ -113,6 +113,7 @@
   <div class="decide">
     <div class="hintbox" id="hint"></div>
     <div class="row" id="decide"></div>
+    <div class="row" id="pick" hidden></div>
     <div class="now" id="now"></div>
     <textarea id="note" placeholder="Optional note (N to focus, Esc to leave; saved with the choice)"></textarea>
     <div class="row"><button id="prev">Previous<kbd>K</kbd></button><button id="next">Next<kbd>J</kbd></button>
@@ -123,7 +124,7 @@
     <kbd>X</kbd> switch A ↔ B (or the next one) · <kbd>Space</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> ±5 s ·
     <kbd>A</kbd>/<kbd>S</kbd>/<kbd>D</kbd> first note / middle / last note · <kbd>G</kbd> align by first note ·
     <kbd>T</kbd> chart sound off / click / melody ·
-    <kbd>Q</kbd>/<kbd>W</kbd>/<kbd>E</kbd> keep only A / B / C · <kbd>B</kbd> keep both (all) · <kbd>P</kbd> skip (decide later) ·
+    <kbd>Q</kbd>/<kbd>W</kbd>/<kbd>E</kbd> keep only A / B / C · <kbd>B</kbd> keep both (all) · <kbd>V</kbd> save the ticked selection (three or more entries: keep e.g. B and C) · <kbd>P</kbd> skip (decide later) ·
     <kbd>C</kbd> clear · <kbd>J</kbd>/<kbd>K</kbd> next/previous · <kbd>N</kbd> note ·
     <kbd>F</kbd> list all / solo + duet / other groups · <kbd>R</kbd> reload (stays on this group).
     <br>The lyric box under each player shows that chart's line at the audio's position (current syllable highlighted);
@@ -245,6 +246,7 @@ async function open(i) {
   const c = await api("/api/group/" + g.id);
   if (view[idx] !== g) return;   // another group was opened meanwhile
   cur = c;
+  pick = null;
   active = 0;
   render();
 }
@@ -362,6 +364,7 @@ function renderDecide() {
   h += `<button data-c="clear">Clear<kbd>C</kbd></button>`;
   box.innerHTML = h;
   box.querySelectorAll("button").forEach(b => b.onclick = () => b.dataset.c === "keep_one" ? choose("keep_one", [E[+b.dataset.k].rel]) : choose(b.dataset.c));
+  renderPick();
   let now = "No choice yet.";
   if (ch) {
     const L = (rels) => rels.map(r => E.find(e => e.rel === r)?.letter || "?").join(", ");
@@ -373,12 +376,46 @@ function renderDecide() {
   if (document.activeElement !== $("#note")) $("#note").value = ch ? ch.note || "" : "";
 }
 
+// three or more entries: tick exactly the ones to keep (e.g. B and C), then save. Saved as keep_one
+// (one ticked), keep_all (all ticked) or drop (any other subset; the unticked ones move away).
+let pick = null;   // {id, keep: [bool per entry]} while editing; null: start from the saved choice
+function renderPick() {
+  const c = cur, E = c.entries, box = $("#pick");
+  box.hidden = E.length < 3;
+  if (box.hidden) { box.innerHTML = ""; return; }
+  const ch = c.choice, saved = ch && ch.choice !== "skip" ? new Set(ch.keep) : null;
+  if (!pick || pick.id !== c.id) pick = { id: c.id, keep: E.map(e => saved ? saved.has(e.rel) : true) };
+  box.innerHTML = `<span class="note">Keep exactly these:</span>` +
+    E.map((e, k) => `<label title="${esc(e.dir)}"><input type="checkbox" data-pick="${k}" ${pick.keep[k] ? "checked" : ""}> ${e.letter}</label>`).join(" ") +
+    ` <button id="pickSave"></button>`;
+  box.querySelectorAll("input[data-pick]").forEach(i => i.onchange = () => { pick.keep[+i.dataset.pick] = i.checked; pickLabel(); });
+  $("#pickSave").onclick = savePick;
+  pickLabel();
+}
+function pickKeep() { return cur.entries.filter((_, k) => pick.keep[k]); }
+function pickLabel() {
+  const E = cur.entries, K = pickKeep(), b = $("#pickSave");
+  if (!b) return;
+  b.disabled = !K.length;
+  b.innerHTML = (!K.length ? "Tick at least one to keep" : K.length === E.length ? "Save: keep all"
+    : `Save: keep ${K.map(e => e.letter).join(" + ")}, move ${E.filter(e => !K.includes(e)).map(e => e.letter).join(" + ")} away`) + "<kbd>V</kbd>";
+  const ch = cur.choice, same = ch && ch.choice !== "skip" && ch.keep.length === K.length && K.every(e => ch.keep.includes(e.rel));
+  b.classList.toggle("chosen", !!same);
+}
+function savePick() {
+  if (!cur || !pick || cur.entries.length < 3) return;
+  const K = pickKeep().map(e => e.rel), n = cur.entries.length;
+  if (!K.length) return;
+  choose(K.length === n ? "keep_all" : K.length === 1 ? "keep_one" : "drop", K);
+}
+
 async function choose(kind, keep) {
   if (!cur) return;
   if (kind === "keep_one" && (!keep || !keep[0])) return;
   const body = { group: cur.id, choice: kind, keep: keep || [], note: $("#note").value, suggestion: cur.suggestion.text };
   const r = await api("/api/choice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   cur.choice = r.choice;
+  pick = null;   // the selection follows the saved choice again
   const g = groups.find(x => x.id === cur.id);
   g.choice = r.choice ? r.choice.choice : null;
   g.keepTxt = r.choice && r.choice.keep ? r.choice.keep.map(x => cur.entries.find(e => e.rel === x)?.letter).join("+") : null;
@@ -540,6 +577,7 @@ document.addEventListener("keydown", e => {
   else if (k === "t") { const s = $("#snd"); s.selectedIndex = (s.selectedIndex + 1) % s.options.length; ensureAudioCtx(); }
   else if (k === "q" || k === "w" || k === "e") { const n = "qwe".indexOf(k); if (n < E.length) choose("keep_one", [E[n].rel]); }
   else if (k === "b") choose("keep_all");
+  else if (k === "v") savePick();
   else if (k === "p") choose("skip");
   else if (k === "c") choose("clear");
   else if (k === "j") $("#next").onclick();

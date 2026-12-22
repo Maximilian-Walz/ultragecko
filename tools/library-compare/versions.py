@@ -301,6 +301,38 @@ def group(entries: list[dict]) -> list[dict]:
     return groups
 
 
+def explicit_groups(library: str, spec) -> list[dict]:
+    """Groups given by hand instead of found by group(): `spec` is a list (or {"groups": [...]})
+    of {"members": [chart path relative to the library, ...], "name": optional}. Ids are made as
+    in group(), so a group that group() would also find gets the same id. Raises ValueError when
+    a chart is missing, a chart is listed twice, or a group has fewer than 2 or more than 9."""
+    items = spec.get("groups") if isinstance(spec, dict) else spec
+    if not isinstance(items, list) or not items:
+        raise ValueError("expected a non-empty list of groups (or {\"groups\": [...]})")
+    lib = os.path.realpath(library)
+    groups, seen, problems = [], set(), []
+    for n, it in enumerate(items, 1):
+        members = it.get("members") if isinstance(it, dict) else None
+        if not isinstance(members, list) or not 2 <= len(members) <= 9 or not all(isinstance(m, str) for m in members):
+            problems.append(f"group {n}: needs 'members', a list of 2 to 9 chart paths")
+            continue
+        for m in members:
+            p = os.path.realpath(os.path.join(lib, m))
+            if not cm.under(p, (lib,)) or not os.path.isfile(p):
+                problems.append(f"group {n}: chart not found in the library: {m}")
+            if m in seen:
+                problems.append(f"group {n}: chart listed more than once: {m}")
+            seen.add(m)
+        d0 = os.path.dirname(members[0])
+        name = it.get("name") or (os.path.basename(d0) if d0 else os.path.splitext(members[0])[0])
+        key = "\x01".join(sorted(members))
+        groups.append({"id": hashlib.sha1(key.encode()).hexdigest()[:12], "name": str(name), "members": list(members)})
+    if problems:
+        raise ValueError("\n".join(problems))
+    groups.sort(key=lambda g: g["name"].casefold())
+    return groups
+
+
 # ---------------------------------------------------------------- chart comparison
 
 def _words(ch: dict) -> list[str]:

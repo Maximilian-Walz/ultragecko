@@ -6,7 +6,8 @@
 
 Per group in the choices file (default: DIR/../reviews/version-choices.json):
 
-  keep_one / drop  every entry that is not kept is MOVED (never deleted, never copied) to
+  keep_one / drop  (drop: any subset kept, e.g. "keep B and C" of three or more entries)
+                   every entry that is not kept is MOVED (never deleted, never copied) to
                    EXTRAS/duplicates/<group name>/<entry folder name>/, with a note file
                    EXTRAS/duplicates/<group name>/<entry folder name>.why.txt saying what was
                    kept, why and when. If the entry's folder holds no other chart, the whole
@@ -225,6 +226,9 @@ def main(argv=None):
         if kind not in ("keep_one", "drop"):
             print(f"[{entry['name']}] unknown choice {kind!r}, ignored")
             continue
+        if len(entry.get("keep") or []) > 1:   # a chosen subset (drop): the kept ones stay side by side
+            tags.append(f"  {entry['name']} (the entries that stay)")
+            tags += version_tags(entry)
         done = state["groups"].get(gid)
         if done and sorted(done["drop"]) == sorted(entry["drop"]):
             counts["applied"] += 1

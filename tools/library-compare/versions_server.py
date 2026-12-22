@@ -1,11 +1,12 @@
 """compare_server.py --in-library: songs that are in the library more than once (stdlib only).
 
   python3 tools/library-compare/compare_server.py --in-library --library DIR
-      [--choices FILE] [--port 8770]
+      [--choices FILE] [--groups-from JSON] [--port 8770]
   then open http://127.0.0.1:8770/
 
-Scans DIR for charts with the same normalised artist and title (see versions.py) and shows
-each such group side by side, to decide per group: keep one entry, keep all of them, or skip.
+Scans DIR for charts with the same normalised artist and title (see versions.py), or takes
+the groups listed in --groups-from instead, and shows each group side by side, to decide per
+group: keep one entry, keep all of them, keep a chosen subset (three or more entries), or skip.
 Binds 127.0.0.1 only, serves the entries' media read-only (HTTP Range supported) from DIR
 only, and writes nothing but the choices file (default: DIR/../reviews/version-choices.json).
 Applying the choices is a separate step: apply_choices.py --in-library.
@@ -298,6 +299,9 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--library", required=True, help="the library folder to scan (read-only)")
     ap.add_argument("--choices", help="where choices are saved (default: LIBRARY/../reviews/version-choices.json)")
+    ap.add_argument("--groups-from", metavar="JSON",
+                    help="list exactly these groups instead of scanning the library: a JSON list (or "
+                         "{\"groups\": [...]}) of {\"members\": [chart paths relative to LIBRARY], \"name\": optional}")
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args(argv)
     LIB = os.path.realpath(a.library)
@@ -307,8 +311,16 @@ def main(argv=None):
     if cm.under(CHOICES, (LIB,)):
         sys.exit("the choices file must not be inside the library folder")
     t0 = time.time()
-    entries = vs.scan(LIB)
-    GROUPS = vs.group(entries)
+    if a.groups_from:
+        try:
+            with open(a.groups_from, encoding="utf-8") as f:
+                GROUPS = vs.explicit_groups(LIB, json.load(f))
+        except (OSError, ValueError) as e:   # json.JSONDecodeError is a ValueError
+            sys.exit(f"--groups-from {a.groups_from}:\n{e}")
+        entries = [m for g in GROUPS for m in g["members"]]
+    else:
+        entries = vs.scan(LIB)
+        GROUPS = vs.group(entries)
     BY_ID = {g["id"]: g for g in GROUPS}
     for g in GROUPS:
         duets = member_duets(g)
