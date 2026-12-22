@@ -33,8 +33,8 @@ use crate::{
     api::{
         self,
         types::{
-            ErrorBody, ErrorInfo, OriginsResponse, Page, SongListQuery, SongSummary, SortKey,
-            SortOrder,
+            ErrorBody, ErrorInfo, OriginsResponse, Page, SongListQuery, SongSummary, SongTag,
+            SortKey, SortOrder,
         },
     },
     library::{Library, query},
@@ -367,6 +367,10 @@ async fn host_seats(State(c): State<Ctx>, headers: HeaderMap, body: Bytes) -> Re
 pub struct GuestSong {
     pub id: String,
     pub title: String,
+    /// See [`SongSummary::display_title`].
+    pub display_title: String,
+    /// See [`SongSummary::display_artist`].
+    pub display_artist: String,
     pub artist: String,
     pub year: Option<i32>,
     pub languages: Vec<String>,
@@ -374,6 +378,8 @@ pub struct GuestSong {
     pub editions: Vec<String>,
     /// Whose library the song came from (`#ULTRAGECKO-ORIGIN`); empty if unknown.
     pub origins: Vec<String>,
+    /// `#TAGS` values (see [`SongSummary::keywords`]).
+    pub keywords: Vec<String>,
     pub duet: bool,
     pub playable: bool,
     pub needs_conversion: bool,
@@ -383,8 +389,8 @@ pub struct GuestSong {
     pub has_video: bool,
     /// End of the last note (ms), roughly the song's length.
     pub length_ms: Option<f64>,
-    /// See [`SongSummary::variant`].
-    pub variant: Option<String>,
+    /// See [`SongSummary::tags`].
+    pub tags: Vec<SongTag>,
 }
 
 impl From<SongSummary> for GuestSong {
@@ -392,6 +398,9 @@ impl From<SongSummary> for GuestSong {
         Self {
             id: s.id,
             title: s.title,
+            display_title: s.display_title,
+            display_artist: s.display_artist,
+            keywords: s.keywords,
             artist: s.artist,
             year: s.year,
             languages: s.languages,
@@ -405,7 +414,7 @@ impl From<SongSummary> for GuestSong {
             cover_version: s.cover_version,
             has_video: s.has_video,
             length_ms: s.notes_end_ms,
-            variant: s.variant,
+            tags: s.tags,
         }
     }
 }
@@ -416,6 +425,7 @@ pub fn guest_router(queue: Arc<Queue>, host: Arc<LibraryHost>) -> Router {
     Router::new()
         .route("/songs", get(guest_songs))
         .route("/origins", get(guest_origins))
+        .route("/keywords", get(guest_keywords))
         .route("/songs/{id}", get(guest_song))
         .route("/songs/{id}/cover", get(guest_cover))
         .route("/queue", get(guest_view).post(guest_add))
@@ -468,6 +478,7 @@ struct GuestSongQuery {
     offset: Option<u32>,
     duet: Option<bool>,
     origin: Option<String>,
+    keyword: Option<String>,
 }
 
 async fn guest_songs(
@@ -496,6 +507,12 @@ async fn guest_songs(
     {
         return error(StatusCode::BAD_REQUEST, "bad_request", "origin too long");
     }
+    if q.keyword
+        .as_ref()
+        .is_some_and(|s| s.chars().count() > MAX_QUERY_CHARS)
+    {
+        return error(StatusCode::BAD_REQUEST, "bad_request", "keyword too long");
+    }
     if q.offset.is_some_and(|o| o > MAX_GUEST_OFFSET) {
         return error(StatusCode::BAD_REQUEST, "bad_request", "offset too large");
     }
@@ -507,6 +524,7 @@ async fn guest_songs(
         offset: q.offset,
         duet: q.duet,
         origin: q.origin.filter(|o| !o.trim().is_empty()),
+        keyword: q.keyword.filter(|o| !o.trim().is_empty()),
         ..SongListQuery::default()
     };
     let _slot = c.library_slots.acquire().await;
@@ -528,6 +546,17 @@ async fn guest_origins(State(c): State<Ctx>) -> Response {
     };
     let _slot = c.library_slots.acquire().await;
     match api::run(lib, query::origins).await {
+        Ok(items) => Json(OriginsResponse { items }).into_response(),
+        Err(r) => r,
+    }
+}
+
+async fn guest_keywords(State(c): State<Ctx>) -> Response {
+    let Some(lib) = c.library() else {
+        return no_library();
+    };
+    let _slot = c.library_slots.acquire().await;
+    match api::run(lib, query::keywords).await {
         Ok(items) => Json(OriginsResponse { items }).into_response(),
         Err(r) => r,
     }

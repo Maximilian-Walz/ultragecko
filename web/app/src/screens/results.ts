@@ -28,6 +28,8 @@ import { sfx } from "../theme/sfx";
 import { lineInks, qualityStep, STEP_FILL } from "../sing/overview";
 import { ResultsMusic } from "./results-music";
 import { h } from "../ui/dom";
+import { tagChips } from "../ui/tags";
+import { artistOf, shownTitle } from "@ultragecko/pitch/queue.ts";
 import type { PlayerResult, SingResult } from "./sing";
 import type { Screen } from "./screen";
 
@@ -152,8 +154,8 @@ export class ResultsScreen implements Screen {
           "div",
           {},
           h("p", "results-kicker", result.practice ? "Practice" : "Song complete"),
-          h("h1", {}, song.title),
-          h("p", "results-artist", song.artist),
+          h("h1", {}, shownTitle(song)),
+          h("p", "results-artist", artistOf(song), tagChips(song, "results-tags")),
           notes.length ? h("p", "results-note", notes.join(" · ")) : null,
         ),
       ),

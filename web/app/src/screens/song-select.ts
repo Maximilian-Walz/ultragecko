@@ -1,7 +1,8 @@
 /**
  * Song select: a virtualised cover grid with a details panel for the focused song, a
- * toolbar (search, sort, origin filter, settings, quit), type-to-search and an audio
- * preview. A quiet "Update available" note sits at the end of the key hints when the shell
+ * toolbar (search, sort, random, one "Filter" control, settings, quit), type-to-search and an
+ * audio preview. The Filter control opens a small panel (duets, tag, whose library);
+ * Ctrl+D / Ctrl+T / Ctrl+O cycle one filter each without opening it. A quiet "Update available" note sits at the end of the key hints when the shell
  * found a newer release (Ctrl+U or a click opens the releases page).
  *
  * Operated by `Action`s (keyboard today, gamepad later) and by mouse. Only the rows in
@@ -18,7 +19,8 @@
  */
 import { shell, type UpdateInfo } from "../bridge";
 import { api, ApiError, unplayableReason, type Highscore, type OriginCount, type SongDetail, type SongSummary, type SortKey } from "../api";
-import { variantText } from "@ultragecko/pitch/queue.ts";
+import { tagChips } from "../ui/tags";
+import { artistOf, shownTitle } from "@ultragecko/pitch/queue.ts";
 import type { Action, InputEvent } from "../input";
 import { PreviewPlayer } from "../select/preview";
 import { SongList } from "../select/song-list";
@@ -37,8 +39,24 @@ const SORTS: { key: SortKey; label: string; order?: "asc" | "desc" }[] = [
 ];
 
 const LEGACY_VIDEO = /\.(avi|divx|mpe?g|mpe|m1v|m2v|vob|flv|wmv|asf|rm|rmvb)$/i;
-const TOOLBAR = ["search", "sort", "random", "origin", "preview", "mics", "settings", "quit"] as const;
+const TOOLBAR = ["search", "sort", "random", "filter", "preview", "mics", "settings", "quit"] as const;
 type ToolbarItem = (typeof TOOLBAR)[number];
+
+/** The filters (rows of the filter panel, in order). */
+type FilterKey = "duet" | "keyword" | "origin";
+type FilterValue = string | boolean | null;
+interface FilterChoice {
+  value: FilterValue;
+  /** In the panel ("Only duets"). */
+  label: string;
+  /** In the toolbar while active ("Duets"); none for "all". */
+  short?: string;
+}
+interface FilterRow {
+  key: FilterKey;
+  label: string;
+  choices: FilterChoice[];
+}
 
 /** Single key press: scroll animation length (ms). */
 const STEP_SCROLL_MS = 180;
@@ -105,10 +123,19 @@ export class SongSelectScreen implements Screen {
   focusIndex = 0;
   private zone: "grid" | "toolbar" = "grid";
   private toolIndex = 0;
-  /** Origins in the library (whose collection songs came from); empty: no filter UI. */
+  /** Origins in the library (whose collection songs came from); the filter needs two. */
   private origins: OriginCount[] = [];
+  /** `#TAGS` keywords in the library; empty: no tag filter. */
+  private keywords: OriginCount[] = [];
   /** Active origin filter, null: all songs. */
   origin: string | null = null;
+  /** Duet filter: true only duets, false no duets, null all songs. */
+  duet: boolean | null = null;
+  /** Tag filter (a `#TAGS` keyword), null: all songs. */
+  keyword: string | null = null;
+  /** The filter panel is open, and its focused row. */
+  filterOpen = false;
+  private filterRow = 0;
 
   // DOM
   private searchText = h("span", "search-text");
@@ -120,17 +147,17 @@ export class SongSelectScreen implements Screen {
   );
   private searchBox = h("div", "tool search", icon("search"), this.searchText, this.searchClear);
   private sortBtn = h("div", "tool sort");
-  private originLabel = h("span", "origin-label");
-  private originCount = h("span", "origin-count");
-  private originClear = h("span", { class: "search-clear", title: "Show all songs (Esc)" }, h("span", "search-clear-x", "×"));
-  private originBtn = h(
+  /** ": Duets · Christmas" after the word "Filter" (only this part is cut short). */
+  private filterLabel = h("span", "filter-label");
+  private filterBtn = h(
     "div",
-    { class: "tool origin", title: "Only songs from one person's library (Ctrl+O)" },
-    icon("person"),
-    this.originLabel,
-    this.originCount,
-    this.originClear,
+    { class: "tool filter", title: "Filter: duets, tags, whose library (Ctrl+F)" },
+    icon("filter"),
+    h("span", "filter-word", "Filter"),
+    this.filterLabel,
   );
+  private filterPanel = h("div", { class: "filter-panel", hidden: true, role: "dialog", "aria-label": "Filter" });
+  private filterAnchor = h("div", "filter-anchor", this.filterBtn, this.filterPanel);
   private randomBtn = h("div", { class: "tool random", title: "Random song (Ctrl+R)" }, icon("random"), "Random");
   private previewLabel = h("span", {});
   private previewIcon = icon("sound");
@@ -191,21 +218,21 @@ export class SongSelectScreen implements Screen {
     // Click sounds (theme/ui-sounds.ts): as the same action by key.
     this.searchBox.dataset.sfx = "move";
     this.searchClear.dataset.sfx = "back";
-    this.originClear.dataset.sfx = "back";
     this.randomBtn.dataset.sfx = "random";
     this.previewBtn.dataset.sfx = "move";
-    for (const b of [this.sortBtn, this.originBtn, this.micsBtn, this.settingsBtn, this.quitBtn]) b.dataset.sfx = "confirm";
+    for (const b of [this.sortBtn, this.filterBtn, this.micsBtn, this.settingsBtn, this.quitBtn]) b.dataset.sfx = "confirm";
     this.searchBox.addEventListener("click", () => this.focusTool("search"));
     this.searchClear.addEventListener("click", (e) => {
       e.stopPropagation();
       this.setQuery("");
     });
     this.sortBtn.addEventListener("click", () => this.cycleSort());
-    this.originBtn.addEventListener("click", () => this.cycleOrigin());
-    this.originClear.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.setOrigin(null);
+    this.filterBtn.addEventListener("click", () => {
+      this.focusTool("filter");
+      this.toggleFilters();
     });
+    // A click anywhere else closes the panel (it sounds like Esc).
+    this.filterPanel.addEventListener("click", (e) => e.stopPropagation());
     this.randomBtn.addEventListener("click", () => void this.random());
     this.previewBtn.addEventListener("click", () => this.toggleMute());
     this.settingsBtn.addEventListener("click", () => this.cb.onSettings());
@@ -222,7 +249,7 @@ export class SongSelectScreen implements Screen {
         this.searchBox,
         this.sortBtn,
         this.randomBtn,
-        this.originBtn,
+        this.filterAnchor,
         this.countEl,
         h("div", "bar-spacer"),
         this.previewBtn,
@@ -234,6 +261,13 @@ export class SongSelectScreen implements Screen {
       h("footer", "select-foot", this.hints, this.updateNote),
     );
     this.preview.onState = () => this.renderDetail();
+    this.el.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (this.filterOpen && e.target instanceof Node && !this.filterAnchor.contains(e.target)) this.closeFilters();
+      },
+      true,
+    );
   }
 
   mount(): void {
@@ -242,7 +276,7 @@ export class SongSelectScreen implements Screen {
     this.resizeObs.observe(this.scroller);
     this.preview.volume = settings.value.previewVolume;
     this.preview.setMuted(settings.value.previewMuted, null);
-    this.loadOrigins();
+    this.loadFilters();
     if (!this.list) this.reload();
     else {
       this.measure();
@@ -262,6 +296,7 @@ export class SongSelectScreen implements Screen {
     this.hold = null;
     this.scrollAnim = null;
     this.endShuffle(false);
+    this.closeFilters();
   }
 
   /** Shows (or with null hides) the "Update available" note. */
@@ -289,7 +324,14 @@ export class SongSelectScreen implements Screen {
   reload(): void {
     this.list?.dispose();
     const s = this.sort();
-    const list = new SongList({ q: this.query.trim() || undefined, sort: s.key, order: s.order, origin: this.origin ?? undefined });
+    const list = new SongList({
+      q: this.query.trim() || undefined,
+      sort: s.key,
+      order: s.order,
+      origin: this.origin ?? undefined,
+      duet: this.duet ?? undefined,
+      keyword: this.keyword ?? undefined,
+    });
     this.list = list;
     this.listAt = Date.now();
     // A list fetched now is not stale: no final refresh needed for it.
@@ -327,6 +369,10 @@ export class SongSelectScreen implements Screen {
     this.query = "";
     this.origin = null;
     this.origins = [];
+    this.duet = null;
+    this.keyword = null;
+    this.keywords = [];
+    this.closeFilters();
     this.focusIndex = 0;
     this.sawScan = false;
     this.finalRefresh = false;
@@ -353,7 +399,7 @@ export class SongSelectScreen implements Screen {
       .then((st) => {
         if (this.list !== list || !this.mounted) return;
         // Origins appear as the first scan indexes songs.
-        if (st.running) this.loadOrigins();
+        if (st.running) this.loadFilters();
         // A scan that finished after (or about when) this list was requested: the last
         // songs may be missing from it (started_at has whole seconds, hence the margin).
         const endedMs = st.started_at && st.last ? st.started_at * 1000 + st.last.duration_ms : 0;
@@ -378,7 +424,7 @@ export class SongSelectScreen implements Screen {
           if (!this.finalRefresh) {
             this.refreshedFor = st.started_at ?? null;
             this.detailCache.clear();
-            this.loadOrigins();
+            this.loadFilters();
           }
           this.sawScan = false;
           this.finalRefresh = true;
@@ -471,35 +517,35 @@ export class SongSelectScreen implements Screen {
     else this.renderDetail();
   }
 
-  /** Fetches the origins (the filter's choices); the filter UI exists only if there are any. */
-  private loadOrigins(): void {
-    void api
-      .origins()
-      .then((list) => {
-        const same = list.length === this.origins.length && list.every((o, i) => o.value === this.origins[i].value);
-        this.origins = list;
-        if (same) return;
-        if (this.origin !== null && !list.some((o) => o.value === this.origin)) this.setOrigin(null);
+  /** Fetches the filter choices: origins and `#TAGS` keywords (rows exist only with choices). */
+  private loadFilters(): void {
+    const same = (a: OriginCount[], b: OriginCount[]) => a.length === b.length && a.every((o, i) => o.value === b[i].value);
+    void Promise.all([api.origins(), api.keywords()])
+      .then(([origins, keywords]) => {
+        if (same(origins, this.origins) && same(keywords, this.keywords)) return;
+        this.origins = origins;
+        this.keywords = keywords;
+        // A filter whose choice is gone (or whose row is hidden now) is cleared.
+        if (this.origin !== null && (origins.length < 2 || !origins.some((o) => o.value === this.origin))) this.setFilter("origin", null);
+        if (this.keyword !== null && !keywords.some((o) => o.value === this.keyword)) this.setFilter("keyword", null);
+        this.filterRow = Math.min(this.filterRow, this.filterRows().length);
         this.renderToolbar();
       })
-      .catch((e: unknown) => console.warn("origins", e));
+      .catch((e: unknown) => console.warn("filters", e));
   }
 
   private updateCount(): void {
     const l = this.list;
     if (!l) return;
-    const songs = l.loaded ? `${l.total} ${l.total === 1 ? "song" : "songs"}` : "";
-    // With an origin filter the count moves into its chip.
-    this.countEl.textContent = this.origin ? "" : songs;
-    this.originCount.textContent = this.origin ? songs || "…" : "";
+    this.countEl.textContent = l.loaded ? `${l.total} ${l.total === 1 ? "song" : "songs"}` : "";
     let msg = "";
     if (l.error instanceof ApiError && l.error.code === "no_library") {
       msg = "No song folder. Choose one in Settings (F10) → Library.";
     } else if (l.error) msg = `Can't load songs: ${l.error.message}`;
     else if (l.loaded && l.total === 0) {
-      const from = this.origin ? ` from ${this.origin}` : "";
-      if (this.query) msg = `No songs${from} match “${this.query}”.`;
-      else if (this.origin) msg = `No songs from ${this.origin}.`;
+      const filters = this.filtered() ? ` with these filters (${this.activeFilters().join(" · ")})` : "";
+      if (this.query) msg = `No songs match “${this.query}”${filters}.`;
+      else if (filters) msg = `No songs${filters}. Esc shows all songs.`;
       else if (this.scanning) msg = "No songs found yet. Looking for songs in your folder…";
       else msg = "No songs in this folder. Choose your song folder in Settings (F10) → Library.";
     }
@@ -593,18 +639,15 @@ export class SongSelectScreen implements Screen {
       else img.src = url;
       art.append(img);
     }
-    const badges = h("div", "tile-badges");
-    if (s.duet) badges.append(h("span", "badge duet", "Duet"));
     if (!s.playable) {
       art.append(h("div", "tile-blocked", h("span", {}, s.needs_conversion ? "Needs conversion" : "Can't play")));
       art.classList.add("unplayable");
     }
-    art.append(badges);
     const tile = h(
       "div",
       { class: "tile", "data-id": s.id, "data-i": i, "data-sfx": "focus" },
       art,
-      h("p", "tile-title", s.title),
+      h("p", "tile-title", shownTitle(s)),
       tileArtist(s),
     );
     tile.addEventListener("click", () => {
@@ -619,16 +662,16 @@ export class SongSelectScreen implements Screen {
     return tile;
   }
 
-  /** Toolbar items in order (the origin filter only when the library has origins). */
+  /** Toolbar items in order. */
   private toolbar(): ToolbarItem[] {
-    return TOOLBAR.filter((t) => t !== "origin" || this.origins.length > 0);
+    return [...TOOLBAR];
   }
 
   private renderToolbar(): void {
     const tools: Record<ToolbarItem, HTMLElement> = {
       search: this.searchBox,
       sort: this.sortBtn,
-      origin: this.originBtn,
+      filter: this.filterBtn,
       random: this.randomBtn,
       preview: this.previewBtn,
       mics: this.micsBtn,
@@ -638,9 +681,14 @@ export class SongSelectScreen implements Screen {
     const order = this.toolbar();
     this.toolIndex = Math.min(this.toolIndex, order.length - 1);
     for (const name of TOOLBAR) tools[name].classList.toggle("focused", this.zone === "toolbar" && order[this.toolIndex] === name);
-    this.originBtn.hidden = this.origins.length === 0;
-    this.originLabel.textContent = `From: ${this.origin ?? "Everyone"}`;
-    this.originBtn.classList.toggle("active", this.origin !== null);
+    const active = this.activeFilters();
+    this.filterLabel.textContent = active.length ? `: ${active.join(" · ")}` : "";
+    this.filterBtn.title = active.length
+      ? `Filter: ${active.join(" · ")} (Ctrl+F to change, Esc shows all songs)`
+      : "Filter: duets, tags, whose library (Ctrl+F)";
+    this.filterBtn.classList.toggle("active", active.length > 0);
+    this.filterBtn.classList.toggle("open", this.filterOpen);
+    this.renderFilterPanel();
     this.updateCount();
     this.searchText.textContent = this.query || "Type to search";
     this.searchBox.classList.toggle("empty", !this.query);
@@ -657,6 +705,10 @@ export class SongSelectScreen implements Screen {
 
   private renderHints(): void {
     const k = (key: string, label: string) => [h("kbd", {}, key), ` ${label}  `];
+    if (this.filterOpen) {
+      this.hints.replaceChildren(...k("↑↓", "Choose"), ...k("←→", "Change"), ...k("Ctrl F", "Done"), ...k("Esc", "Close"));
+      return;
+    }
     if (this.zone === "toolbar") {
       this.hints.replaceChildren(...k("←→", "Choose"), ...k("Enter", "Open"), ...k("A–Z", "Search"), ...k("Esc", "Back to the songs"));
       return;
@@ -665,16 +717,16 @@ export class SongSelectScreen implements Screen {
       ...k("↑↓←→", "Browse"),
       ...k("Enter", "Sing"),
       // While searching (or filtering), how to get out of it comes first.
-      ...(this.query ? k("Esc", "Clear search") : this.origin ? k("Esc", "All songs") : k("A–Z", "Search")),
+      ...(this.query ? k("Esc", "Clear search") : this.filtered() ? k("Esc", "All songs") : k("A–Z", "Search")),
       ...k("Tab", "Sort"),
-      ...(this.origins.length ? k("Ctrl O", "From") : []),
+      ...k("Ctrl F", "Filter"),
       ...k("Ctrl R", "Random"),
       ...k("Ctrl M", settings.value.previewMuted ? "Preview on" : "Mute preview"),
       h("kbd", {}, "Home"),
       " ",
       ...k("End", "First / last"),
       // Nothing left to clear: Esc goes to the toolbar from anywhere in the list.
-      ...(this.query || this.origin ? [] : k("Esc", "Menu")),
+      ...(this.query || this.filtered() ? [] : k("Esc", "Menu")),
     );
   }
 
@@ -694,7 +746,6 @@ export class SongSelectScreen implements Screen {
       art.append(img);
     }
     const chips: HTMLElement[] = [];
-    if (s.duet) chips.push(h("span", "chip accent", "Duet"));
     const video = detail?.media.video;
     if (s.has_video) {
       const legacy = video && LEGACY_VIDEO.test(video.declared);
@@ -704,15 +755,17 @@ export class SongSelectScreen implements Screen {
     const length = s.notes_end_ms ? formatTime(s.notes_end_ms) : null;
     const facts = [s.year ? String(s.year) : null, ...s.languages].filter(Boolean).join(" · ");
     const playing = this.preview.playingId === s.id;
+    // #EDITION names game discs and song packs in real libraries: a quiet fact, never a tag.
     const meta = [
-      s.editions.join(", "),
+      s.keywords?.length ? `Tags: ${s.keywords.join(", ")}` : "",
+      s.editions.length ? `Edition: ${s.editions.join(", ")}` : "",
       length ? `Singing until ${length}` : "",
-      s.origins.length ? `From ${listOf(s.origins)}` : "",
+      s.origins.length ? `Library: ${listOf(s.origins)}` : "",
     ].filter(Boolean);
     const children: (HTMLElement | null)[] = [
       art,
-      h("h2", "detail-title", s.title),
-      h("p", "detail-artist", s.artist || "Unknown artist", facts ? h("span", "detail-facts", ` · ${facts}`) : null),
+      h("h2", "detail-title", shownTitle(s)),
+      h("p", "detail-artist", artistOf(s), facts ? h("span", "detail-facts", ` · ${facts}`) : null, tagChips(s, "detail-tags")),
       chips.length ? h("div", "chips", chips) : null,
       meta.length ? h("p", "detail-meta", meta.join(" · ")) : null,
       s.playable
@@ -980,7 +1033,7 @@ export class SongSelectScreen implements Screen {
 
   // --- random song ------------------------------------------------------------------------
 
-  /** Picks a random playable song of the current list (search, origin filter and sort apply). */
+  /** Picks a random playable song of the current list (search, filters and sort apply). */
   async random(): Promise<void> {
     const list = this.list;
     if (!list?.loaded || list.total === 0) {
@@ -1117,22 +1170,183 @@ export class SongSelectScreen implements Screen {
     this.searchTimer = window.setTimeout(() => this.reload(), 160);
   }
 
-  /** Ctrl+O: all songs → each origin in turn → all songs. */
-  private cycleOrigin(): void {
-    if (!this.origins.length) {
-      refuse(); // no origins in this library: nothing to filter by
-      return;
+  // --- filters ----------------------------------------------------------------------------
+
+  /**
+   * The filter panel's rows: duets always; the tag row only when the library has `#TAGS`;
+   * "Library" (the origin: whose collection a song came from; not "Added by", which the
+   * queue uses for who queued a song) only with two or more origins. "Clear filters" follows them.
+   */
+  private filterRows(): FilterRow[] {
+    const rows: FilterRow[] = [
+      {
+        key: "duet",
+        label: "Duets",
+        choices: [
+          { value: null, label: "All" },
+          { value: true, label: "Only duets", short: "Duets" },
+          { value: false, label: "No duets", short: "No duets" },
+        ],
+      },
+    ];
+    if (this.keywords.length) {
+      rows.push({ key: "keyword", label: "Tag", choices: [{ value: null, label: "All" }, ...this.keywords.map((k) => ({ value: k.value, label: k.value, short: k.value }))] });
     }
-    const i = this.origin === null ? -1 : this.origins.findIndex((o) => o.value === this.origin);
-    this.setOrigin(this.origins[i + 1]?.value ?? null);
+    if (this.origins.length >= 2) {
+      rows.push({
+        key: "origin",
+        label: "Library",
+        choices: [{ value: null, label: "Everyone's" }, ...this.origins.map((o) => ({ value: o.value, label: o.value, short: `Library: ${o.value}` }))],
+      });
+    }
+    return rows;
   }
 
-  private setOrigin(origin: string | null): void {
-    if (origin === this.origin) return;
-    this.origin = origin;
+  private filterValue(key: FilterKey): FilterValue {
+    return key === "duet" ? this.duet : key === "keyword" ? this.keyword : this.origin;
+  }
+
+  /** The active filters in panel order, as the toolbar shows them ("Duets", "Christmas", "Library: Juno"). */
+  activeFilters(): string[] {
+    return this.filterRows().flatMap((r) => {
+      const v = this.filterValue(r.key);
+      return v === null ? [] : [r.choices.find((c) => c.value === v)?.short ?? String(v)];
+    });
+  }
+
+  /** Whether any filter narrows the list (Esc clears them all, see handleInput). */
+  private filtered(): boolean {
+    return this.origin !== null || this.duet !== null || this.keyword !== null;
+  }
+
+  private setFilter(key: FilterKey, value: FilterValue): void {
+    if (this.filterValue(key) === value) return;
+    if (key === "duet") this.duet = value as boolean | null;
+    else if (key === "keyword") this.keyword = value as string | null;
+    else this.origin = value as string | null;
     clearTimeout(this.searchTimer); // a pending search is applied with it
-    this.reload(); // first: the chip must not show the previous list's count
+    this.reload(); // first: the toolbar must not show the previous list's count
     this.renderToolbar();
+  }
+
+  /**
+   * Ctrl+D / Ctrl+T / Ctrl+O and ←→ in the panel: the next (or previous) choice of one
+   * filter, wrapping to "all". Refused when the library has nothing to filter by.
+   */
+  private cycleFilter(key: FilterKey, dir: 1 | -1 = 1): void {
+    const row = this.filterRows().find((r) => r.key === key);
+    if (!row) {
+      refuse(); // no tags / fewer than two origins: nothing to choose from
+      return;
+    }
+    const n = row.choices.length;
+    const i = Math.max(0, row.choices.findIndex((c) => c.value === this.filterValue(key)));
+    this.setFilter(key, row.choices[(i + dir + n) % n].value);
+  }
+
+  /** Esc on the list (no search) and "Clear filters": every filter off in one step. */
+  private clearFilters(): void {
+    if (!this.filtered()) return;
+    this.duet = null;
+    this.keyword = null;
+    this.origin = null;
+    clearTimeout(this.searchTimer);
+    this.reload();
+    this.renderToolbar();
+  }
+
+  private toggleFilters(): void {
+    if (this.filterOpen) this.closeFilters();
+    else {
+      this.filterOpen = true;
+      this.filterRow = 0;
+      this.renderToolbar();
+    }
+  }
+
+  private closeFilters(): void {
+    if (!this.filterOpen) return;
+    this.filterOpen = false;
+    this.renderToolbar();
+  }
+
+  /** The panel: one row per filter (‹ choice ›) and "Clear filters". */
+  private renderFilterPanel(): void {
+    this.filterPanel.hidden = !this.filterOpen;
+    if (!this.filterOpen) {
+      this.filterPanel.replaceChildren();
+      return;
+    }
+    const rows = this.filterRows();
+    this.filterRow = clamp(this.filterRow, 0, rows.length);
+    const els = rows.map((r, i) => {
+      const v = this.filterValue(r.key);
+      const choice = r.choices.find((c) => c.value === v) ?? r.choices[0];
+      const arrow = (dir: 1 | -1) => {
+        const b = h("button", { class: "arrow", tabindex: -1, "aria-label": dir < 0 ? "Previous" : "Next" }, dir < 0 ? "‹" : "›");
+        b.addEventListener("click", () => {
+          this.filterRow = i;
+          this.cycleFilter(r.key, dir);
+        });
+        return b;
+      };
+      const row = h(
+        "div",
+        { class: `filter-row${i === this.filterRow ? " focused" : ""}${v !== null ? " set" : ""}`, "data-key": r.key, "data-sfx": "move" },
+        h("span", "filter-row-label", r.label),
+        h("span", "filter-choice", arrow(-1), h("span", "filter-value", choice.label), arrow(1)),
+      );
+      row.addEventListener("click", () => {
+        this.filterRow = i;
+        this.renderToolbar();
+      });
+      return row;
+    });
+    const clear = h("div", { class: `filter-row clear${this.filterRow === rows.length ? " focused" : ""}${this.filtered() ? "" : " disabled"}`, "data-sfx": "back" }, "Clear filters");
+    clear.addEventListener("click", () => {
+      this.filterRow = rows.length;
+      if (this.filtered()) this.clearFilters();
+      else this.renderToolbar();
+    });
+    this.filterPanel.replaceChildren(...els, clear);
+  }
+
+  /** Keys while the panel is open: ↑↓ rows, ←→ (or Enter) change, Esc / Ctrl+F close. */
+  private filterInput(e: InputEvent): boolean | null {
+    const rows = this.filterRows();
+    const row = rows[this.filterRow];
+    switch (e.action) {
+      case "up":
+        this.filterRow = Math.max(0, this.filterRow - 1);
+        break;
+      case "down":
+        this.filterRow = Math.min(rows.length, this.filterRow + 1);
+        break;
+      case "left":
+      case "right":
+        if (row) this.cycleFilter(row.key, e.action === "left" ? -1 : 1);
+        else return true; // "Clear filters" has no choices: the cursor tick stays silent
+        break;
+      case "confirm":
+        if (row) this.cycleFilter(row.key);
+        else if (this.filtered()) this.clearFilters();
+        else refuse();
+        break;
+      case "back":
+      case "filter":
+        this.closeFilters();
+        return true;
+      case "pageUp":
+      case "pageDown":
+      case "home":
+      case "end":
+      case "backspace":
+        return true; // nothing to do in the panel (the list behind it stays)
+      default:
+        return null; // the screen's own handling (shortcuts, typing)
+    }
+    this.renderToolbar();
+    return true;
   }
 
   private cycleSort(): void {
@@ -1165,6 +1379,11 @@ export class SongSelectScreen implements Screen {
     if (this.hold && !holding) this.endHold();
     // Any other input during the shuffle lands on the pick at once (and then applies).
     if (this.shuffle && e.action !== "random") this.endShuffle(true);
+    if (this.filterOpen) {
+      const done = this.filterInput(e);
+      if (done !== null) return done;
+      if (e.text !== undefined) this.closeFilters(); // typing searches the list behind it
+    }
     if (e.text !== undefined) {
       if (e.text === " " && !this.query) return true;
       // Typing searches the list: back to it from the toolbar.
@@ -1192,7 +1411,16 @@ export class SongSelectScreen implements Screen {
         this.toggleMute();
         return true;
       case "origin":
-        this.cycleOrigin();
+        this.cycleFilter("origin");
+        return true;
+      case "duet":
+        this.cycleFilter("duet");
+        return true;
+      case "tag":
+        this.cycleFilter("keyword");
+        return true;
+      case "filter":
+        this.toggleFilters();
         return true;
       case "update":
         return this.openUpdate();
@@ -1235,11 +1463,11 @@ export class SongSelectScreen implements Screen {
         this.confirm();
         return true;
       case "back":
-        // One Esc clears the search; with no search, the next one shows all origins again;
-        // with nothing left to clear, Esc goes to the toolbar (the last item used there;
-        // Esc or ↓ comes back to the same song).
+        // One Esc clears the search; with no search, the next one clears every filter at
+        // once; with nothing left to clear, Esc goes to the toolbar (the last item used
+        // there; Esc or ↓ comes back to the same song).
         if (this.query) this.setQuery("");
-        else if (this.origin !== null) this.setOrigin(null);
+        else if (this.filtered()) this.clearFilters();
         else this.focusTool(this.toolbar()[this.toolIndex] ?? "search");
         return true;
       default:
@@ -1269,8 +1497,8 @@ export class SongSelectScreen implements Screen {
           case "sort":
             this.cycleSort();
             break;
-          case "origin":
-            this.cycleOrigin();
+          case "filter":
+            this.toggleFilters();
             break;
           case "random":
             void this.random();
@@ -1302,7 +1530,7 @@ const ICONS = {
   random: '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/>',
   sound: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
   soundOff: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
-  person: '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>',
+  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
   settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
 } as const;
@@ -1314,19 +1542,18 @@ function icon(name: keyof typeof ICONS): HTMLElement {
   return el;
 }
 
-/** "Juno", "Juno & Felix", "Felix, Juno & Rosa". */
 /**
- * The tile's artist line; a song that shares artist and title with another one also gets its
- * quiet variant label ("3:12", "Live · From Juno"), which never gives way to a long artist.
+ * The tile's artist line with the song's tags as quiet chips after it ("Artist  Duet  Live").
+ * The chips keep their room (up to 70 %) and a long artist name is cut instead; a long tag
+ * set ends in an ellipsis. The line never wraps, so the tile never grows.
  */
 function tileArtist(s: SongSummary): HTMLElement {
-  const artist = s.artist || "Unknown artist";
-  // The tile's Duet badge already says "Duet".
-  const variant = variantText(s.variant, s.duet ? ["Duet"] : []);
-  if (!variant) return h("p", "tile-artist", artist);
-  return h("p", "tile-artist has-variant", h("span", "tile-artist-name", artist), h("span", "tile-variant", variant));
+  const chips = tagChips(s, "tile-tags");
+  if (!chips) return h("p", "tile-artist", artistOf(s));
+  return h("p", "tile-artist has-tags", h("span", "tile-artist-name", artistOf(s)), chips);
 }
 
+/** "Juno", "Juno & Felix", "Felix, Juno & Rosa". */
 function listOf(names: string[]): string {
   return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
 }
@@ -1334,7 +1561,7 @@ function listOf(names: string[]): string {
 /** Generated cover art: the initials as a neon sign in a colour derived from the song. */
 function placeholder(s: SongSummary): HTMLElement {
   const hue = hueOf(s.artist + s.title);
-  const el = h("div", "art-placeholder", h("span", {}, initials(s.artist, s.title)));
+  const el = h("div", "art-placeholder", h("span", {}, initials(s.artist, shownTitle(s))));
   el.style.setProperty("--h", String(hue));
   return el;
 }

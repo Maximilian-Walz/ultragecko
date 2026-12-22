@@ -124,6 +124,12 @@
   white-space: nowrap;
 }
 
+/* The song's tags after the artist (ui/tags.ts). */
+.queue-tags {
+  margin-left: 0.45em;
+  max-width: 70%;
+}
+
 .queue-next-btn,
 .handoff-go {
   padding: 0.45rem 0.9rem;

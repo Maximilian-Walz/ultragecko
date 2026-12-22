@@ -23,7 +23,11 @@ microphones and song request remotes.
   line bonus, with Easy/Medium/Hard pitch tolerance. Each song keeps local highscores.
 - **Large libraries.** Songs are indexed in SQLite and rescanned in the background. The
   virtualised song grid is tested with 5,000 songs. You can search as you type, sort,
-  pick a random song and preview audio.
+  filter (duets, `#TAGS` such as Christmas, whose library), pick a random song and
+  preview audio.
+- **Clean titles, plain tags.** Titles show only the song's name; duets, live and other
+  versions, the film or show a song is known from, and (when the same song exists twice)
+  its language or length show as small tags after the artist, the same everywhere.
 - **Even song volume.** The server measures every song's loudness, and the game plays
   them all at about the same volume (a setting, on by default).
 - **Library tools.** `ultragecko library plan/apply` merges several people's libraries
@@ -209,7 +213,7 @@ changed songs are picked up in the background on every start.
 | Where | Keys |
 | --- | --- |
 | Everywhere | Arrows move, Enter confirms, Esc goes back, F11 toggles fullscreen |
-| Song select | Type to search; F10 settings; Tab sort; Ctrl+R random song; Ctrl+M preview on/off; Ctrl+O songs from one person's collection; Home/End, PageUp/PageDown |
+| Song select | Type to search; F10 settings; Tab sort; Ctrl+R random song; Ctrl+M preview on/off; Ctrl+F filter panel; Ctrl+D duets / no duets; Ctrl+T songs with one tag; Ctrl+O songs from one person's library; Esc clears the search, then the filters; Home/End, PageUp/PageDown |
 | Party queue | Ctrl+A add the focused song; Ctrl+N sing the next queued song; Ctrl+L open the queue list |
 | Update available | Ctrl+U open the releases page (song select, only while the note shows) |
 | Singing | Space pause/resume; Esc pause menu; Enter skip a long intro, break or outro; ←/→ seek 10 s (practice, no highscores); F3 sync overlay |

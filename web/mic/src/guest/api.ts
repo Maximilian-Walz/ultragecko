@@ -42,16 +42,32 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   return (await res.json()) as T;
 }
 
+/** The song filters (null: all songs). */
+export interface SongFilters {
+  /** true: only duets; false: no duets. */
+  duet: boolean | null;
+  /** A `#TAGS` keyword. */
+  keyword: string | null;
+  /** Whose library the song came from. */
+  origin: string | null;
+}
+
 export const guestApi = {
-  songs(q: string, origin: string | null, offset: number, limit: number, signal?: AbortSignal): Promise<Page<GuestSong>> {
+  songs(q: string, f: SongFilters, offset: number, limit: number, signal?: AbortSignal): Promise<Page<GuestSong>> {
     const p = new URLSearchParams({ offset: String(offset), limit: String(limit) });
     if (q.trim()) p.set("q", q.trim());
-    if (origin) p.set("origin", origin);
+    if (f.origin) p.set("origin", f.origin);
+    if (f.duet !== null) p.set("duet", String(f.duet));
+    if (f.keyword) p.set("keyword", f.keyword);
     return request("GET", `/songs?${p}`, undefined, signal);
   },
   /** Whose libraries the songs came from (empty: the library has no origins). */
   origins(): Promise<OriginCount[]> {
     return request<{ items: OriginCount[] }>("GET", "/origins").then((r) => r.items);
+  },
+  /** `#TAGS` keywords in the library (empty: none). */
+  keywords(): Promise<OriginCount[]> {
+    return request<{ items: OriginCount[] }>("GET", "/keywords").then((r) => r.items);
   },
   song(id: string): Promise<GuestSong> {
     return request("GET", `/songs/${encodeURIComponent(id)}`);

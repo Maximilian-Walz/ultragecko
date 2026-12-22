@@ -89,7 +89,12 @@ read-only view of the library (search, song summary, cover image) under
 - **The index is a cache.** Deleting it is always safe. A schema change
   rebuilds it on the next start, except where an upgrade in place is known:
   the index of 0.1.0 (schema 4) gains the loudness columns and keeps
-  everything else, so no full rescan is needed.
+  everything else, so no full rescan is needed; schema 5 gains the song tag
+  columns (display title and artist, featured artists, same-song key, version
+  tags; see "Song tags") computed from the stored headers in place, and the
+  next scan re-reads every chart once (for `#TAGS` and `#ULTRAGECKO-FROM`),
+  keeping media, codec sniffs and loudness (schema 7; schema 6 existed only in
+  development builds and is upgraded the same way).
 
 ### Loudness
 
@@ -185,6 +190,7 @@ them with `duplicate: true`.
 | `GET /api/v1/songs/{id}/{file}` | Media or raw `.txt` file |
 | `GET /api/v1/stats` | Library statistics and scan status |
 | `GET /api/v1/origins` | Every origin with its number of songs |
+| `GET /api/v1/keywords` | Every `#TAGS` keyword with its number of songs |
 | `GET /api/v1/scan` | Scan status |
 | `POST /api/v1/scan` | Start a rescan |
 | `GET /api/v1/problems` | Songs with errors, warnings, missing media or duplicates |
@@ -199,14 +205,15 @@ Query parameters (all optional):
 
 | Parameter | Meaning |
 | --- | --- |
-| `q` | Search text. Every word must match, as a word prefix, the title, artist, edition, genre, language, year, creator, tags or duet singer names. Matching ignores accents and case (`koln` finds `Köln`, `strasse` finds `Straße`). Special characters are treated as text, not query syntax. |
+| `q` | Search text. Every word must match, as a word prefix, the title (as written, markers included), artist, edition, genre, language, year, creator, `#TAGS` keywords, duet singer names, the version tags, the "known from" name or the word `Duet` (duets only). Matching ignores accents and case (`koln` finds `Köln`, `strasse` finds `Straße`). Special characters are treated as text, not query syntax. |
 | `sort` | `relevance` (default with `q`), `artist` (default without `q`: artist, then title), `title`, `year` (songs without a year come last), `added` |
 | `order` | `asc` (default) or `desc` |
 | `limit`, `offset` | Paging. `limit` is clamped to 1..500 (default 50). |
 | `language`, `genre`, `edition` | Exact value of one of the song's comma-separated values. Comparison ignores accents and case. |
 | `origin` | Songs with this origin (one of the `#ULTRAGECKO-ORIGIN` values, see below). Comparison ignores accents and case. |
 | `year`, `year_from`, `year_to` | Year filters (inclusive). |
-| `duet` | `true` or `false` |
+| `keyword` | Songs with this `#TAGS` keyword (see `GET /api/v1/keywords`). Comparison ignores accents and case. |
+| `duet` | `true` (two or more voices) or `false`. Served by the `(is_primary, is_duet, artist_key, title_key)` index, so it costs nothing extra in the default sort. |
 | `has_video` | `true` or `false` (whether the video file exists) |
 | `playable` | `true` or `false` |
 
@@ -225,11 +232,13 @@ Response, `Page<SongSummary>`:
   "total": 1, "offset": 0, "limit": 50,
   "items": [{
     "id": "acc1c25f4e3ff06f6853544b",
-    "title": "Paper Lanterns", "artist": "The Placeholder Band", "year": 2024,
+    "title": "Paper Lanterns (Live) [DUET]", "display_title": "Paper Lanterns",
+    "artist": "The Placeholder Band", "display_artist": "The Placeholder Band", "year": 2024,
     "languages": ["English", "German"], "genres": ["Pop", "Synthwave"], "editions": ["Test Edition"],
-    "origins": [],
-    "duet": false, "playable": true, "has_video": false, "has_cover": false,
-    "cover_version": null, "variant": null,
+    "origins": [], "keywords": ["Christmas"],
+    "duet": true, "playable": true, "has_video": false, "has_cover": false,
+    "cover_version": null,
+    "tags": [{"kind": "duet", "text": "Duet"}, {"kind": "version", "text": "Live"}],
     "preview_start_ms": 12250.0, "notes_end_ms": 4000.0,
     "problems": {"errors": 0, "warnings": 0, "missing_media": 5},
     "library_id": 1, "path": "A/clean_modern.txt", "added_at": 1797593328,
@@ -256,18 +265,62 @@ is noticed too). `null` without a cover, or before a scan has looked at it.
 Clients append it to thumbnail URLs (`?w=…&v=<cover_version>`, see below); the
 server ignores `v`.
 
-`variant` is set only when another listed song has the same artist and title
-(compared like the sort keys: case and accents folded), for example two
-versions kept on purpose or a solo and a duet chart. It is a short plain label
-telling the song apart: the chart's `#EDITION` values when the namesakes'
-editions differ, else `Duet` for a duet among solo charts, else the sung length
-(`m:ss`, the end of the last note); plus `From <origins>` when the namesakes
-came from different collections; parts joined with ` · `, e.g. `3:12 · From
-Rosa` and `Duet · From Felix`. `null` for every other song. It is computed per
-request: one lookup on the `(is_primary, artist_key, title_key)` index per
-listed song, and the namesakes' editions and origins only when there are any.
-(`#VERSION` is the file format version in UltraStar 1.0 and later, so it is not
-used as a label.)
+`keywords` are the chart's `#TAGS` values (format specification v1.1,
+section A.11: "any reasonable keyword", comma-separated, compared without
+case), e.g. `Christmas`. They are searchable, a filter (`keyword`) and shown
+in the game's details panel, but are not song tags.
+
+#### Song tags
+
+Titles show only the song's name; everything that describes a chart's version
+is a **tag**, shown the same way everywhere (game and phone). Computed by
+generic rules (`crates/server/src/library/tags.rs`), at scan time where they
+depend on the chart alone (stored in the index) and per request where they
+depend on other charts. Files are never changed.
+
+- `display_title`: `#TITLE` without trailing markers in `()` or `[]`: duet
+  markers (`[DUET]`, `(Duett)`), version markers (below), junk (`[VIDEO]`,
+  `(Karaoke)`, `[HD]`) and featured artists (`(feat. X)`, `[ft. X]`, and an
+  unbracketed ` feat. X` tail). Any other bracket text stays (`(Part II)`,
+  `(500 Miles)`); a title that is nothing but markers stays as written. The
+  original `title` stays searchable.
+- `display_artist`: `#ARTIST`, plus ` feat. X` when the title named featured
+  artists (as written when the artist names them already).
+- `tags`, in this order, each `{kind, text}`:
+  1. `duet` — `Duet` on every chart with two or more voices (not from the
+     title: a `[DUET]` marker on a solo chart is hidden and adds nothing).
+  2. `version` — `#RENDITION` if the chart has one (format specification
+     v1.1, section A.16: "allows a song to be precisely associated with a
+     specific recording", with examples such as `live`, `live (Malmö 2024)`,
+     `radio edit`, `extended version`), in sentence case; else the title's
+     version markers: `Live`, `Unplugged`, `Acoustic`, `Radio edit`,
+     `Extended`, `Demo`, `Instrumental`, `A cappella`, `Remix`, `Remaster(ed)`
+     (also `Remastered 2011`), `Live at/in/from …`, and `… remix|mix|version|
+     edit|remaster|unplugged|demo` of at most five words (`Club Mix`,
+     `Acoustic Version`), in sentence case (`(LIVE)` → `Live`).
+  3. `from` — `Known from <name>` from the application-specific header
+     `#ULTRAGECKO-FROM:<name>` (the film, musical, show or event a song is
+     known from), unless `#ARTIST` is that name. "Known from" rather than
+     "From", which used to name whose library a song came from.
+  4. `language` — the `#LANGUAGE` names (`Deutsch` → `German`), only when a
+     same-song chart (below) with the same duet flag, versions and "known
+     from" has another known language. `Other`, `Unknown` and empty values
+     count as unknown.
+  5. `length` — the sung length (`m:ss`, the end of the last note), only when
+     such a same-song chart is not told apart by language or by its featured
+     artists (those show on the artist line).
+
+`#EDITION` is never a tag: in real libraries it names game discs and song
+packs. It stays in the details (`Edition: …`) and searchable.
+
+**Same song**: charts whose artist and display title match after folding case
+and accents, ignoring punctuation and apostrophes (`&` = `and`), a leading
+"The" and featured artists. The key is stored per chart (`songs.group_key`,
+indexed with `is_primary`); the language and length tags cost one indexed
+lookup per listed song.
+
+Not done (where it would go): a language tag on songs without a same-song
+chart in another language (a rule in `tags::song_tags`).
 
 If `#TITLE` is missing, `title` is the file name without extension. If
 `#ARTIST` is missing, `artist` is `""`. In both cases the diagnostics report
@@ -396,6 +449,17 @@ header.
 
 ```json
 {"items": [{"value": "Juno", "count": 600}, {"value": "Rosa", "count": 400}]}
+```
+
+### `GET /api/v1/keywords`
+
+Every `#TAGS` keyword with its number of distinct songs, sorted by name
+(accent- and case-folded; `christmas` and `Christmas` are one keyword, shown
+as one of its spellings). The game's tag filter cycles through them; `items`
+is empty when no song has the header (the game then hides the filter).
+
+```json
+{"items": [{"value": "Christmas", "count": 15}]}
 ```
 
 ### `GET /api/v1/scan` and `POST /api/v1/scan`

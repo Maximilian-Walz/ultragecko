@@ -19,6 +19,7 @@ pub mod probe;
 pub mod query;
 pub mod scan;
 mod schema;
+pub mod tags;
 pub mod text;
 
 use std::{

@@ -3,7 +3,7 @@
  * every screen and overlay, so a new menu sounds like the others without code of its own:
  *
  * - keys: every input a screen (or one of its input layers) handled sounds by its action:
- *   ↑↓←→ / Page / Home / End / Tab / Ctrl+M / Ctrl+O tick ("move", also for changing a
+ *   ↑↓←→ / Page / Home / End / Tab / Ctrl+M / Ctrl+O / Ctrl+D / Ctrl+T tick ("move", also for changing a
  *   value), Enter and the commands ping ("confirm"), Esc pings lower ("back"), Ctrl+R
  *   "random". A screen or layer can choose another sound for an input it handled
  *   (`Screen.inputSound`, `InputLayer.inputSound`; e.g. Esc opening the sing screen's
@@ -41,6 +41,8 @@ export function actionSound(e: InputEvent): SoundName | null {
     case "tab":
     case "mute":
     case "origin":
+    case "duet":
+    case "tag":
       return "move";
     case "confirm":
     case "menu":
@@ -48,6 +50,7 @@ export function actionSound(e: InputEvent): SoundName | null {
     case "queueNext":
     case "queueOpen":
     case "update":
+    case "filter":
       return "confirm";
     case "back":
       return "back";

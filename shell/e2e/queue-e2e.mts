@@ -19,9 +19,10 @@
  * score of an assigned phone mic); the results screen offers the next song with a
  * countdown any key cancels, auto-advance starts it; quitting a song removes it; a game UI
  * reload mid-song puts the song back in front; the queue survives (queue.json). The Songs
- * tab's origin chips (merged libraries) filter the list; songs the host added show no name.
- * Songs sharing artist and title (the demo library's solo and duet "Slow Blink") carry their
- * variant label in the phone's search and queue and in the game's queue list, others none.
+ * tab's Filter button opens a sheet (duets, tag, whose library) that filters the list;
+ * songs the host added show no name. Song tags (the demo library's duet "Slow Blink [DUET]"
+ * shows as "Slow Blink" with a Duet chip) show in the phone's search rows and queue and in the
+ * game's queue list, exactly the server's tags; untagged songs show none.
  */
 import { _electron as electron, chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -127,61 +128,53 @@ declare global {
   }
 }
 
-/** What a row shows of a song's variant label: its parts minus a "Duet" said elsewhere. */
-function shownVariant(s: { variant: string | null; duet: boolean }): string {
-  return (s.variant ?? "").split(" · ").filter((p) => p && !(s.duet && p === "Duet")).join(" · ");
-}
+type Tag = { kind: string; text: string };
+const tagLine = (tags: Tag[]) => tags.map((t) => t.text).join("|");
 
 /**
- * Songs sharing artist and title: the label on the phone's search rows (only on those), in
- * the phone's queue and in the game's queue list. Leaves the queue as it found it.
+ * Song tags: the chips on the phone's search rows (exactly the song's tags), in the phone's
+ * queue and in the game's queue list. Leaves the queue as it found it.
  */
-async function namesakes(game: Page, phone: Phone): Promise<void> {
-  type S = { id: string; title: string; artist: string; duet: boolean; variant: string | null };
+async function songTags(game: Page, phone: Phone): Promise<void> {
+  type S = { id: string; title: string; display_title: string; artist: string; duet: boolean; tags: Tag[] };
   const all = (await game.evaluate("fetch('/api/v1/songs?limit=500').then(r => r.json()).then(j => j.items)")) as S[];
-  const named = all.filter((s) => s.variant);
-  if (lib.demo) {
-    check(
-      named.length === 2 && named.every((s) => s.title === "Slow Blink") && named.some((s) => s.duet && s.variant === "Duet · From Felix") &&
-        named.some((s) => !s.duet && /^\d+:\d\d · From Rosa$/.test(s.variant!)),
-      "demo library: only the two \"Slow Blink\" charts carry a variant label (length or Duet, plus the differing origin)",
-      named.map((s) => `${s.title}: ${s.variant}`),
-    );
-  }
-  if (named.length === 0) {
-    info("no songs share artist and title: variant labels not checked");
+  const tagged = all.filter((s) => s.tags.length);
+  if (tagged.length === 0) {
+    info("no song has tags: tag chips not checked");
     return;
   }
-  const q = named[0].title.toLowerCase();
+  const pickSong = tagged.find((s) => s.display_title === "Slow Blink" && s.duet) ?? tagged[0];
+  const q = pickSong.display_title.toLowerCase();
   await phone.search(q);
-  const rows = (await phone.page.evaluate(`[...document.querySelectorAll('li.song')].map(li => ({ id: li.dataset.id, variant: li.querySelector('.song-variant')?.textContent ?? null }))`)) as { id: string; variant: string | null }[];
+  const rows = (await phone.page.evaluate(`[...document.querySelectorAll('li.song')].map(li => ({ id: li.dataset.id, title: li.querySelector('.song-title')?.textContent ?? '',
+    tags: [...li.querySelectorAll('.tag')].map(t => t.textContent).join('|'), clip: (() => { const t = li.querySelector('.tags'); return t ? t.scrollWidth - t.clientWidth : 0; })() }))`)) as { id: string; title: string; tags: string; clip: number }[];
   const byId = new Map(all.map((s) => [s.id, s]));
   const bad = rows.filter((r) => {
     const s = byId.get(r.id);
-    return !s || (shownVariant(s) || null) !== r.variant;
+    return !s || tagLine(s.tags) !== r.tags || r.title !== s.display_title || r.clip > 0;
   });
-  check(rows.length >= 2 && rows.filter((r) => r.variant).length >= 2 && bad.length === 0, "phone search: the variant label on namesakes only", { rows, bad });
-  await shot(phone.page, "phone-11-namesakes");
+  check(rows.some((r) => r.id === pickSong.id) && bad.length === 0, "phone search: each row shows its song's tags (none on untagged songs) and the shown title", { rows, bad });
+  await shot(phone.page, "phone-11-song-tags");
 
-  // Queue one (the one shown first), see its label on the phone and in the game.
-  const pick = byId.get(rows.find((r) => r.variant)!.id)!;
-  await phone.page.locator(`li.song[data-id="${pick.id}"] button.song-hit`).click();
+  // Queue it; its tags on the phone's queue and in the game's queue list.
+  await phone.page.locator(`li.song[data-id="${pickSong.id}"] button.song-hit`).click();
   await phone.page.click("button.add");
-  await phone.page.waitForFunction((id) => window.ugGuest.store.view?.entries.some((e) => e.song.id === id), pick.id, { timeout: 5000 });
-  const entry = (await phone.view())!.entries.find((e) => e.song.id === pick.id)!;
+  await phone.page.waitForFunction((id) => window.ugGuest.store.view?.entries.some((e) => e.song.id === id), pickSong.id, { timeout: 5000 });
+  const entry = (await phone.view())!.entries.find((e) => e.song.id === pickSong.id)!;
   await phone.tab("queue");
-  const by = await waitFor<string>(phone.page, `document.querySelector('#queue li.entry[data-id="${entry.id}"] .entry-by')?.textContent`, 5000);
-  check(!!by && by.endsWith(shownVariant(pick)) && (!pick.duet || by.includes("Duet")), "phone queue: the entry carries the variant label", { by, variant: pick.variant });
-  await waitOrFail(game, `window.ugQueue.view.entries.some(e => e.song.id === ${JSON.stringify(pick.id)})`, "the game to see the namesake entry", 5000);
+  const chips = await waitFor<string>(phone.page, `(() => { const li = document.querySelector('#queue li.entry[data-id="${entry.id}"]'); return li ? [...li.querySelectorAll('.tag')].map(t => t.textContent).join('|') : null; })()`, 5000);
+  check(chips === tagLine(pickSong.tags), "phone queue: the entry carries the song's tags", { chips, tags: pickSong.tags });
+  await waitOrFail(game, `window.ugQueue.view.entries.some(e => e.song.id === ${JSON.stringify(pickSong.id)})`, "the game to see the tagged entry", 5000);
   await game.keyboard.press("Control+L");
   await waitOrFail(game, "!document.querySelector('.queue-manager').hidden", "the queue manager", 3000);
-  const metas = (await game.evaluate("[...document.querySelectorAll('.queue-manager .queue-row-meta')].map(e => e.textContent)")) as string[];
-  const withLabel = metas.filter((m) => m.includes(shownVariant(pick)));
-  check(withLabel.length === 1, "game queue list: the namesake's row carries its label, the others none", metas);
-  await shot(game, "game-3-queue-namesake");
+  const metas = (await game.evaluate(`[...document.querySelectorAll('.queue-manager .queue-row')].map(r => ({ title: r.querySelector('.queue-row-title')?.textContent ?? '',
+    tags: [...r.querySelectorAll('.queue-tags .tag')].map(t => t.textContent).join('|') }))`)) as { title: string; tags: string }[];
+  const row = metas.find((m) => m.tags === tagLine(pickSong.tags));
+  check(!!row && metas.filter((m) => m.tags).length >= 1, "game queue list: the tagged entry shows its tags", metas);
+  await shot(game, "game-3-queue-tags");
   await game.keyboard.press("Escape");
   const del = await phone.page.evaluate(`fetch('/guest/v1/queue/${entry.id}', { method: 'DELETE', headers: { 'X-Device-Id': localStorage.getItem('ultragecko.deviceId') } }).then(r => r.status)`);
-  check(del >= 200 && del < 300, "the namesake entry is removed again", del);
+  check(del >= 200 && del < 300, "the tagged entry is removed again", del);
 }
 
 async function main(): Promise<void> {
@@ -250,18 +243,48 @@ async function main(): Promise<void> {
     await sleep(400);
     await shot(anna.page, "phone-3-songs");
 
-    // Origin chips (only when the library has origins): one tap shows one person's songs.
+    {
+    // The Filter button: a sheet with duets, tags (if any) and whose library (two or more
+    // origins); every tap applies at once; the button names the active filters.
     const origins = (await anna.page.evaluate("fetch('/guest/v1/origins').then(r => r.json()).then(j => j.items)")) as { value: string; count: number }[];
-    const chips = await anna.page.evaluate("[...document.querySelectorAll('#origins:not([hidden]) .origin-chip')].map(b => b.textContent)");
-    check(JSON.stringify(chips) === JSON.stringify(origins.length ? ["Everyone", ...origins.map((o) => o.value)] : []), "Songs tab: origin chips (Everyone + each origin, none without origins)", chips);
-    if (origins.length) {
+    const keywords = (await anna.page.evaluate("fetch('/guest/v1/keywords').then(r => r.json()).then(j => j.items)")) as { value: string; count: number }[];
+    const btn = "document.getElementById('filter')";
+    check((await anna.page.evaluate(`${btn}.textContent`)) === "Filter", "Songs tab: one Filter button next to the search field");
+    await anna.page.click("#filter");
+    await sleep(300);
+    const groups = (await anna.page.evaluate("[...document.querySelectorAll('.filter-sheet .filter-group')].map(g => g.querySelector('h3').textContent + ': ' + [...g.querySelectorAll('button')].map(b => b.textContent).join(', '))")) as string[];
+    const wantGroups = [
+      "Duets: All, Only duets, No duets",
+      ...(keywords.length ? [`Tag: All, ${keywords.map((k) => k.value).join(", ")}`] : []),
+      ...(origins.length >= 2 ? [`Library: Everyone's, ${origins.map((o) => o.value).join(", ")}`] : []),
+    ];
+    check(JSON.stringify(groups) === JSON.stringify(wantGroups), "the filter sheet: Duets, Tag, Library", { groups, wantGroups });
+    await shot(anna.page, "phone-3d-filter-sheet");
+    const duets = (await anna.page.evaluate("fetch('/guest/v1/songs?duet=true&limit=1').then(r => r.json()).then(j => j.total)")) as number;
+    await anna.page.locator(".filter-sheet button.origin-chip", { hasText: "Only duets" }).click();
+    let want = `${duets} ${duets === 1 ? "song" : "songs"} (Duets)`;
+    if (keywords.length) {
+      await anna.page.locator(".filter-sheet .filter-group").nth(1).locator("button.origin-chip", { hasText: keywords[keywords.length - 1].value }).click();
+      const n = (await anna.page.evaluate(`fetch('/guest/v1/songs?duet=true&keyword=${encodeURIComponent(keywords[keywords.length - 1].value)}&limit=1').then(r => r.json()).then(j => j.total)`)) as number;
+      want = `${n} ${n === 1 ? "song" : "songs"} (Duets · ${keywords[keywords.length - 1].value})`;
+    }
+    await anna.page.waitForFunction((w) => document.getElementById("songs-count")!.textContent === w, want, { timeout: 5000 }).catch(() => {});
+    const got = (await anna.page.evaluate(`({ count: document.getElementById('songs-count').textContent, button: ${btn}.textContent, active: ${btn}.classList.contains('active'),
+      fits: ${btn}.getBoundingClientRect().right <= innerWidth && ${btn}.scrollHeight <= ${btn}.clientHeight + 1 })`)) as { count: string; button: string; active: boolean; fits: boolean };
+    check(got.count === want && got.active && got.button.startsWith("Duets") && got.fits, "tapping choices filters the list live; the button names the filters", { got, want });
+    await anna.page.click(".filter-sheet button.primary[data-close]");
+    await sleep(300);
+    await shot(anna.page, "phone-3b-songs-filtered");
+    if (origins.length >= 2) {
+      // Library: one person's songs; the song sheet names the song's origins.
       const o = origins[origins.length - 1];
-      await anna.page.locator(".origin-chip", { hasText: o.value }).click();
-      const want = `${o.count} ${o.count === 1 ? "song" : "songs"} from ${o.value}`;
-      await anna.page.waitForFunction((w) => document.getElementById("songs-count")!.textContent === w, want, { timeout: 5000 }).catch(() => {});
-      const got = await anna.page.evaluate(`({ count: document.getElementById('songs-count').textContent, pressed: document.querySelector('.origin-chip[aria-pressed=true]')?.textContent,
-        rows: [...document.querySelectorAll('li.song')].length })`);
-      check((got as { count: string }).count === want && (got as { pressed: string }).pressed === o.value, "tapping an origin chip shows only that person's songs", { got, want });
+      await anna.page.click("#filter");
+      await anna.page.click(".filter-sheet .filter-clear");
+      await anna.page.locator(".filter-sheet .filter-group").last().locator("button.origin-chip", { hasText: o.value }).click();
+      await anna.page.click(".filter-sheet button.primary[data-close]");
+      const w = `${o.count} ${o.count === 1 ? "song" : "songs"} (Library: ${o.value})`;
+      await anna.page.waitForFunction((x) => document.getElementById("songs-count")!.textContent === x, w, { timeout: 5000 }).catch(() => {});
+      check((await anna.page.evaluate("document.getElementById('songs-count').textContent")) === w, "Library: only that person's songs", w);
       await anna.page.locator("li.song button.song-hit").first().click();
       await sleep(400);
       const from = await anna.page.evaluate("document.querySelector('.song-detail .detail-origin')?.textContent");
@@ -269,9 +292,13 @@ async function main(): Promise<void> {
       await shot(anna.page, "phone-3c-song-origin");
       await anna.page.click("button.secondary[data-close]");
       await sleep(300);
-      await shot(anna.page, "phone-3b-songs-origin");
-      await anna.page.locator(".origin-chip", { hasText: "Everyone" }).click();
-      await anna.page.waitForFunction(() => !/ from /.test(document.getElementById("songs-count")!.textContent!), undefined, { timeout: 5000 }).catch(() => {});
+    }
+    // Clear filters: all songs again.
+    await anna.page.click("#filter");
+    await anna.page.click(".filter-sheet .filter-clear");
+    await anna.page.click(".filter-sheet button.primary[data-close]");
+    await anna.page.waitForFunction(() => !/\(/.test(document.getElementById("songs-count")!.textContent!), undefined, { timeout: 5000 }).catch(() => {});
+    check((await anna.page.evaluate(`${btn}.textContent`)) === "Filter", "Clear filters: the button reads Filter again");
     }
     const f0 = (await game.evaluate("window.__frames")) as number;
     await sleep(4000);
@@ -494,7 +521,7 @@ async function main(): Promise<void> {
     await sleep(500);
     await shot(anna.page, "phone-10-queue-own-entry");
 
-    await namesakes(game, anna);
+    await songTags(game, anna);
     await anna.tab("mic");
     const conn = await anna.page.locator("#conn").textContent();
     check(conn === "connected", "the microphone is still connected at the end", conn);

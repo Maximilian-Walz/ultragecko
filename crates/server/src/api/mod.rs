@@ -40,6 +40,7 @@ pub fn router_for(host: Arc<LibraryHost>) -> Router {
         .route("/songs/{id}/{file}", get(song_file))
         .route("/stats", get(stats))
         .route("/origins", get(origins))
+        .route("/keywords", get(keywords))
         .route("/scan", get(scan_status).post(start_scan))
         .route("/problems", get(problems))
         .fallback(|| async {
@@ -223,6 +224,17 @@ async fn origins(Lib(lib): Lib) -> Response {
         run(lib, |c| {
             Ok(OriginsResponse {
                 items: query::origins(c)?,
+            })
+        })
+        .await,
+    )
+}
+
+async fn keywords(Lib(lib): Lib) -> Response {
+    json(
+        run(lib, |c| {
+            Ok(OriginsResponse {
+                items: query::keywords(c)?,
             })
         })
         .await,

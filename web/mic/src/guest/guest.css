@@ -215,17 +215,62 @@ a {
   color: var(--text-2);
   font-size: 0.9rem;
 }
-.entry-by,
-.song-variant {
+.entry-by {
   color: var(--text-3);
   font-size: 0.8rem;
 }
-.song-variant {
+
+/* The artist line: the artist, then the song's tags ("Duet", "Live", "3:12") as small quiet
+   chips (the game's key-cap look: borderless, dim violet). One line that never wraps: the
+   tags keep up to 70 % of it, a long artist is cut, the last tag that does not fit ends in an
+   ellipsis. */
+span.song-artist {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.song-artist-name {
+  flex: 0 1 auto;
+  min-width: 3em;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
-
+/* Rows: the chips keep their room (up to 60 %, a short chip is never cut); a long artist
+   name is cut instead. */
+.tags {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  white-space: nowrap;
+  vertical-align: 0.1em;
+}
+.tag {
+  flex: none;
+  padding: 0 0.38em;
+  border-radius: 0.3em;
+  background: rgba(160, 130, 240, 0.12);
+  color: rgba(214, 204, 240, 0.66);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.tag:last-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The song sheet: the chips on a line of their own under the artist. */
+.detail-tags {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 0.35rem;
+}
 /* Lists sit on one glass pane, rows split by violet hairlines. */
 .song-list {
   list-style: none;
@@ -344,8 +389,81 @@ button.link {
   background: var(--cyan);
 }
 
-/* Origin filter: whose songs ("Everyone", "Juno", …); only for merged libraries. Scrolls
-   sideways if the names do not fit. */
+/* Filter: one button next to the search field ("Filter", or the active filters cut short);
+   its sheet holds the choices as chips. */
+.search-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+.search-row .search-field {
+  flex: 1;
+  min-width: 0;
+}
+button.filter-button {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 45%;
+  min-width: 0;
+  min-height: var(--touch);
+  margin: 0;
+  padding: 0 0.85rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 0.9rem;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.filter-button span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.filter-button.active {
+  border-color: var(--cyan);
+  background: var(--cyan-wash);
+  color: var(--cyan);
+  box-shadow: 0 0 0.45rem var(--cyan-glow);
+}
+.filter-group {
+  margin-top: 0.9rem;
+}
+.filter-group-title {
+  margin: 0 0 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.filter-chips {
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+.filter-chips button.origin-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filter-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1.2rem;
+}
+.filter-actions button {
+  flex: 1;
+  margin: 0;
+}
+
+/* Choice chips (the filter sheet). */
 .origin-chips {
   display: flex;
   gap: 0.4rem;

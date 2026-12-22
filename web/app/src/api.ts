@@ -3,6 +3,8 @@
  * crates/server/src/api/types.rs). Only the fields the UI uses are typed.
  */
 
+import type { SongTag } from "@ultragecko/pitch/queue.ts";
+
 export interface ProblemCounts {
   errors: number;
   warnings: number;
@@ -11,25 +13,29 @@ export interface ProblemCounts {
 
 export interface SongSummary {
   id: string;
+  /** `#TITLE` as written (searchable; may hold markers such as "[DUET]"). */
   title: string;
+  /** The title to show: without trailing duet, version, junk and featured-artist markers (`shownTitle`). */
+  display_title: string;
   artist: string;
+  /** The artist line to show (`artistOf`): `artist`, plus "feat. X" from the title. */
+  display_artist: string;
   year: number | null;
   languages: string[];
   genres: string[];
   editions: string[];
   /** Whose library the song came from (`#ULTRAGECKO-ORIGIN`), empty if unknown. */
   origins: string[];
+  /** `#TAGS` keywords ("Christmas"): the details panel and the tag filter, not chips. */
+  keywords: string[];
   duet: boolean;
   playable: boolean;
   has_video: boolean;
   has_cover: boolean;
   /** Changes when the cover file changes; appended to cover URLs (thumbnails are cached for a day). */
   cover_version: string | null;
-  /**
-   * Only for songs that share artist and title with another listed song: a short plain label
-   * telling them apart ("Live", "Duet", "3:12", "… · From Juno"); null otherwise.
-   */
-  variant: string | null;
+  /** Quiet labels after the artist ("Duet", "Live", "Spanish", "3:12"); empty for most. */
+  tags: SongTag[];
   preview_start_ms: number | null;
   notes_end_ms: number | null;
   problems: ProblemCounts;
@@ -205,6 +211,10 @@ export interface SongQuery {
   playable?: boolean;
   /** Only songs from this origin (folded comparison). */
   origin?: string;
+  /** true: only duets; false: no duets. */
+  duet?: boolean;
+  /** Only songs with this `#TAGS` keyword (folded comparison). */
+  keyword?: string;
 }
 
 /** An origin (`#ULTRAGECKO-ORIGIN` value) and its number of songs. */
@@ -263,6 +273,10 @@ export const api = {
   /** Every origin in the library, by name (empty: no song carries one). */
   origins(signal?: AbortSignal): Promise<OriginCount[]> {
     return getJson<{ items: OriginCount[] }>("/api/v1/origins", signal).then((r) => r.items);
+  },
+  /** Every `#TAGS` keyword in the library, by name (empty: no song has the header). */
+  keywords(signal?: AbortSignal): Promise<OriginCount[]> {
+    return getJson<{ items: OriginCount[] }>("/api/v1/keywords", signal).then((r) => r.items);
   },
   scan(): Promise<ScanStatus> {
     return getJson("/api/v1/scan");

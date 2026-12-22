@@ -28,11 +28,15 @@
  * Resources: the page counts live capture tracks, AudioContexts and pitch-detector
  * worklets; repeated mic setup visits and songs must not leave any behind.
  *
- * Origin filter (merged libraries, `#ULTRAGECKO-ORIGIN`): if the library has origins, the
- * test cycles them with Ctrl+O and checks the chip, counts, random picks, the detail line
- * and Esc (search first, then the filter); without origins it checks that none of it shows.
+ * Featured artists ("Sticky Feet Serenade (feat. Kip Moonwater)") show on the artist line;
+ * "Known from" comes from #ULTRAGECKO-FROM; #TAGS keywords are in the details, not on tiles.
  *
- * Namesakes (songs sharing artist and title): only their tiles carry the variant label.
+ * Filters: one toolbar control ("Filter", or the active filters). Ctrl+D cycles duets,
+ * Ctrl+T the tags, Ctrl+O whose library, without opening anything; Ctrl+F opens the
+ * panel (↑↓ rows, ←→ change, live list, Esc closes). Counts against the API, random picks
+ * within the filters; Esc clears the search, then every filter in one step. The toolbar's
+ * children never overlap or leave the bar at 1024×640, 1280×720, 1366×768 and 1920×1080,
+ * idle and with long filters, a long count and the update note.
  */
 import { _electron as electron, type ElectronApplication, type Page } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -131,136 +135,303 @@ function legacyFixture(root: string): string {
   return "legacyvideotest";
 }
 
+type Tag = { kind: string; text: string };
+type Tagged = { id: string; title: string; display_title: string; artist: string; duet: boolean; tags: Tag[]; editions: string[] };
+const tagLine = (s: { tags: Tag[] }) => s.tags.map((t) => t.text).join("|");
+
 /**
- * Songs sharing artist and title (the demo library has a solo and a duet "Slow Blink"): their
- * tiles carry a quiet variant label after the artist, every other tile none (a long label may
- * end in an ellipsis; the details panel lists edition, length and origins). Leaves the search
- * cleared.
+ * Song tags (see the header): the API's tags on the demo library, the chips on every tile in
+ * view and in the details panel, display titles, search. Leaves the search cleared.
  */
-async function namesakes(page: Page): Promise<void> {
-  type S = { id: string; title: string; duet: boolean; variant: string | null };
-  const all = (await page.evaluate("fetch('/api/v1/songs?limit=500').then(r => r.json()).then(j => j.items)")) as S[];
-  const named = all.filter((s) => s.variant);
-  if (demo) {
-    check(
-      named.length === 2 && named.every((s) => s.title === "Slow Blink") && named.some((s) => s.duet && s.variant === "Duet · From Felix") &&
-        named.some((s) => !s.duet && /^\d+:\d\d · From Rosa$/.test(s.variant!)),
-      "demo library: only the two \"Slow Blink\" charts have a variant label",
-      named.map((s) => `${s.title}${s.duet ? " (duet)" : ""}: ${s.variant}`),
-    );
-  }
-  // Every tile on the first screen: a label exactly where the song has one.
-  const tiles = `[...document.querySelectorAll('.tile[data-id]:not([data-id=""])')].map(t => ({ id: t.dataset.id, label: t.querySelector('.tile-variant')?.textContent ?? null,
-    artistClip: (() => { const a = t.querySelector('.tile-artist-name'); return a ? a.scrollWidth - a.clientWidth : 0; })(),
-    labelClip: (() => { const l = t.querySelector('.tile-variant'); return l ? l.scrollWidth - l.clientWidth : 0; })() }))`;
+async function songTags(page: Page): Promise<void> {
+  const all = (await page.evaluate("fetch('/api/v1/songs?limit=500').then(r => r.json()).then(j => j.items)")) as Tagged[];
   const byId = new Map(all.map((s) => [s.id, s]));
-  const want = (s: S) => (s.variant ?? "").split(" · ").filter((p) => p && !(s.duet && p === "Duet")).join(" · ") || null;
-  const mismatches = (list: { id: string; label: string | null }[]) => list.filter((t) => { const s = byId.get(t.id); return !s || want(s) !== t.label; });
-  const first = (await page.evaluate(tiles)) as { id: string; label: string | null }[];
-  check(first.length > 0 && mismatches(first).length === 0, "tiles without a namesake have no label", mismatches(first));
-  if (named.length === 0) return;
-  await search(page, named[0].title.toLowerCase());
-  await sleep(800); // covers
-  const found = (await page.evaluate(tiles)) as { id: string; label: string | null; labelClip: number }[];
-  check(found.filter((t) => t.label).length >= 2 && mismatches(found).length === 0, "namesakes' tiles show their variant label (a duet's badge is not repeated)", found);
-  // A label keeps its room against the artist up to 70 % of the tile; a longer one (an edition
-  // plus origins) ends in an ellipsis, and the details panel shows those facts in full. The
-  // demo's short labels must fit whole.
-  const cut = found.filter((t) => t.labelClip > 0);
-  if (demo) check(cut.length === 0, "the demo's variant labels fit their tiles whole", cut);
-  else if (cut.length) console.log(`      variant labels cut short on narrow tiles (full in the details panel): ${cut.length}`);
-  await shot(page, "02e-namesakes");
+  if (demo) {
+    const tagged = all
+      .filter((s) => s.tags.length)
+      .map((s) => `${s.display_title}: ${tagLine(s)}`)
+      .sort();
+    const want = [
+      "Duet for Two Teacups: Duet",
+      "Hello Again, Hello: Duet",
+      "Paper Moon Radio: Live",
+      "Slow Blink: Duet",
+      "Two Lights: Duet",
+      "Dandelion Drive: English",
+      "Dandelion Drive: Spanish",
+      "Glasshouse Lullaby: Known from The Moonlit Terrarium",
+    ].sort();
+    check(JSON.stringify(tagged) === JSON.stringify(want), "demo library: duets, the live version and the language pair carry tags, nothing else does", tagged);
+    const fern = all.find((s) => s.display_title === "Electric Fern");
+    check(!!fern && fern.tags.length === 0 && fern.editions.length === 1, "a noisy #EDITION is no tag", fern);
+    const feet = all.find((s) => s.title.startsWith("Sticky Feet Serenade")) as (Tagged & { display_artist: string }) | undefined;
+    check(feet?.display_title === "Sticky Feet Serenade" && feet.display_artist === "Mona Glasswing feat. Kip Moonwater" && feet.tags.length === 0,
+      "a featured artist moves from the title to the artist line", feet);
+    const blink = all.filter((s) => s.display_title === "Slow Blink");
+    check(blink.length === 2 && blink.some((s) => s.title === "Slow Blink [DUET]"), "the [DUET] marker is gone from the shown title, kept in the title", blink);
+  }
+  // Every tile in view: chips exactly where the song has tags, the shown title.
+  const tiles = `[...document.querySelectorAll('.tile[data-id]:not([data-id=""])')].map(t => ({ id: t.dataset.id,
+    title: t.querySelector('.tile-title')?.textContent ?? '', artist: t.querySelector('.tile-artist-name, .tile-artist')?.firstChild?.textContent ?? '', tags: [...t.querySelectorAll('.tile-tags .tag')].map(c => c.textContent).join('|'),
+    h: Math.round(t.getBoundingClientRect().height), tagClip: (() => { const l = t.querySelector('.tile-tags'); return l ? l.scrollWidth - l.clientWidth : 0; })() }))`;
+  type T = { id: string; title: string; artist: string; tags: string; h: number; tagClip: number };
+  const wrong = (list: T[]) =>
+    list.filter((t) => {
+      const s = byId.get(t.id) as (Tagged & { display_artist: string }) | undefined;
+      return !s || tagLine(s) !== t.tags || s.display_title !== t.title || (s.display_artist || s.artist || "Unknown artist") !== t.artist;
+    });
+  const first = (await page.evaluate(tiles)) as T[];
+  check(first.length > 0 && wrong(first).length === 0, "tiles show their song's tags as chips (none without tags) and the shown title", wrong(first));
+  for (const [q, what] of demo
+    ? ([["slow blink", "the solo and the [DUET] chart"], ["paper moon", "the studio and the live chart"], ["dandelion", "the language pair"], ["sticky feet", "the featured artist"], ["glasshouse", "known from a musical"]] as const)
+    : []) {
+    await search(page, q);
+    await sleep(800); // covers
+    const found = (await page.evaluate(tiles)) as T[];
+    const heights = new Set(found.map((t) => t.h));
+    check(found.length === (q === "sticky feet" || q === "glasshouse" ? 1 : 2) && wrong(found).length === 0 && heights.size === 1 && found.every((t) => t.tagClip <= 0),
+      `"${q}": ${what}, tags whole on the tile, every tile the same height`, found);
+    if (q === "slow blink") await shot(page, "02e-song-tags");
+    if (q === "glasshouse") await shot(page, "02e-song-tags-known-from");
+  }
+  if (demo) {
+    // The duet's detail panel: chips after the artist; the noisy edition only as a quiet fact.
+    await search(page, "slow blink duet");
+    const d = (await page.evaluate(`({ title: document.querySelector('.detail-title')?.textContent, tags: [...document.querySelectorAll('.detail-tags .tag')].map(c => c.textContent).join('|'),
+      accent: !!document.querySelector('.detail .chip.accent') })`)) as Record<string, unknown>;
+    check(d.title === "Slow Blink" && d.tags === "Duet" && !d.accent, "details panel: shown title, the Duet chip after the artist", d);
+    await search(page, "[duet]");
+    const n = (await page.evaluate("window.ugApp.select.list.total")) as number;
+    check(n >= 1, "a search for the stripped marker still finds the song", n);
+    await search(page, "noisy");
+    await search(page, "party pack");
+    const fern = (await page.evaluate(`({ total: window.ugApp.select.list.total, title: document.querySelector('.detail-title')?.textContent, tags: document.querySelectorAll('.detail-tags .tag').length,
+      meta: document.querySelector('.detail-meta')?.textContent ?? '', tile: document.querySelector('.tile .tile-tags')?.textContent ?? null })`)) as Record<string, unknown>;
+    check(fern.total === 1 && fern.title === "Electric Fern" && fern.tags === 0 && fern.tile === null && /Edition: Party Pack Vol\. 3/.test(String(fern.meta)),
+      "a noisy #EDITION: searchable, no chip anywhere, a quiet Edition fact in the panel", fern);
+    await shot(page, "02f-edition-fact");
+    // Featured artist and "known from": searchable; #TAGS: in the details, never on a tile.
+    await search(page, "kip moonwater");
+    check((await page.evaluate("window.ugApp.select.focused()?.display_title")) === "Sticky Feet Serenade", "the featured artist is searchable");
+    await search(page, "moonlit terrarium");
+    check((await page.evaluate("window.ugApp.select.focused()?.display_title")) === "Glasshouse Lullaby", "the \"known from\" name is searchable");
+    await search(page, "tin roof");
+    await sleep(500);
+    const kw = (await page.evaluate(`({ meta: document.querySelector('.detail-meta')?.textContent ?? '', tile: document.querySelector('.tile .tile-tags')?.textContent ?? null })`)) as { meta: string; tile: string | null };
+    check(/Tags: Christmas, Campfire Singalongs/.test(kw.meta) && kw.tile === null, "#TAGS keywords: in the details panel, not on the tile", kw);
+    await search(page, "duet");
+    const duets = (await page.evaluate("fetch('/api/v1/songs?duet=true&limit=1').then(r => r.json()).then(j => j.total)")) as number;
+    const found = (await page.evaluate("window.ugApp.select.list.total")) as number;
+    check(found >= duets && duets === 4, "searching \"duet\" finds every duet", { found, duets });
+  }
   await page.keyboard.press("Escape");
   await sleep(600);
 }
 
-/** Ctrl+O origin filter (see the header). Leaves the filter off. */
-async function originFilter(page: Page, fullCount: string): Promise<void> {
-  type Origin = { value: string; count: number };
-  const origins = (await page.evaluate("fetch('/api/v1/origins').then(r => r.json()).then(j => j.items)")) as Origin[];
-  const sel = "window.ugApp.select";
-  const chip = `(() => { const b = document.querySelector('.tool.origin'); const r = b?.getBoundingClientRect();
-    return { shown: !!r && r.width > 0, text: b?.textContent ?? '', count: document.querySelector('.origin-count')?.textContent ?? '',
-      active: !!b?.classList.contains('active'), songCount: ${countText}, origin: ${sel}.origin,
-      hint: document.querySelector('.select-hints')?.textContent ?? '',
-      overflow: (() => { const bar = document.querySelector('.select-bar'); return bar.scrollWidth - bar.clientWidth; })(),
-      clipped: (() => { const l = document.querySelector('.origin-label'); return l ? l.scrollWidth - l.clientWidth : 0; })() }; })()`;
-  type Chip = { shown: boolean; text: string; count: string; active: boolean; songCount: string; origin: string | null; hint: string; overflow: number; clipped: number };
-  if (origins.length === 0) {
-    await page.keyboard.press("Control+o");
+const SEL = "window.ugApp.select";
+/** The toolbar's state: the Filter control, the filters, the count, overlaps. */
+const BAR = `(() => { const bar = document.querySelector('.select-bar'); const b = document.querySelector('.tool.filter'); const br = bar.getBoundingClientRect();
+  const kids = [...bar.children].filter(e => getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0 && !e.classList.contains('bar-spacer'));
+  const rects = kids.map(e => ({ cls: e.className, r: e.getBoundingClientRect() }));
+  const overlaps = []; for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) { const a = rects[i].r, c = rects[j].r;
+    if (a.left < c.right - 0.5 && c.left < a.right - 0.5 && a.top < c.bottom - 0.5 && c.top < a.bottom - 0.5) overlaps.push(rects[i].cls + ' / ' + rects[j].cls); }
+  const outside = rects.filter(({ r }) => r.left < br.left - 0.5 || r.right > br.right + 0.5 || r.top < br.top - 0.5 || r.bottom > br.bottom + 0.5).map(x => x.cls);
+  const clipped = [...bar.querySelectorAll('.tool, .song-count')].filter(e => getComputedStyle(e).display !== 'none' && e.scrollHeight > e.clientHeight + 1).map(e => e.className);
+  const cut = [...bar.querySelectorAll('.tool, .filter-word')].filter(e => getComputedStyle(e).display !== 'none' && e.scrollWidth > e.clientWidth + 1).map(e => e.className);
+  const fl = document.querySelector('.filter-label'); const labelCut = fl.scrollWidth > fl.clientWidth + 1;
+  const label = document.querySelector('.filter-label'); const lr = label.getBoundingClientRect();
+  const s = ${SEL};
+  return { text: b.textContent, active: b.classList.contains('active'), open: s.filterOpen, duet: s.duet, keyword: s.keyword, origin: s.origin,
+    total: s.list?.loaded ? s.list.total : -1, count: document.querySelector('.song-count')?.textContent ?? '', overlaps, outside, clipped, cut, labelCut,
+    oneLine: lr.height < parseFloat(getComputedStyle(label).fontSize) * 2, size: innerWidth + 'x' + innerHeight }; })()`;
+type Bar = { text: string; active: boolean; open: boolean; duet: boolean | null; keyword: string | null; origin: string | null; total: number; count: string;
+  overlaps: string[]; outside: string[]; clipped: string[]; cut: string[]; labelCut: boolean; oneLine: boolean; size: string };
+/** No toolbar child overlaps another or leaves the bar; every label but the filters' names is whole. */
+const fits = (b: Bar) => b.overlaps.length === 0 && b.outside.length === 0 && b.clipped.length === 0 && b.cut.length === 0 && b.oneLine;
+
+/**
+ * Filters (see the header): the toolbar control, Ctrl+D / Ctrl+T / Ctrl+O, the panel,
+ * counts, random picks and search inside them, Esc. Leaves every filter off.
+ */
+async function filters(page: Page, fullCount: string): Promise<void> {
+  const total = async (q: string) => (await page.evaluate(`fetch('/api/v1/songs?limit=1&${q}').then(r => r.json()).then(j => j.total)`)) as number;
+  const keywords = (await page.evaluate("fetch('/api/v1/keywords').then(r => r.json()).then(j => j.items)")) as { value: string; count: number }[];
+  const origins = (await page.evaluate("fetch('/api/v1/origins').then(r => r.json()).then(j => j.items)")) as { value: string; count: number }[];
+  const bar = async () => (await page.evaluate(BAR)) as Bar;
+  const settled = async (want: string) => (await waitFor<Bar>(page, `(() => { const b = ${BAR}; return ${want} && b.total >= 0 ? b : null; })()`, 10_000)) ?? (await bar());
+  const idle = await bar();
+  check(idle.text === "Filter" && !idle.active && fits(idle) && /Ctrl F/.test((await page.evaluate("document.querySelector('.select-hints').textContent")) as string),
+    "one Filter control in the toolbar (Ctrl F hint), the bar fits", idle);
+  // The detail panel names the focused song's origins ("From Juno").
+  if (origins.length) {
+    await page.keyboard.press("Home");
+    await sleep(500);
+    const detail = (await page.evaluate(`({ origins: ${SEL}.focused()?.origins, meta: document.querySelector('.detail-meta')?.textContent ?? '' })`)) as { origins: string[]; meta: string };
+    check(detail.origins.length > 0 && detail.origins.every((o) => detail.meta.includes(o)), "the detail panel names the song's origins", detail);
+  }
+  // Ctrl+D: All → Duets → No duets → All, without opening the panel.
+  const duets = await total("duet=true");
+  const solos = await total("duet=false");
+  const seen: Bar[] = [];
+  for (const want of [true, false, null]) {
+    await page.keyboard.press("Control+d");
+    seen.push(await settled(`b.duet === ${JSON.stringify(want)}`));
+  }
+  check(
+    seen[0].text === "Filter: Duets" && seen[0].active && seen[0].total === duets && !seen[0].open &&
+      seen[1].text === "Filter: No duets" && seen[1].total === solos && seen[2].text === "Filter" && !seen[2].active && seen[2].total === duets + solos && seen.every(fits),
+    "Ctrl+D cycles Duets → No duets → all songs; the control names it; the list follows",
+    { seen, duets, solos },
+  );
+  // Ctrl+T: each tag in turn, then all songs.
+  if (keywords.length) {
+    const tags: Bar[] = [];
+    for (const k of [...keywords, null]) {
+      await page.keyboard.press("Control+t");
+      tags.push(await settled(`b.keyword === ${JSON.stringify(k?.value ?? null)}`));
+    }
+    check(tags.every((b, i) => (keywords[i] ? b.text === `Filter: ${keywords[i].value}` && b.total === keywords[i].count : b.text === "Filter")) && tags.every(fits),
+      "Ctrl+T cycles the library's tags, the counts are the tags' songs", tags.map((b) => [b.text, b.total]));
+  } else {
+    await page.keyboard.press("Control+t");
     await sleep(300);
-    const c = (await page.evaluate(chip)) as Chip;
-    check(!c.shown && c.origin === null && !/Ctrl O/.test(c.hint), "library without origins: no origin filter UI, Ctrl+O does nothing", c);
-    return;
+    check((await bar()).text === "Filter", "no tags in the library: Ctrl+T is refused, no tag filter");
   }
-  console.log(`      origins: ${origins.map((o) => `${o.value} (${o.count})`).join(", ")}`);
-  const idle = (await page.evaluate(chip)) as Chip;
-  check(idle.shown && /From: Everyone/.test(idle.text) && !idle.active && /Ctrl O/.test(idle.hint), "origin filter shows in the toolbar (From: Everyone, Ctrl O hint)", idle);
-  check(idle.overflow <= 0 && idle.clipped <= 0, "the toolbar still fits with the filter", idle);
-
-  // The detail panel names the focused song's origins.
-  await page.keyboard.press("Home");
-  await sleep(500);
-  const detail = (await page.evaluate(`({ origins: ${sel}.focused()?.origins, meta: document.querySelector('.detail-meta')?.textContent ?? '' })`)) as { origins: string[]; meta: string };
-  check(detail.origins.length > 0 && detail.origins.every((o) => detail.meta.includes(o)) && /From /.test(detail.meta), "the detail panel names the song's origins", detail);
-
-  // Ctrl+O: the first origin.
-  const first = origins[0];
-  await page.keyboard.press("Control+o");
-  const on = await waitFor<Chip>(page, `(() => { const c = ${chip}; return c.origin === ${JSON.stringify(first.value)} && ${sel}.list.loaded && /\\d/.test(c.count) ? c : null; })()`, 10_000);
-  check(!!on && on.active && on.text.includes(`From: ${first.value}`) && on.count === `${first.count} ${first.count === 1 ? "song" : "songs"}` && on.songCount === "",
-    "Ctrl+O filters by the first origin; the chip shows it with the song count", { on, first });
-  check(!!on && /Esc All songs/.test(on.hint) && on.overflow <= 0 && on.clipped <= 0, "filter hint shows Esc, the toolbar fits", on);
-  await sleep(1200); // covers
-  await shot(page, "02c-origin-filter");
-  const firstRow = (await page.evaluate(`[0,1,2,3,4].filter(i => i < ${sel}.list.total).map(i => ${sel}.list.get(i)?.origins ?? [])`)) as string[][];
-  check(firstRow.length > 0 && firstRow.every((o) => o.includes(first.value)), "the list only holds songs of that origin", firstRow);
-  // Every origin's chip fits too (names and counts differ).
-  for (const o of origins.slice(1)) {
-    await page.keyboard.press("Control+o");
-    const c = await waitFor<Chip>(page, `(() => { const c = ${chip}; return c.origin === ${JSON.stringify(o.value)} && ${sel}.list.loaded ? c : null; })()`, 10_000);
-    const want = `${o.count} ${o.count === 1 ? "song" : "songs"}`;
-    check(!!c && c.count === want && c.overflow <= 0 && c.clipped <= 0, `the chip for ${o.value} shows its count and fits the toolbar`, { c, want });
+  if (demo) {
+    check(JSON.stringify(keywords.map((k) => [k.value, k.count])) === JSON.stringify([["Campfire Singalongs for Long Winter Evenings", 1], ["Christmas", 4]]),
+      "demo library: two tags, Christmas on four songs (compared without case)", keywords);
   }
-  // Back to the first origin (Ctrl+O wraps through Everyone).
-  await page.keyboard.press("Control+o");
-  await page.keyboard.press("Control+o");
-  await waitOrFail(page, `${sel}.origin === ${JSON.stringify(first.value)} && ${sel}.list.loaded`, "the first origin's list", 10_000);
-  await sleep(800);
-
-  // Random respects the filter.
-  const picks: string[][] = [];
+  // Ctrl+O: each origin ("Library: …"), then everyone.
+  if (origins.length >= 2) {
+    const by: Bar[] = [];
+    for (const o of [...origins, null]) {
+      await page.keyboard.press("Control+o");
+      by.push(await settled(`b.origin === ${JSON.stringify(o?.value ?? null)}`));
+    }
+    check(by.every((b, i) => (origins[i] ? b.text === `Filter: Library: ${origins[i].value}` && b.total === origins[i].count : b.text === "Filter")) && by.every(fits),
+      "Ctrl+O cycles the libraries the songs came from", by.map((b) => [b.text, b.total]));
+  }
+  // All three at once: the control names them, on one line; the list is their intersection.
+  await page.keyboard.press("Control+d");
+  if (keywords.length) await page.keyboard.press("Control+t");
+  if (origins.length >= 2) await page.keyboard.press("Control+o");
+  const q3 = `duet=true${keywords.length ? `&keyword=${encodeURIComponent(keywords[0].value)}` : ""}${origins.length >= 2 ? `&origin=${encodeURIComponent(origins[0].value)}` : ""}`;
+  const want3 = await total(q3);
+  const three = await settled(`b.duet === true && b.total === ${want3}`);
+  check(three.active && fits(three) && three.total === want3 && three.text.startsWith("Filter: Duets"), "three filters: one line in the control, the bar fits, the list is their intersection", { three, want3 });
+  await shot(page, "02g-filters-three");
+  // Duets only for random picks (Esc clears every filter, then Ctrl+D).
+  await page.keyboard.press("Escape");
+  await settled("b.duet === null && b.keyword === null && b.origin === null");
+  await page.keyboard.press("Control+d");
+  await settled("b.duet === true");
+  await sleep(600);
+  const picks: boolean[] = [];
   for (let k = 0; k < 3; k++) {
     await page.keyboard.press("Control+r");
     await sleep(1100);
-    picks.push((await page.evaluate(`${sel}.focused()?.origins ?? []`)) as string[]);
+    picks.push((await page.evaluate(`${SEL}.focused()?.duet`)) as boolean);
   }
-  check(picks.every((o) => o.includes(first.value)), "random picks respect the origin filter", picks);
-
-  // A search inside the filter; Esc clears the search only, the next Esc the filter.
-  await page.keyboard.type("a", { delay: 30 });
-  await sleep(700);
-  const both = (await page.evaluate(chip)) as Chip;
-  const n = parseInt(both.count, 10);
-  check(both.origin === first.value && n > 0 && n <= first.count && /Esc Clear search/.test(both.hint), "search works inside the origin filter", both);
-  await shot(page, "02d-origin-filter-search");
-  await page.keyboard.press("Escape");
-  await sleep(500);
-  const afterEsc = (await page.evaluate(`({ q: ${sel}.query, c: ${chip} })`)) as { q: string; c: Chip };
-  check(afterEsc.q === "" && afterEsc.c.origin === first.value, "Esc clears the search first and keeps the origin filter", afterEsc);
-  await page.keyboard.press("Escape");
-  const off = await waitFor<Chip>(page, `(() => { const c = ${chip}; return c.origin === null && c.songCount === ${JSON.stringify(fullCount)} ? c : null; })()`, 10_000);
-  check(!!off && !off.active && /From: Everyone/.test(off.text), "the next Esc shows all songs again", off);
-
-  // Ctrl+O cycles every origin, then back to everyone.
-  const seen: (string | null)[] = [];
-  for (let k = 0; k <= origins.length; k++) {
-    await page.keyboard.press("Control+o");
-    await sleep(150);
-    seen.push((await page.evaluate(`${sel}.origin`)) as string | null);
+  check(picks.every(Boolean), "random picks stay inside the filter", picks);
+  // The panel: Ctrl+F opens it under the control; rows; ←→ change live; Esc closes.
+  await page.keyboard.press("Control+f");
+  const panel = `(() => { const p = document.querySelector('.filter-panel'); const r = p?.getBoundingClientRect(); const b = document.querySelector('.tool.filter').getBoundingClientRect();
+    const rows = [...document.querySelectorAll('.filter-row')]; return { shown: !!p && !p.hidden && r.width > 0, under: !!r && r.top >= b.bottom - 1 && Math.abs(r.left - b.left) < 2, inView: !!r && r.right <= innerWidth && r.bottom <= innerHeight,
+    rows: rows.map(e => (e.querySelector('.filter-row-label')?.textContent ?? '') + '=' + (e.querySelector('.filter-value')?.textContent ?? e.textContent)), focused: rows.findIndex(e => e.classList.contains('focused')),
+    clipped: rows.filter(e => e.scrollWidth > e.clientWidth + 1).length, hint: document.querySelector('.select-hints').textContent }; })()`;
+  type Panel = { shown: boolean; under: boolean; inView: boolean; rows: string[]; focused: number; clipped: number; hint: string };
+  const p0 = (await waitFor<Panel>(page, `(() => { const p = ${panel}; return p.shown ? p : null; })()`, 5_000)) ?? ((await page.evaluate(panel)) as Panel);
+  const wantRows = ["Duets=Only duets", ...(keywords.length ? ["Tag=All"] : []), ...(origins.length >= 2 ? ["Library=Everyone's"] : []), "=Clear filters"];
+  check(p0.shown && p0.under && p0.inView && JSON.stringify(p0.rows) === JSON.stringify(wantRows) && p0.focused === 0 && p0.clipped === 0 && /Esc Close/.test(p0.hint),
+    "Ctrl+F opens the filter panel under the control: Duets, Tag, Library, Clear filters", { p0, wantRows });
+  await shot(page, "02h-filter-panel");
+  await page.keyboard.press("ArrowRight"); // Only duets → No duets
+  const p1 = await settled("b.duet === false");
+  check(p1.open && p1.total === solos && p1.text === "Filter: No duets", "→ in the panel changes the filter; the list behind it follows", p1);
+  if (keywords.length) {
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowRight");
+    const p2 = await settled(`b.keyword === ${JSON.stringify(keywords[0].value)}`);
+    check(p2.open && p2.text === `Filter: No duets · ${keywords[0].value}`, "↓ → sets the tag", p2);
   }
-  check(JSON.stringify(seen) === JSON.stringify([...origins.map((o) => o.value), null]), "Ctrl+O cycles Everyone → each origin → Everyone", seen);
+  for (let k = 0; k < 4; k++) await page.keyboard.press("ArrowDown"); // to Clear filters
+  await page.keyboard.press("Enter");
+  const p3 = await settled("b.duet === null");
+  check(p3.open && !p3.active && p3.keyword === null && p3.total === duets + solos, "Clear filters clears every filter, the panel stays open", p3);
+  for (let k = 0; k < 4; k++) await page.keyboard.press("ArrowUp"); // back to Duets
+  await page.keyboard.press("Enter"); // All → Only duets
+  await settled("b.duet === true");
+  await page.keyboard.press("Escape");
+  const p4 = await bar();
+  check(!p4.open && p4.duet === true, "Esc closes the panel and keeps the filter", p4);
+  // Esc on the list: the search first, then every filter at once.
+  if (keywords.length) await page.keyboard.press("Control+t");
+  if (origins.length >= 2) await page.keyboard.press("Control+o");
+  await page.keyboard.type("o", { delay: 30 });
+  await sleep(800);
+  const st = `({ q: ${SEL}.query, f: ${SEL}.activeFilters().length, hint: document.querySelector('.select-hints')?.textContent ?? '' })`;
+  type St = { q: string; f: number; hint: string };
+  const steps: St[] = [(await page.evaluate(st)) as St];
+  for (let k = 0; k < 2; k++) {
+    await page.keyboard.press("Escape");
+    await sleep(500);
+    steps.push((await page.evaluate(st)) as St);
+  }
+  const nf = 1 + (keywords.length ? 1 : 0) + (origins.length >= 2 ? 1 : 0);
+  check(steps[0].q === "o" && steps[0].f === nf && steps[1].q === "" && steps[1].f === nf && /Esc All songs/.test(steps[1].hint) && steps[2].f === 0,
+    "Esc clears the search, then every filter in one step", steps);
   await waitOrFail(page, `${countText} === ${JSON.stringify(fullCount)}`, "the full song count", 10_000);
+}
+
+/**
+ * The toolbar at several window sizes (see the header): idle, one filter, three long ones
+ * with a long count and the update note, and the panel. Screenshots of each; restores the
+ * window size and the real filter state.
+ */
+async function toolbarSizes(appHandle: ElectronApplication, page: Page, restore: string): Promise<void> {
+  const bar = async () => (await page.evaluate(BAR)) as Bar;
+  const setSize = async (w: number, hgt: number) => {
+    await appHandle.evaluate(({ BrowserWindow }, [w, hgt]) => BrowserWindow.getAllWindows()[0].setContentSize(w, hgt), [w, hgt] as const);
+    await waitFor(page, `innerWidth === ${w} && innerHeight === ${hgt}`, 5_000);
+    await sleep(600);
+  };
+  const LONG_ORIGIN = "Maximiliane-Theresa von Hohenberg-Lichtenstein";
+  const LONG_TAG = "Campfire Singalongs for Long Winter Evenings";
+  for (const [w, hgt] of [[1024, 640], [1280, 720], [1366, 768], [1920, 1080]] as const) {
+    await setSize(w, hgt);
+    const states: [string, string][] = [
+      ["idle", `${SEL}.setUpdate(null)`],
+      ["one", `${SEL}.duet = true; ${SEL}.renderToolbar()`],
+      ["long", `${SEL}.origins = [{ value: ${JSON.stringify(LONG_ORIGIN)}, count: 1 }, { value: 'Rosa', count: 1 }]; ${SEL}.origin = ${JSON.stringify(LONG_ORIGIN)};
+        ${SEL}.keyword = ${JSON.stringify(LONG_TAG)}; ${SEL}.duet = false; ${SEL}.setUpdate({ latest: '10.12.3' }); ${SEL}.renderToolbar();
+        ${SEL}.updateCount = () => {}; document.querySelector('.song-count').textContent = '123,456 songs'`],
+    ];
+    for (const [name, js] of states) {
+      await page.evaluate(js);
+      await sleep(300);
+      const b = await bar();
+      const foot = (await page.evaluate(`(() => { const h = document.querySelector('.select-hints').getBoundingClientRect(); const u = document.querySelector('.update-note'); const r = u.getBoundingClientRect();
+        return { overlap: !u.hidden && h.right > r.left + 0.5 && h.bottom > r.top, out: !u.hidden && r.right > innerWidth + 0.5 }; })()`)) as { overlap: boolean; out: boolean };
+      check(fits(b) && !foot.overlap && !foot.out && (name === "long" || !b.labelCut),
+        `${w}×${hgt} ${name}: toolbar children never overlap or leave the bar, labels whole (only long filter names cut), the footer fits`, { b, foot });
+      await shot(page, `02t-toolbar-${w}x${hgt}-${name}`);
+      if (name === "long") {
+        await page.keyboard.press("Control+f");
+        await sleep(300);
+        const pv = (await page.evaluate(`(() => { const p = document.querySelector('.filter-panel').getBoundingClientRect(); const rows = [...document.querySelectorAll('.filter-row')];
+          return { inView: p.right <= innerWidth && p.bottom <= innerHeight && p.left >= 0, clipped: rows.filter(e => e.scrollWidth > e.clientWidth + 1).length,
+          values: [...document.querySelectorAll('.filter-value')].map(v => v.scrollWidth > v.clientWidth ? 'cut' : 'whole') }; })()`)) as { inView: boolean; clipped: number };
+        check(pv.inView && pv.clipped === 0, `${w}×${hgt}: the panel stays in the window, long choices are cut with an ellipsis`, pv);
+        await shot(page, `02t-toolbar-${w}x${hgt}-panel`);
+        await page.keyboard.press("Escape");
+      }
+    }
+    // Back to the real state.
+    await page.evaluate(`delete ${SEL}.updateCount; ${SEL}.setUpdate(null); ${SEL}.origin = null; ${SEL}.keyword = null; ${SEL}.duet = null; ${SEL}.origins = []; ${SEL}.keywords = []; ${SEL}.loadFilters(); ${SEL}.reload(); ${SEL}.renderToolbar()`);
+    await sleep(800);
+  }
+  const [rw, rh] = restore.split("x").map(Number);
+  await setSize(rw, rh);
 }
 
 /** Home/End, PageUp/PageDown and Esc to the toolbar and back from deep in the list. */
@@ -575,6 +746,11 @@ async function longDeviceList(appHandle: ElectronApplication, page: Page): Promi
   await page.keyboard.press("Escape");
 }
 
+const CORNER = `(() => { const s = window.ugApp.current.song; const c = document.querySelector('.title-corner'); const a = s.display_artist || s.artist;
+  return { text: c?.textContent ?? null, want: (s.display_title || s.title) + (a ? ' – ' + a : '') + s.tags.map((t) => ' · ' + t.text).join(''),
+    fits: !!c && c.getBoundingClientRect().right <= innerWidth && c.getBoundingClientRect().height < parseFloat(getComputedStyle(c).fontSize) * 2.5 }; })()`;
+type Corner = { text: string | null; want: string; fits: boolean };
+
 async function main(): Promise<void> {
   const dataDir = mkdtempSync(path.join(tmpdir(), "ug-e2e-data-"));
   const fixtureDir = mkdtempSync(path.join(tmpdir(), "ug-e2e-lib-"));
@@ -707,8 +883,9 @@ async function main(): Promise<void> {
     const cleared = (await page.evaluate(`({ q: window.ugApp.select.query, count: ${countText}, clear: document.querySelector('.search-clear').getBoundingClientRect().width })`)) as { q: string; count: string; clear: number };
     check(cleared.q === "" && cleared.count === count && cleared.clear === 0, "clicking × clears the search", cleared);
 
-    await namesakes(page);
-    await originFilter(page, count!);
+    await songTags(page);
+    await filters(page, count!);
+    await toolbarSizes(appHandle, page, size);
     await bigLibraryKeys(page);
 
     // Toolbar by keyboard: ↑ from the first row, → to Random / Preview / Microphones.
@@ -907,6 +1084,8 @@ async function main(): Promise<void> {
       t: window.ugApp.current.engine.songTimeMs(), start: window.ugApp.current.startMs })`)) as { big: boolean; corner: boolean; t: number; start: number };
     check(!tc.big && tc.corner && tc.t - tc.start < 4500, "title card settles into the corner label within ~3 s", tc);
     await shot(page, "05b-sing-title-corner");
+    const corner = (await page.evaluate(CORNER)) as Corner;
+    check(corner.text === corner.want && corner.fits, "the corner label is one plain line: Title – Artist · tags", corner);
     const bgKind = await page.evaluate("window.ugApp.current.background?.kind");
     check(bgKind === "video", "background is the video", bgKind);
     // Skip the intro if offered, then watch lyrics/highway advance.
@@ -1056,6 +1235,10 @@ async function main(): Promise<void> {
       const tracks = (await page.evaluate("window.ugApp.current.timeline.tracks.length")) as number;
       check(lanes.length === players, `${players}-player layout`, { lanes, tracks });
       if (song === DUET) check(tracks === 2 && lanes[0] === 0 && lanes[1] === 1, "duet: each lane shows its own voice", { lanes, tracks });
+      if (song === DUET) {
+        const corner = await waitFor<Corner>(page, `(() => { const c = ${CORNER}; return c.text ? c : null; })()`, 6_000);
+        check(!!corner && corner.text === corner.want && /· Duet$/.test(corner.text ?? "") && corner.fits, "duet: the corner label ends in \"· Duet\"", corner);
+      }
       await shot(page, `11-sing-${players}-players`);
       await page.keyboard.press("Escape");
       await page.keyboard.press("ArrowDown");

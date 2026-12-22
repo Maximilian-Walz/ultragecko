@@ -9,6 +9,7 @@
  * docs/mic-timing.md).
  */
 import type { GameSong, LineResult, ScoreSummary } from "@ultragecko/game-wasm";
+import { artistOf, shownTitle, songLine, tagTexts } from "@ultragecko/pitch/queue.ts";
 import { api, type SongDetail } from "../api";
 import type { InputEvent } from "../input";
 import { mics } from "../mics/manager";
@@ -485,7 +486,9 @@ export class SingScreen implements Screen {
   // --- title card, frame loop ------------------------------------------------------------
 
   private buildTitleCard(song: SongDetail, loading: boolean): HTMLElement {
-    const meta = [song.year, song.languages.join(", "), song.duet ? "Duet" : null].filter(Boolean).join(" · ");
+    // One quiet line under the title: year, language and the song's version tags ("Duet",
+    // "Live"; the language and length tags only tell same-song charts apart in lists).
+    const meta = [song.year, song.languages.join(", "), ...tagTexts(song, ["language", "length"])].filter(Boolean).join(" · ");
     const coverUrl = song.media.cover?.available ? song.media.cover.url : null;
     return h(
       "div",
@@ -494,8 +497,8 @@ export class SingScreen implements Screen {
       h(
         "div",
         "title-text",
-        h("p", "title-artist", song.artist),
-        h("h1", "title-name", song.title),
+        h("p", "title-artist", artistOf(song)),
+        h("h1", "title-name", shownTitle(song)),
         meta ? h("p", "title-meta", meta) : null,
         this.background?.videoProblem ? h("p", "title-note", this.background.videoProblem) : null,
         loading ? h("p", "title-loading", h("span", "spinner small"), " Loading…") : null,
@@ -552,9 +555,13 @@ export class SingScreen implements Screen {
     }, delay);
   }
 
-  /** Small, quiet title · artist label above the lanes for the rest of the song (never over notes or lyrics). */
+  /**
+   * Small, quiet one-line label above the lanes for the rest of the song (never over notes
+   * or lyrics): plain text "Title – Artist · Duet · Live" (songLine), no chips.
+   */
   private buildCornerLabel(song: SongDetail): HTMLElement {
-    return h("div", "title-corner", h("span", "title-corner-name", song.title), h("span", "title-corner-artist", ` · ${song.artist}`));
+    const title = shownTitle(song);
+    return h("div", "title-corner", h("span", "title-corner-name", title), h("span", "title-corner-artist", songLine(song).slice(title.length)));
   }
 
   private frame = (now: number): void => {
@@ -776,7 +783,7 @@ export class SingScreen implements Screen {
         "div",
         "pause-panel",
         h("h2", "pause-title", "Paused"),
-        h("p", "pause-song", `${this.song?.title ?? ""} · ${this.song?.artist ?? ""}`),
+        h("p", "pause-song", this.song ? songLine(this.song) : ""),
         h("p", "pause-time", `${formatTime(t - this.startMs)} / ${formatTime(this.shownEndMs() - this.startMs)}`),
         h(
           "ul",

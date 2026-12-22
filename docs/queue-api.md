@@ -105,8 +105,9 @@ Errors use the library API's body: `{"error": {"code", "message"}}`.
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /songs?q=&sort=&order=&limit=&offset=&duet=&origin=` | Search; same matching, sorts and `origin` filter as `/api/v1/songs` (`origin` at most 100 characters; empty means all). `limit` 1–60 (default 30). Returns `Page<GuestSong>`. |
-| `GET /origins` | Every origin with its song count, as `GET /api/v1/origins`: `{"items": [{value, count}]}`, empty when the library has none. The phone page shows them as filter chips. |
+| `GET /songs?q=&sort=&order=&limit=&offset=&duet=&origin=&keyword=` | Search; same matching, sorts and `duet`, `origin` and `keyword` filters as `/api/v1/songs` (`origin` and `keyword` at most 100 characters; empty means all). `limit` 1–60 (default 30). Returns `Page<GuestSong>`. |
+| `GET /origins` | Every origin with its song count, as `GET /api/v1/origins`: `{"items": [{value, count}]}`, empty when the library has none. The phone's filter sheet offers them ("Library") when there are two or more. |
+| `GET /keywords` | Every `#TAGS` keyword with its song count, as `GET /api/v1/keywords`; empty when the library has none (the filter sheet then has no "Tag" choices). |
 | `GET /songs/{id}` | One `GuestSong`. |
 | `GET /songs/{id}/cover` | The cover image (index-resolved, like `/api/v1/songs/{id}/cover`; `Cache-Control: private, max-age=3600`); `?w=<px>` returns a cached thumbnail as described in `docs/library-api.md`, and the phone page adds `&v=<cover_version>` so a replaced cover gets a new URL. No other file kind exists here. |
 | `GET /queue` | `QueueView` for the device in `X-Device-Id` (without the header: no `mine`, no `you`). |
@@ -116,14 +117,16 @@ Errors use the library API's body: `{"error": {"code", "message"}}`.
 | `POST /queue/{entry_id}/move` `{direction: "up" \| "down"}` | Swap with your own previous/next entry (no-op at the ends). Returns the `QueueView`. |
 
 `GuestSong` is a reduced `SongSummary` (no paths, library ids, problem counts or codecs;
-`cover_version` and `variant` as in `docs/library-api.md`):
+`cover_version`, `display_title`, `display_artist`, `keywords` and `tags` as in
+`docs/library-api.md`, "Song tags"):
 
 ```json
-{"id": "e1becfe1ca852dce46819223", "title": "Waterloo", "artist": "ABBA", "year": null,
- "languages": [], "genres": [], "editions": [], "origins": ["Juno", "Felix"],
+{"id": "e1becfe1ca852dce46819223", "title": "Paper Moon Radio (Live)", "display_title": "Paper Moon Radio",
+ "artist": "Otto Starling", "display_artist": "Otto Starling", "year": null,
+ "languages": [], "genres": [], "editions": [], "origins": ["Juno", "Felix"], "keywords": [],
  "duet": false, "playable": true, "needs_conversion": false,
  "has_cover": true, "cover_version": "9f1c03ab", "has_video": true, "length_ms": 158072.9,
- "variant": null}
+ "tags": [{"kind": "version", "text": "Live"}]}
 ```
 
 `QueueView`:
@@ -134,22 +137,26 @@ Errors use the library API's body: `{"error": {"code", "message"}}`.
   "config": {"enabled": true, "auto_advance": true, "max_per_guest": 3},
   "now_playing": {
     "entry_id": 1, "added_by": "Anna", "by_host": false, "started_at": 1797602477, "mine": true,
-    "song": {"id": "1debc6d27fce22b450e95b55", "title": "Dancing Queen", "artist": "ABBA",
-             "year": null, "duet": false, "has_cover": true, "cover_version": "41d0e7c2",
-             "variant": null},
+    "song": {"id": "1debc6d27fce22b450e95b55", "title": "Slow Blink [DUET]", "display_title": "Slow Blink",
+             "artist": "Saffron Echo", "display_artist": "Saffron Echo",
+             "year": null, "duet": true, "has_cover": true, "cover_version": "41d0e7c2",
+             "tags": [{"kind": "duet", "text": "Duet"}]},
     "lanes": [{"player": 1, "name": "Anna", "color": "#4fe3c1", "score": 4320, "mine": true}]
   },
   "entries": [
-    {"id": 2, "song": {"id": "e1becfe1ca852dce46819223", "title": "Waterloo", "artist": "ABBA",
-     "year": null, "duet": false, "has_cover": true},
+    {"id": 2, "song": {"id": "e1becfe1ca852dce46819223", "title": "Kettle Song", "display_title": "Kettle Song",
+     "artist": "Atlas Kettle", "display_artist": "Atlas Kettle", "year": null, "duet": false, "has_cover": true, "tags": []},
      "added_by": "Ben", "by_host": false, "added_at": 1797602431, "mine": false}
   ],
   "you": {"queued": 0, "max": 3, "player": 1}
 }
 ```
 
-A queue song keeps `cover_version` and `variant` as they were when it was added (missing in
-a `queue.json` written by an older version: read as `null`).
+A queue song keeps `cover_version`, `display_title`, `display_artist` and `tags` as they were
+when it was added. A `queue.json` written by an older version still loads: a missing
+`cover_version` reads as `null`, the old `variant` field is ignored, and the display title,
+artist and the tags that depend on the chart alone (`Duet`, the title's version markers)
+are derived from the stored title, artist and duet flag.
 
 `by_host` (entries and now playing) marks songs added from the game UI; their `added_by` is
 "Host" unless the game sent a name, and the clients show no name for them. Now playing has

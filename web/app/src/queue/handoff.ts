@@ -3,7 +3,7 @@
  * that any key cancels. Attached to a results screen from outside (an input layer, see
  * screens/screen.ts), so the results screen itself knows nothing about the queue.
  */
-import type { QueueEntry } from "@ultragecko/pitch/queue.ts";
+import { artistOf, shownTitle, type QueueEntry } from "@ultragecko/pitch/queue.ts";
 import type { InputEvent } from "../input";
 import { addInputLayer, type Screen } from "../screens/screen";
 import { refuse } from "../theme/ui-sounds";
@@ -78,8 +78,8 @@ export class Handoff {
       h(
         "p",
         "handoff-song",
-        h("b", {}, e.song.title),
-        ` · ${e.song.artist}`,
+        h("b", {}, shownTitle(e.song)),
+        ` · ${artistOf(e.song)}`,
         h("span", "handoff-by", e.by_host ? "" : ` (added by ${e.added_by})`),
       ),
       this.counting

@@ -2,18 +2,19 @@
  * Song select: the compact queue card (count, next song, who added it, the keys) and the
  * queue manager overlay (host: reorder, remove, clear, sing an entry now).
  */
-import { variantText, type QueueEntry, type QueueView } from "@ultragecko/pitch/queue.ts";
+import { artistOf, shownTitle, type QueueEntry, type QueueView } from "@ultragecko/pitch/queue.ts";
 import { api } from "../api";
 import type { InputEvent } from "../input";
 import { mics } from "../mics/manager";
 import type { SoundName } from "../theme/sfx";
 import { refuse } from "../theme/ui-sounds";
 import { h, hueOf, initials } from "../ui/dom";
+import { tagChips } from "../ui/tags";
 import type { QueueClient } from "./client";
 import { KEYS } from "./keys";
 
 function cover(song: QueueEntry["song"], cls: string): HTMLElement {
-  const el = h("div", cls, h("span", {}, initials(song.artist, song.title)));
+  const el = h("div", cls, h("span", {}, initials(song.artist, shownTitle(song))));
   el.style.setProperty("--h", String(hueOf(song.artist + song.title)));
   if (song.has_cover) {
     const img = h("img", { alt: "", decoding: "async", loading: "lazy", src: api.coverUrl(song, 96) });
@@ -103,8 +104,8 @@ export class QueueIndicator {
               "div",
               "queue-next-text",
               h("p", "queue-next-label", "Next up"),
-              h("p", "queue-next-title", next.song.title),
-              h("p", "queue-next-meta", [next.song.artist, variantText(next.song.variant), addedBy(next)].filter(Boolean).join(" · ")),
+              h("p", "queue-next-title", shownTitle(next.song)),
+              h("p", "queue-next-meta", artistOf(next.song), tagChips(next.song, "queue-tags"), addedBy(next) ? ` · ${addedBy(next)}` : ""),
             ),
             h("button", { class: "queue-next-btn", tabindex: -1 }, h("kbd", {}, KEYS.next), " Sing"),
           )
@@ -212,12 +213,8 @@ export class QueueManager {
         h(
           "div",
           "queue-row-text",
-          h("p", "queue-row-title", e.song.title),
-          h(
-            "p",
-            "queue-row-meta",
-            [e.song.artist, e.song.duet ? "Duet" : "", variantText(e.song.variant, e.song.duet ? ["Duet"] : [])].filter(Boolean).join(" · "),
-          ),
+          h("p", "queue-row-title", shownTitle(e.song)),
+          h("p", "queue-row-meta", artistOf(e.song), tagChips(e.song, "queue-tags")),
         ),
         h("span", "queue-row-by", e.by_host ? "" : e.added_by),
       ),

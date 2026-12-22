@@ -768,33 +768,107 @@ async fn reopen_uses_stored_roots_and_unavailable_root_keeps_songs() {
     assert_eq!(s["libraries"][0]["available"], false);
 }
 
-/// Songs with the same artist and title get a `variant` label (and only they);
+/// Tags: Duet on every duet, version tags from title markers and
+/// `#RENDITION`, language and length only to tell same-song charts apart,
+/// `#EDITION` never; display titles without the markers; the duet filter.
 /// `cover_version` follows the cover file, also when only the cover changed.
 #[tokio::test]
-async fn namesake_variants_and_cover_versions() {
+async fn song_tags_and_cover_versions() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("Songs");
-    let song = |dir: &str, extra: &str, body: &str| {
+    let write = |dir: &str, title: &str, artist: &str, extra: &str, body: &str| {
         let d = root.join(dir);
         fs::create_dir_all(&d).unwrap();
         fs::write(
             d.join("song.txt"),
-            format!("#TITLE:Same Name\n#ARTIST:The Twins\n#MP3:song.mp3\n#COVER:cover.jpg\n#BPM:300\n#GAP:0\n{extra}{body}E\n"),
+            format!("#TITLE:{title}\n#ARTIST:{artist}\n#MP3:song.mp3\n#COVER:cover.jpg\n#BPM:300\n#GAP:0\n{extra}{body}E\n"),
         )
         .unwrap();
         fs::write(d.join("song.mp3"), b"mp3").unwrap();
     };
+    let song =
+        |dir: &str, extra: &str, body: &str| write(dir, "Same Name", "The Twins", extra, body);
     // 300 BPM: one beat is 50 ms. Solo: notes end at 3:12 (beat 3840).
     song("solo", "", ": 0 4 0 la\n: 3836 4 0 la\n");
-    song("duet", "#P1:A\n#P2:B\n", "P1\n: 0 4 0 la\nP2\n: 8 4 0 lo\n");
-    song("other", "#EDITION:Unique\n", ": 0 4 0 x\n");
-    fs::write(
-        root.join("other/song.txt"),
-        fs::read_to_string(root.join("other/song.txt"))
-            .unwrap()
-            .replace("Same Name", "Only One"),
-    )
-    .unwrap();
+    write(
+        "duet",
+        "Same Name [DUET]",
+        "Twins",
+        "#P1:A\n#P2:B\n",
+        "P1\n: 0 4 0 la\nP2\n: 8 4 0 lo\n",
+    );
+    write("live", "Same Name (Live)", "The Twins", "", ": 0 4 0 li\n");
+    write(
+        "other",
+        "Only One",
+        "The Twins",
+        "#EDITION:Noisy Disc Vol. 3\n",
+        ": 0 4 0 x\n",
+    );
+    write(
+        "glow1",
+        "Glow (feat. Kip Vale)",
+        "Mona",
+        "#TAGS:Christmas, Winter\n",
+        ": 0 4 0 g\n",
+    );
+    write(
+        "glow2",
+        "Glow [ft. Ash]",
+        "Mona",
+        "#TAGS:christmas\n",
+        ": 0 4 0 h\n",
+    );
+    write(
+        "film",
+        "Ice Song",
+        "Mona",
+        "#ULTRAGECKO-FROM:Ice Palace\n",
+        ": 0 4 0 i\n",
+    );
+    write(
+        "cast",
+        "Palace Theme",
+        "The Ice Palace",
+        "#ULTRAGECKO-FROM:Ice Palace\n",
+        ": 0 4 0 j\n",
+    );
+    write(
+        "lone duet",
+        "Alone Together",
+        "Kip Vale",
+        "#P1:A\n#P2:B\n",
+        "P1\n: 0 4 0 a\nP2\n: 8 4 0 b\n",
+    );
+    write(
+        "es",
+        "Cancion de Prueba",
+        "Kip Vale",
+        "#LANGUAGE:Spanish\n",
+        ": 0 4 0 uno\n",
+    );
+    write(
+        "en",
+        "Canción de prueba",
+        "Kip Vale",
+        "#LANGUAGE:English\n",
+        ": 0 4 0 one\n",
+    );
+    write(
+        "rend",
+        "Harbour Lights",
+        "Kip Vale",
+        "#RENDITION:live (Harbour 2024)\n",
+        ": 0 4 0 h\n",
+    );
+    write("copy1", "Twin Copy", "Kip Vale", "", ": 0 4 0 c\n");
+    write(
+        "copy2",
+        "Twin Copy",
+        "Kip Vale",
+        "",
+        ": 0 4 0 d\n: 1196 4 0 d\n",
+    );
     fs::write(root.join("solo/cover.jpg"), b"\xFF\xD8jpeg").unwrap();
     let lib = Library::open(
         &tmp.path().join("data/library.sqlite"),
@@ -805,44 +879,143 @@ async fn namesake_variants_and_cover_versions() {
     let app = Router::new().nest("/api/v1", api::router(Arc::clone(&lib)));
 
     let page = get_json(&app, "/api/v1/songs?sort=title").await;
-    let by_variant = |page: &Value| -> Vec<(String, Value)> {
-        page["items"]
+    let shown = |page: &Value| -> Vec<(String, String)> {
+        let mut v: Vec<(String, String)> = page["items"]
             .as_array()
             .unwrap()
             .iter()
             .map(|s| {
+                let tags: Vec<String> = s["tags"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|t| {
+                        format!(
+                            "{}:{}",
+                            t["kind"].as_str().unwrap(),
+                            t["text"].as_str().unwrap()
+                        )
+                    })
+                    .collect();
                 (
-                    s["title"].as_str().unwrap().to_string(),
-                    s["variant"].clone(),
+                    s["display_title"].as_str().unwrap().to_string(),
+                    tags.join(" "),
                 )
             })
-            .collect()
+            .collect();
+        v.sort();
+        v
     };
-    let mut v = by_variant(&page);
-    v.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.to_string().cmp(&b.1.to_string())));
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
     assert_eq!(
-        v,
+        shown(&page),
         [
-            ("Only One".to_string(), Value::Null),
-            ("Same Name".to_string(), json!("3:12")),
-            ("Same Name".to_string(), json!("Duet")),
+            pair("Alone Together", "duet:Duet"),
+            pair("Cancion de Prueba", "language:Spanish"),
+            pair("Canción de prueba", "language:English"),
+            pair("Glow", ""),
+            pair("Glow", ""),
+            pair("Harbour Lights", "version:Live (Harbour 2024)"),
+            pair("Ice Song", "from:Known from Ice Palace"),
+            pair("Only One", ""),
+            pair("Palace Theme", ""),
+            pair("Same Name", ""),
+            pair("Same Name", "duet:Duet"),
+            pair("Same Name", "version:Live"),
+            pair("Twin Copy", "length:0:00"),
+            pair("Twin Copy", "length:1:00"),
         ]
     );
-    // The same label in search results, the single summary and the detail.
+    // The original title is kept and searchable; tags are searchable too.
     let duet_id = page["items"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|s| s["duet"] == true)
+        .find(|s| s["duet"] == true && s["display_title"] == "Same Name")
         .unwrap()["id"]
         .as_str()
         .unwrap()
         .to_string();
-    assert_eq!(get_json(&app, "/api/v1/songs?q=same").await["total"], 2);
+    let total = |q: &str| {
+        let app = app.clone();
+        let q = q.to_string();
+        async move { get_json(&app, &format!("/api/v1/songs?{q}")).await["total"].clone() }
+    };
+    assert_eq!(total("q=same").await, 3);
+    assert_eq!(total("q=duet").await, 2);
+    assert_eq!(total("q=live").await, 2);
+    assert_eq!(total("q=noisy").await, 1, "#EDITION stays searchable");
+    // Featured artists: on the artist line, still searchable, ignored when grouping.
+    let glow = get_json(&app, "/api/v1/songs?q=glow&sort=title").await;
+    let mut lines: Vec<String> = glow["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            format!(
+                "{} – {}",
+                s["display_artist"].as_str().unwrap(),
+                s["display_title"].as_str().unwrap()
+            )
+        })
+        .collect();
+    lines.sort();
     assert_eq!(
-        get_json(&app, &format!("/api/v1/songs/{duet_id}")).await["variant"],
-        "Duet"
+        lines,
+        ["Mona feat. Ash – Glow", "Mona feat. Kip Vale – Glow"]
     );
+    assert_eq!(total("q=kip%20vale%20glow").await, 1);
+    // Known from: searchable; not on the chart whose artist is that name.
+    assert_eq!(total("q=palace").await, 2);
+    // #TAGS: keywords on the song, a filter, a list with counts.
+    assert_eq!(total("keyword=CHRISTMAS").await, 2);
+    assert_eq!(total("keyword=winter").await, 1);
+    assert_eq!(total("keyword=christmas&q=kip").await, 1);
+    assert_eq!(total("q=winter").await, 1);
+    assert_eq!(
+        get_json(&app, "/api/v1/keywords").await["items"],
+        json!([{"value": "Christmas", "count": 2}, {"value": "Winter", "count": 1}])
+    );
+    assert_eq!(
+        glow["items"][0]["keywords"].as_array().unwrap().len()
+            + glow["items"][1]["keywords"].as_array().unwrap().len(),
+        3
+    );
+    let detail = get_json(&app, &format!("/api/v1/songs/{duet_id}")).await;
+    assert_eq!(detail["title"], "Same Name [DUET]");
+    assert_eq!(detail["display_title"], "Same Name");
+    assert_eq!(detail["tags"], json!([{"kind": "duet", "text": "Duet"}]));
+    // The duet filter.
+    assert_eq!(total("duet=true").await, 2);
+    assert_eq!(total("duet=false").await, 12);
+    assert_eq!(total("duet=true&q=same").await, 1);
+    assert_eq!(total("duet=false&q=same&sort=title").await, 2);
+    let plan: Vec<String> = lib
+        .with_conn(|c| {
+            let mut stmt = c.prepare(
+                "EXPLAIN QUERY PLAN SELECT s.rowid FROM songs s WHERE s.is_primary = 1 AND s.is_duet = 1
+                 ORDER BY s.artist_key ASC, s.title_key ASC, s.rowid LIMIT 50",
+            )?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(3))?;
+            Ok::<_, anyhow::Error>(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .unwrap();
+    assert!(
+        plan.iter()
+            .any(|p| p.starts_with("SEARCH") && p.contains("INDEX songs_duet")),
+        "{plan:?}"
+    );
+    let plan: Vec<String> = lib
+        .with_conn(|c| {
+            let mut stmt = c.prepare(
+                "EXPLAIN QUERY PLAN SELECT o.rowid FROM songs s
+                 JOIN songs o ON o.is_primary = 1 AND o.group_key = s.group_key WHERE s.rowid = 1",
+            )?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(3))?;
+            Ok::<_, anyhow::Error>(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .unwrap();
+    assert!(plan.iter().any(|p| p.contains("songs_group")), "{plan:?}");
 
     // Cover versions: none without a cover file; a replaced cover gets a new one
     // although its .txt is unchanged.
@@ -851,7 +1024,7 @@ async fn namesake_variants_and_cover_versions() {
             .as_array()
             .unwrap()
             .iter()
-            .find(|s| s["duet"] == false && s["title"] == "Same Name")
+            .find(|s| s["duet"] == false && s["title"] == "Same Name" && s["tags"] == json!([]))
             .unwrap()
             .clone()
     };
@@ -861,7 +1034,7 @@ async fn namesake_variants_and_cover_versions() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|s| s["duet"] == true)
+        .find(|s| s["duet"] == true && s["display_title"] == "Same Name")
         .unwrap()
         .clone();
     assert_eq!(duet["has_cover"], false);
@@ -896,7 +1069,7 @@ async fn namesake_variants_and_cover_versions() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|s| s["duet"] == true)
+        .find(|s| s["duet"] == true && s["display_title"] == "Same Name")
         .unwrap()
         .clone();
     assert_eq!(duet["has_cover"], true);

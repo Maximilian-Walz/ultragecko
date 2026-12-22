@@ -9,7 +9,7 @@
  * queued song (song select and results), Ctrl+L opens the queue list.
  */
 import { exposeForAutomation } from "@ultragecko/pitch/automation.ts";
-import type { LaneReport, QueueConfig, QueueEntry, SeatReport } from "@ultragecko/pitch/queue.ts";
+import { shownTitle, type LaneReport, type QueueConfig, type QueueEntry, type SeatReport } from "@ultragecko/pitch/queue.ts";
 import type { SongSummary } from "../api";
 import type { InputEvent } from "../input";
 import { addInputLayer, type Screen } from "../screens/screen";
@@ -166,7 +166,7 @@ async function addFocused(song: SongSummary | null, indicator: QueueIndicator): 
   }
   try {
     await queue.add(song.id);
-    indicator.flash(`Added: ${song.title}`);
+    indicator.flash(`Added: ${shownTitle(song)}`);
   } catch (e) {
     refuse(); // e.g. already queued, or the guest limit (the answer comes after the key's ping)
     indicator.flash(e instanceof QueueApiError ? e.message.charAt(0).toUpperCase() + e.message.slice(1) : String(e), "error");

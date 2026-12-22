@@ -58,11 +58,13 @@
 
       <section id="tab-songs" class="tab" data-tab="songs" hidden>
         <div class="search-bar">
-          <div class="search-field">
-            <input id="search" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off"
-              spellcheck="false" placeholder="Search songs or artists" aria-label="Search songs" />
+          <div class="search-row">
+            <div class="search-field">
+              <input id="search" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off"
+                spellcheck="false" placeholder="Search songs or artists" aria-label="Search songs" />
+            </div>
+            <button id="filter" type="button" class="filter-button" aria-label="Filter songs"><span id="filter-label">Filter</span></button>
           </div>
-          <div id="origins" class="origin-chips" role="group" aria-label="Songs from" hidden></div>
         </div>
         <p id="songs-count" class="list-meta"></p>
         <ul id="songs" class="song-list"></ul>

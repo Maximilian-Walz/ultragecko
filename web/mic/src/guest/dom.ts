@@ -1,7 +1,7 @@
 // Tiny DOM helpers for the phone page (no framework).
 
 import { hueOf, initials } from "@ultragecko/pitch/placeholder.ts";
-import { variantText } from "@ultragecko/pitch/queue.ts";
+import { artistOf, shownTitle, type Tagged } from "@ultragecko/pitch/queue.ts";
 
 type Props = Record<string, string | number | boolean | undefined | null | EventListener>;
 type Child = Node | string | null | undefined | false;
@@ -31,21 +31,31 @@ export function formatLength(ms: number | null): string | null {
 }
 
 /**
- * The quiet third line of a song that shares artist and title with another one ("3:12",
- * "Live · From Juno"); null for every other song. A duet's own "Duet" mark is not repeated.
+ * A song's tags ("Duet", "Live", "Spanish", "3:12") as small quiet chips in one row that never
+ * wraps (guest.css `.tags`); null for a song without tags.
  */
-export function variantLine(variant: string | null | undefined, duet: boolean): HTMLElement | null {
-  const text = variantText(variant, duet ? ["Duet"] : []);
-  return text ? h("span", "song-variant", text) : null;
+export function tagChips(s: Tagged, cls = ""): HTMLElement | null {
+  const tags = s.tags ?? [];
+  if (!tags.length) return null;
+  return h(
+    "span",
+    { class: `tags ${cls}`.trim(), title: tags.map((t) => t.text).join(" · ") },
+    tags.map((t) => h("span", { class: "tag", "data-kind": t.kind }, t.text)),
+  );
+}
+
+/** The artist line: the artist, then the tags as quiet chips. */
+export function artistLine(s: Tagged): HTMLElement {
+  return h("span", "song-artist", h("span", "song-artist-name", artistOf(s)), tagChips(s));
 }
 
 /** A cover image with a coloured initials placeholder underneath. */
 export function cover(
-  song: { id: string; title: string; artist: string; has_cover: boolean },
+  song: { id: string; title: string; display_title?: string | null; artist: string; has_cover: boolean },
   url: string,
   cls = "cover",
 ): HTMLElement {
-  const el = h("div", cls, h("span", "cover-initials", initials(song.artist, song.title)));
+  const el = h("div", cls, h("span", "cover-initials", initials(song.artist, shownTitle(song))));
   el.style.setProperty("--h", String(hueOf(song.artist + song.title)));
   if (song.has_cover) {
     const img = h("img", { src: url, alt: "", loading: "lazy", decoding: "async" });

@@ -852,6 +852,13 @@ async fn origins_list_and_filter() {
     );
     let (s, o) = call("GET", "/api/v1/origins").send(&api).await;
     assert_eq!((s, &o), (StatusCode::OK, &expected));
+    // #TAGS keywords: none in this fixture; the guest list and filter still answer.
+    let (s, k) = call("GET", "/guest/v1/keywords").send(&guest).await;
+    assert_eq!((s, &k), (StatusCode::OK, &json!({"items": []})));
+    let (s, p) = call("GET", "/guest/v1/songs?keyword=christmas")
+        .send(&guest)
+        .await;
+    assert_eq!((s, &p["total"]), (StatusCode::OK, &json!(0)));
 
     // Guest search by origin (folded), combined with the search text.
     let (s, p) = call("GET", "/guest/v1/songs?origin=felix&limit=60")

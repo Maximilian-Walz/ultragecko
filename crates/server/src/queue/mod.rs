@@ -28,7 +28,10 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, watch};
 
-use crate::api::types::SongSummary;
+use crate::{
+    api::types::{SongSummary, SongTag},
+    library::tags,
+};
 
 /// Default number of songs one guest may have waiting in the queue.
 pub const DEFAULT_MAX_PER_GUEST: u32 = 3;
@@ -79,16 +82,45 @@ impl Default for QueueConfig {
 pub struct QueueSong {
     pub id: String,
     pub title: String,
+    /// See [`SongSummary::display_title`]. Filled from `title` for entries
+    /// saved before it existed.
+    #[serde(default)]
+    pub display_title: String,
     pub artist: String,
+    /// See [`SongSummary::display_artist`]; filled like `display_title`.
+    #[serde(default)]
+    pub display_artist: String,
     pub year: Option<i32>,
     pub duet: bool,
     pub has_cover: bool,
     /// See [`SongSummary::cover_version`] (as of adding the song).
     #[serde(default)]
     pub cover_version: Option<String>,
-    /// See [`SongSummary::variant`] (as of adding the song).
+    /// See [`SongSummary::tags`] (as of adding the song). Entries saved
+    /// before tags existed get the duet and title-marker tags on load.
     #[serde(default)]
-    pub variant: Option<String>,
+    pub tags: Vec<SongTag>,
+}
+
+impl QueueSong {
+    /// Fills `display_title` and `tags` of an entry saved by an older
+    /// version (which had a `variant` label instead; it is dropped).
+    fn upgrade(&mut self) {
+        if !self.display_title.is_empty() {
+            return;
+        }
+        let clean = tags::clean_title(&self.title);
+        let facts = tags::TagFacts {
+            duet: self.duet,
+            versions: tags::version_tags(None, &clean),
+            ..Default::default()
+        };
+        self.display_artist = tags::display_artist(&self.artist, &clean).0;
+        self.display_title = clean.display;
+        if self.tags.is_empty() {
+            self.tags = tags::song_tags(&facts, &[]);
+        }
+    }
 }
 
 impl From<&SongSummary> for QueueSong {
@@ -96,12 +128,14 @@ impl From<&SongSummary> for QueueSong {
         Self {
             id: s.id.clone(),
             title: s.title.clone(),
+            display_title: s.display_title.clone(),
             artist: s.artist.clone(),
+            display_artist: s.display_artist.clone(),
             year: s.year,
             duet: s.duet,
             has_cover: s.has_cover,
             cover_version: s.cover_version.clone(),
-            variant: s.variant.clone(),
+            tags: s.tags.clone(),
         }
     }
 }
@@ -429,6 +463,12 @@ impl Queue {
             Ok(bytes) => match serde_json::from_slice::<State>(&bytes) {
                 Ok(mut s) => {
                     s.config = sanitize_config(s.config);
+                    for e in &mut s.entries {
+                        e.song.upgrade();
+                    }
+                    if let Some(p) = &mut s.playing {
+                        p.song.upgrade();
+                    }
                     let max_id = s
                         .entries
                         .iter()
@@ -1004,6 +1044,42 @@ mod tests {
 
     fn player_of(q: &Queue, dev: &str) -> Option<u8> {
         q.view(&Viewer::Guest(dev.into())).you.unwrap().player
+    }
+
+    /// A queue.json written before tags existed (with `variant`, without
+    /// `display_title` and `tags`) loads; its songs get both.
+    #[test]
+    fn old_queue_files_load_with_tags() {
+        let tmp = tempfile::tempdir().unwrap();
+        let song = |title: &str, duet: bool| {
+            serde_json::json!({"id": "a".repeat(24), "title": title, "artist": "Kip", "year": null,
+                "duet": duet, "has_cover": false, "variant": "3:12 · From Juno"})
+        };
+        let old = serde_json::json!({
+            "next_id": 3,
+            "config": {"enabled": true, "auto_advance": true, "max_per_guest": 3},
+            "entries": [
+                {"id": 1, "song": song("Slow Blink [DUET]", true), "added_by": "Anna", "owner": null, "added_at": 1},
+                {"id": 2, "song": song("Paper Moon (Live)", false), "added_by": "Anna", "owner": null, "added_at": 2}
+            ],
+            "playing": {"entry_id": null, "song": song("Plain", false), "added_by": null, "owner": null, "started_at": 1}
+        });
+        std::fs::write(tmp.path().join("queue.json"), old.to_string()).unwrap();
+        let q = Queue::open(tmp.path(), Limits::default());
+        let v = serde_json::to_value(q.view(&Viewer::Host)).unwrap();
+        assert_eq!(v["entries"][0]["song"]["display_title"], "Slow Blink");
+        assert_eq!(
+            v["entries"][0]["song"]["tags"],
+            serde_json::json!([{"kind": "duet", "text": "Duet"}])
+        );
+        assert_eq!(v["entries"][1]["song"]["display_title"], "Paper Moon");
+        assert_eq!(
+            v["entries"][1]["song"]["tags"],
+            serde_json::json!([{"kind": "version", "text": "Live"}])
+        );
+        assert_eq!(v["now_playing"]["song"]["display_title"], "Plain");
+        assert_eq!(v["now_playing"]["song"]["tags"], serde_json::json!([]));
+        assert!(v["entries"][0]["song"].get("variant").is_none());
     }
 
     #[test]

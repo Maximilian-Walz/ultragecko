@@ -11,6 +11,7 @@ use ultragecko_core::song::{self, TextEncoding};
 use super::{
     Library, MediaKind,
     convert::{chart, diagnostic_json, encoding_str, headers_json},
+    tags::{self, TagFacts},
     text::{fold, is_song_id, song_id},
 };
 use crate::api::types::{
@@ -55,9 +56,10 @@ const SUMMARY_COLS: &str = "s.rowid, s.song_id, s.title, s.artist, s.year, s.is_
     s.missing_count, s.library_id, s.rel_path, s.added_at, s.audio_codec, s.needs_conversion, \
     (SELECT mc.probe_key FROM media mc WHERE mc.song_rowid = s.rowid AND mc.kind = 'cover' AND mc.resolved IS NOT NULL), \
     (SELECT ma.loudness_lufs FROM media ma WHERE ma.song_rowid = s.rowid AND ma.kind = 'audio'), \
-    (SELECT ma.loudness_peak_db FROM media ma WHERE ma.song_rowid = s.rowid AND ma.kind = 'audio')";
+    (SELECT ma.loudness_peak_db FROM media ma WHERE ma.song_rowid = s.rowid AND ma.kind = 'audio'), \
+    s.display_title, s.display_artist, s.featuring";
 /// Number of columns in [`SUMMARY_COLS`]; columns a query adds after them start here.
-const SUMMARY_N: usize = 22;
+const SUMMARY_N: usize = 25;
 
 /// Reads [`SUMMARY_COLS`] (without the multi-valued fields).
 fn summary_from_row(r: &Row) -> rusqlite::Result<(i64, SongSummary)> {
@@ -65,7 +67,15 @@ fn summary_from_row(r: &Row) -> rusqlite::Result<(i64, SongSummary)> {
         r.get(0)?,
         SongSummary {
             id: r.get(1)?,
+            display_title: {
+                let d: String = r.get(22)?;
+                if d.is_empty() { r.get(2)? } else { d }
+            },
             title: r.get(2)?,
+            display_artist: {
+                let d: String = r.get(23)?;
+                if d.is_empty() { r.get(3)? } else { d }
+            },
             artist: r.get(3)?,
             year: r.get(4)?,
             duet: r.get(5)?,
@@ -76,7 +86,7 @@ fn summary_from_row(r: &Row) -> rusqlite::Result<(i64, SongSummary)> {
                 .get::<_, Option<String>>(19)?
                 .as_deref()
                 .map(cover_version),
-            variant: None,
+            tags: Vec::new(),
             preview_start_ms: r.get(9)?,
             notes_end_ms: r.get(10)?,
             problems: ProblemCounts {
@@ -100,6 +110,7 @@ fn summary_from_row(r: &Row) -> rusqlite::Result<(i64, SongSummary)> {
             genres: Vec::new(),
             editions: Vec::new(),
             origins: Vec::new(),
+            keywords: Vec::new(),
         },
     ))
 }
@@ -110,84 +121,61 @@ fn cover_version(stamp: &str) -> String {
     hex::encode(&Sha256::digest(stamp.as_bytes())[..4])
 }
 
-/// What tells namesakes (songs with the same artist and title) apart.
-#[derive(Clone, Debug, Default, PartialEq)]
-struct VariantFacts {
-    editions: Vec<String>,
-    origins: Vec<String>,
-    duet: bool,
-    length_ms: Option<f64>,
-}
-
-/// The `variant` label of a song among its namesakes (see
-/// [`SongSummary::variant`]); `None` if nothing can be said.
-fn variant_label(me: &VariantFacts, others: &[VariantFacts]) -> Option<String> {
-    let mut parts = Vec::new();
-    if !me.editions.is_empty() && others.iter().any(|o| o.editions != me.editions) {
-        parts.push(me.editions.join(", "));
-    } else if me.duet && others.iter().any(|o| !o.duet) {
-        parts.push("Duet".to_string());
-    } else if let Some(ms) = me.length_ms.filter(|ms| ms.is_finite() && *ms >= 0.0) {
-        let secs = (ms / 1000.0).round() as u64;
-        parts.push(format!("{}:{:02}", secs / 60, secs % 60));
-    }
-    if !me.origins.is_empty() && others.iter().any(|o| o.origins != me.origins) {
-        let n = me.origins.len();
-        let list = if n == 1 {
-            me.origins[0].clone()
-        } else {
-            format!("{} & {}", me.origins[..n - 1].join(", "), me.origins[n - 1])
-        };
-        parts.push(format!("From {list}"));
-    }
-    (!parts.is_empty()).then(|| parts.join(" · "))
-}
-
-/// Sets `s.variant` when another listed (primary) song has the same artist
-/// and title. One lookup on the `songs_artist` index per song; the namesakes'
-/// values are read only when there are any.
-fn fill_variant(conn: &Connection, rowid: i64, s: &mut SongSummary) -> rusqlite::Result<()> {
-    let others: Vec<(i64, bool, Option<f64>)> = {
-        let mut stmt = conn.prepare_cached(
-            "SELECT o.rowid, o.is_duet, o.notes_end_ms FROM songs s
-             JOIN songs o ON o.is_primary = 1 AND o.artist_key = s.artist_key AND o.title_key = s.title_key
-             WHERE s.rowid = ?1 AND o.rowid != ?1 AND o.song_id != s.song_id",
-        )?;
-        stmt.query_map([rowid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-            .collect::<Result<_, _>>()?
+/// Sets `s.tags` (see [`tags::song_tags`]): the song's own tags, and what
+/// tells it apart from the other listed charts of its group. One lookup on
+/// the `songs_group` index per song; the others' values are read only when
+/// there are any. Needs [`fill_values`] first.
+fn fill_tags(conn: &Connection, rowid: i64, s: &mut SongSummary) -> rusqlite::Result<()> {
+    let mut me = TagFacts {
+        duet: s.duet,
+        languages: s.languages.clone(),
+        length_ms: s.notes_end_ms,
+        ..Default::default()
     };
-    if others.is_empty() {
-        return Ok(());
-    }
     let mut values = conn.prepare_cached(
-        "SELECT field, value FROM song_values WHERE song_rowid = ? AND field IN ('edition', 'origin') ORDER BY field, pos",
+        "SELECT field, value FROM song_values WHERE song_rowid = ? AND field IN ('version', 'language', 'from') ORDER BY field, pos",
     )?;
+    let read =
+        |f: &mut TagFacts, rows: &mut rusqlite::Rows, languages: bool| -> rusqlite::Result<()> {
+            while let Some(r) = rows.next()? {
+                let field: String = r.get(0)?;
+                let value: String = r.get(1)?;
+                match field.as_str() {
+                    "version" => f.versions.push(value),
+                    "from" => f.from = Some(value),
+                    _ if languages => f.languages.push(value),
+                    _ => {}
+                }
+            }
+            Ok(())
+        };
+    read(&mut me, &mut values.query([rowid])?, false)?;
+    me.featuring = conn
+        .prepare_cached("SELECT featuring FROM songs WHERE rowid = ?")?
+        .query_row([rowid], |r| r.get(0))?;
+    let others: Vec<(i64, bool, Option<f64>, String)> = {
+        let mut stmt = conn.prepare_cached(
+            "SELECT o.rowid, o.is_duet, o.notes_end_ms, o.featuring FROM songs s
+             JOIN songs o ON o.is_primary = 1 AND o.group_key = s.group_key
+             WHERE s.rowid = ?1 AND s.group_key != '' AND o.rowid != ?1 AND o.song_id != s.song_id",
+        )?;
+        stmt.query_map([rowid], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
+        .collect::<Result<_, _>>()?
+    };
     let mut facts = Vec::with_capacity(others.len());
-    for (other, duet, length_ms) in others {
-        let mut f = VariantFacts {
+    for (other, duet, length_ms, featuring) in others {
+        let mut f = TagFacts {
             duet,
             length_ms,
+            featuring,
             ..Default::default()
         };
-        let mut rows = values.query([other])?;
-        while let Some(r) = rows.next()? {
-            let field: String = r.get(0)?;
-            let value: String = r.get(1)?;
-            if field == "edition" {
-                f.editions.push(value);
-            } else {
-                f.origins.push(value);
-            }
-        }
+        read(&mut f, &mut values.query([other])?, true)?;
         facts.push(f);
     }
-    let me = VariantFacts {
-        editions: s.editions.clone(),
-        origins: s.origins.clone(),
-        duet: s.duet,
-        length_ms: s.notes_end_ms,
-    };
-    s.variant = variant_label(&me, &facts);
+    s.tags = tags::song_tags(&me, &facts);
     Ok(())
 }
 
@@ -204,6 +192,7 @@ fn fill_values(conn: &Connection, rowid: i64, s: &mut SongSummary) -> rusqlite::
             "genre" => s.genres.push(value),
             "edition" => s.editions.push(value),
             "origin" => s.origins.push(value),
+            "keyword" => s.keywords.push(value),
             _ => {}
         }
     }
@@ -225,7 +214,7 @@ pub(crate) fn fts_query(q: &str) -> Option<String> {
 pub fn list_songs(conn: &Connection, q: &SongListQuery) -> QResult<Page<SongSummary>> {
     let (limit, offset) = page_bounds(q.limit, q.offset);
     let mut joins = String::new();
-    let mut conds = vec!["s.is_primary".to_string()];
+    let mut conds = vec!["s.is_primary = 1".to_string()];
     let mut args: Vec<Value> = Vec::new();
     let fts = q.q.as_deref().and_then(fts_query);
     if let Some(m) = &fts {
@@ -238,6 +227,7 @@ pub fn list_songs(conn: &Connection, q: &SongListQuery) -> QResult<Page<SongSumm
         ("genre", &q.genre),
         ("edition", &q.edition),
         ("origin", &q.origin),
+        ("keyword", &q.keyword),
     ] {
         if let Some(v) = value {
             conds.push(
@@ -307,7 +297,7 @@ pub fn list_songs(conn: &Connection, q: &SongListQuery) -> QResult<Page<SongSumm
     let mut items = Vec::with_capacity(rows.len());
     for (rowid, mut s) in rows {
         fill_values(conn, rowid, &mut s)?;
-        fill_variant(conn, rowid, &mut s)?;
+        fill_tags(conn, rowid, &mut s)?;
         items.push(s);
     }
     Ok(Page {
@@ -356,7 +346,7 @@ pub fn song_summary(conn: &Connection, id: &str) -> QResult<SongSummary> {
     let f = song_file(conn, id)?;
     let mut summary = f.summary;
     fill_values(conn, f.rowid, &mut summary)?;
-    fill_variant(conn, f.rowid, &mut summary)?;
+    fill_tags(conn, f.rowid, &mut summary)?;
     Ok(summary)
 }
 
@@ -415,7 +405,7 @@ pub fn song_detail(conn: &Connection, id: &str) -> QResult<SongDetail> {
     let parsed = song::parse(&bytes);
     let mut summary = f.summary;
     fill_values(conn, f.rowid, &mut summary)?;
-    fill_variant(conn, f.rowid, &mut summary)?;
+    fill_tags(conn, f.rowid, &mut summary)?;
 
     let mut media = BTreeMap::new();
     {
@@ -594,6 +584,18 @@ pub fn origins(conn: &Connection) -> QResult<Vec<ValueCount>> {
         "SELECT min(v.value), count(DISTINCT s.rowid) FROM song_values v
          JOIN songs s ON s.rowid = v.song_rowid
          WHERE s.is_primary AND v.field = 'origin' GROUP BY v.value_key ORDER BY v.value_key",
+        [],
+    )?)
+}
+
+/// `GET /keywords`: every `#TAGS` value with its number of (distinct) songs,
+/// by name. Empty when no song has the header.
+pub fn keywords(conn: &Connection) -> QResult<Vec<ValueCount>> {
+    Ok(value_counts(
+        conn,
+        "SELECT min(v.value), count(DISTINCT s.rowid) FROM song_values v
+         JOIN songs s ON s.rowid = v.song_rowid
+         WHERE s.is_primary AND v.field = 'keyword' GROUP BY v.value_key ORDER BY v.value_key",
         [],
     )?)
 }
@@ -912,68 +914,6 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn facts(
-        editions: &[&str],
-        origins: &[&str],
-        duet: bool,
-        length_ms: Option<f64>,
-    ) -> VariantFacts {
-        VariantFacts {
-            editions: editions.iter().map(|s| s.to_string()).collect(),
-            origins: origins.iter().map(|s| s.to_string()).collect(),
-            duet,
-            length_ms,
-        }
-    }
-
-    #[test]
-    fn variant_labels_tell_namesakes_apart() {
-        let solo = facts(&[], &[], false, Some(192_400.0));
-        let duet = facts(&[], &[], true, Some(185_000.0));
-        assert_eq!(
-            variant_label(&solo, std::slice::from_ref(&duet)).as_deref(),
-            Some("3:12")
-        );
-        assert_eq!(
-            variant_label(&duet, std::slice::from_ref(&solo)).as_deref(),
-            Some("Duet")
-        );
-        // Two duets: "Duet" says nothing, the length does.
-        let duet2 = facts(&[], &[], true, Some(61_000.0));
-        assert_eq!(
-            variant_label(&duet, std::slice::from_ref(&duet2)).as_deref(),
-            Some("3:05")
-        );
-        // An edition wins when the namesakes' editions differ, not when they are the same.
-        let live = facts(&["Live", "Unplugged"], &[], true, Some(1000.0));
-        assert_eq!(
-            variant_label(&live, std::slice::from_ref(&solo)).as_deref(),
-            Some("Live, Unplugged")
-        );
-        let live2 = facts(&["Live", "Unplugged"], &[], false, Some(1000.0));
-        assert_eq!(
-            variant_label(&live, std::slice::from_ref(&live2)).as_deref(),
-            Some("Duet")
-        );
-        // Origins only when they differ.
-        let juno = facts(&[], &["Juno"], false, Some(65_000.0));
-        let felix = facts(&[], &["Felix", "Juno", "Mo"], false, Some(70_000.0));
-        assert_eq!(
-            variant_label(&juno, std::slice::from_ref(&felix)).as_deref(),
-            Some("1:05 · From Juno")
-        );
-        assert_eq!(
-            variant_label(&felix, std::slice::from_ref(&juno)).as_deref(),
-            Some("1:10 · From Felix, Juno & Mo")
-        );
-        let juno2 = facts(&[], &["Juno"], false, None);
-        assert_eq!(
-            variant_label(&juno, std::slice::from_ref(&juno2)).as_deref(),
-            Some("1:05")
-        );
-        assert_eq!(variant_label(&juno2, std::slice::from_ref(&juno)), None);
-    }
 
     #[test]
     fn fts_query_quotes_terms() {

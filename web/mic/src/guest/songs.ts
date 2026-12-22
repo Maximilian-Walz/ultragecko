@@ -1,9 +1,9 @@
-// Songs tab: search the library (search as you type, infinite scroll, a row of chips to
-// show only one person's songs when the library was merged from several) and a details
-// sheet with "Add to queue".
-import type { GuestSong } from "@ultragecko/pitch/queue.ts";
-import { guestApi, GuestApiError } from "./api.ts";
-import { cover, formatLength, h, variantLine } from "./dom.ts";
+// Songs tab: search the library (search as you type, infinite scroll, a "Filter" button
+// whose sheet narrows the list to duets, one tag or one person's songs) and a details sheet
+// with "Add to queue".
+import { artistOf, shownTitle, type GuestSong } from "@ultragecko/pitch/queue.ts";
+import { guestApi, GuestApiError, type SongFilters } from "./api.ts";
+import { artistLine, cover, formatLength, h, tagChips } from "./dom.ts";
 import { askName, closeSheet, openSheet, toast } from "./sheet.ts";
 import { store } from "./store.ts";
 
@@ -14,11 +14,14 @@ export class SongsTab {
   private readonly list = document.getElementById("songs")!;
   private readonly count = document.getElementById("songs-count")!;
   private readonly more = document.getElementById("songs-more")!;
-  private readonly originChips = document.getElementById("origins")!;
+  private readonly filterBtn = document.getElementById("filter") as HTMLButtonElement;
+  private readonly filterLabel = document.getElementById("filter-label")!;
   private query = "";
-  /** Only songs from this origin; null: everyone's. */
-  private origin: string | null = null;
+  private filters: SongFilters = { duet: null, keyword: null, origin: null };
   private origins: string[] = [];
+  private keywords: string[] = [];
+  /** Re-renders the open filter sheet (null: closed). */
+  private filterSheet: (() => void) | null = null;
   private items: GuestSong[] = [];
   private total = -1;
   private loading = false;
@@ -42,6 +45,7 @@ export class SongsTab {
     this.more.addEventListener("click", () => {
       if (this.error) this.loadMore();
     });
+    this.filterBtn.addEventListener("click", () => this.openFilters());
     store.subscribe(() => this.refreshMarks());
   }
 
@@ -50,37 +54,88 @@ export class SongsTab {
     if (this.started) return;
     this.started = true;
     this.search("");
-    guestApi
-      .origins()
-      .then((list) => {
-        this.origins = list.map((o) => o.value);
-        this.renderOrigins();
-      })
-      .catch(() => {});
+    this.renderFilterButton();
+    void Promise.all([guestApi.origins().catch(() => []), guestApi.keywords().catch(() => [])]).then(([origins, keywords]) => {
+      this.origins = origins.map((o) => o.value);
+      this.keywords = keywords.map((o) => o.value);
+      this.renderFilterButton();
+      this.filterSheet?.();
+    });
   }
 
-  /** "Everyone" plus one chip per origin; nothing when the library has no origins. */
-  private renderOrigins(): void {
-    this.originChips.hidden = this.origins.length === 0;
-    const chip = (label: string, value: string | null) =>
+  /** The active filters, plainly ("Duets", "Christmas", "Library: Juno"). */
+  private activeFilters(): string[] {
+    const f = this.filters;
+    return [
+      f.duet === true ? "Duets" : f.duet === false ? "No duets" : "",
+      f.keyword ?? "",
+      f.origin ? `Library: ${f.origin}` : "",
+    ].filter(Boolean);
+  }
+
+  private renderFilterButton(): void {
+    const active = this.activeFilters();
+    this.filterLabel.textContent = active.length ? active.join(" · ") : "Filter";
+    this.filterBtn.classList.toggle("active", active.length > 0);
+    this.filterBtn.setAttribute("aria-label", active.length ? `Filter: ${active.join(", ")}` : "Filter songs");
+  }
+
+  private setFilters(f: Partial<SongFilters>): void {
+    this.filters = { ...this.filters, ...f };
+    this.renderFilterButton();
+    this.filterSheet?.();
+    this.search(this.input.value, true);
+  }
+
+  /**
+   * The filter sheet: duets (all / only / none), a tag (only when the library has `#TAGS`),
+   * whose library (the origin; only with two or more origins), "Clear filters". Every tap applies
+   * at once; the list behind it follows.
+   */
+  private openFilters(): void {
+    const body = h("div", "filter-sheet");
+    const group = <T,>(label: string, choices: [string, T][], current: T, set: (v: T) => void) =>
       h(
-        "button",
-        {
-          type: "button",
-          class: "origin-chip",
-          "aria-pressed": String(this.origin === value),
-          onclick: () => {
-            if (this.origin === value) return;
-            this.origin = value;
-            this.renderOrigins();
-            this.search(this.input.value, true);
-          },
-        },
-        label,
+        "section",
+        "filter-group",
+        h("h3", "filter-group-title", label),
+        h(
+          "div",
+          { class: "origin-chips filter-chips", role: "group", "aria-label": label },
+          ...choices.map(([text, v]) =>
+            h("button", { type: "button", class: "origin-chip", "aria-pressed": String(v === current), onclick: () => set(v) }, text),
+          ),
+        ),
       );
-    this.originChips.replaceChildren(
-      ...(this.origins.length ? [chip("Everyone", null), ...this.origins.map((o) => chip(o, o))] : []),
-    );
+    const render = () => {
+      const f = this.filters;
+      const parts: (HTMLElement | null)[] = [
+        h("h2", "sheet-title", "Filter songs"),
+        group<boolean | null>("Duets", [["All", null], ["Only duets", true], ["No duets", false]], f.duet, (duet) => this.setFilters({ duet })),
+        this.keywords.length
+          ? group<string | null>("Tag", [["All", null], ...this.keywords.map((k): [string, string] => [k, k])], f.keyword, (keyword) => this.setFilters({ keyword }))
+          : null,
+        this.origins.length >= 2
+          ? group<string | null>("Library", [["Everyone's", null], ...this.origins.map((o): [string, string] => [o, o])], f.origin, (origin) => this.setFilters({ origin }))
+          : null,
+        h(
+          "div",
+          "filter-actions",
+          h(
+            "button",
+            { type: "button", class: "secondary filter-clear", disabled: this.activeFilters().length === 0, onclick: () => this.setFilters({ duet: null, keyword: null, origin: null }) },
+            "Clear filters",
+          ),
+          h("button", { type: "button", class: "primary", "data-close": "" }, "Done"),
+        ),
+      ];
+      body.replaceChildren(...parts.filter((p): p is HTMLElement => p !== null));
+    };
+    render();
+    this.filterSheet = render;
+    openSheet(body, () => {
+      this.filterSheet = null;
+    });
   }
 
   private search(q: string, force = false): void {
@@ -104,7 +159,7 @@ export class SongsTab {
     const abort = new AbortController();
     this.abort = abort;
     guestApi
-      .songs(this.query, this.origin, this.items.length, PAGE, abort.signal)
+      .songs(this.query, this.filters, this.items.length, PAGE, abort.signal)
       .then((page) => {
         if (this.abort !== abort) return;
         this.loading = false;
@@ -128,13 +183,20 @@ export class SongsTab {
 
   private renderMeta(): void {
     const q = this.query.trim();
-    const from = this.origin ? ` from ${this.origin}` : "";
+    const active = this.activeFilters();
     const n = `${this.total} ${this.total === 1 ? "song" : "songs"}`;
-    this.count.textContent = this.total < 0 ? "" : q ? `${n}${from} for “${q}”` : `${n}${from}`;
+    const filtered = active.length ? ` (${active.join(" · ")})` : "";
+    this.count.textContent = this.total < 0 ? "" : q ? `${n} for “${q}”${filtered}` : `${n}${filtered}`;
     if (this.error) this.more.textContent = "Couldn't load songs. Tap to retry.";
     else if (this.loading) this.more.textContent = "Loading…";
     else if (this.total === 0) {
-      this.more.textContent = q ? "No songs match. Try fewer letters." : this.origin ? `No songs from ${this.origin}.` : "No songs yet.";
+      this.more.textContent = q
+        ? active.length
+          ? "No songs match with these filters."
+          : "No songs match. Try fewer letters."
+        : active.length
+          ? "No songs with these filters."
+          : "No songs yet.";
     }
     else this.more.textContent = "";
   }
@@ -151,9 +213,8 @@ export class SongsTab {
         h(
           "span",
           "song-text",
-          h("span", "song-title", s.title),
-          h("span", "song-artist", s.artist || "Unknown artist"),
-          variantLine(s.variant, s.duet),
+          h("span", "song-title", shownTitle(s)),
+          artistLine(s),
         ),
         marks,
       ),
@@ -167,7 +228,6 @@ export class SongsTab {
     const playing = store.view?.now_playing?.song.id === s.id;
     marks.replaceChildren(
       ...[
-        s.duet ? h("span", "mark", "Duet") : null,
         !s.playable ? h("span", "mark bad", s.needs_conversion ? "Needs conversion" : "Can't play") : null,
         playing ? h("span", "mark on", "Playing") : pos ? h("span", "mark on", `#${pos} in queue`) : null,
       ].filter((x): x is HTMLElement => x !== null),
@@ -221,7 +281,6 @@ export function openSong(s: GuestSong): void {
   const chips = [
     s.year ? String(s.year) : null,
     ...s.languages,
-    s.duet ? "Duet" : null,
     formatLength(s.length_ms),
     s.has_video ? "Video" : null,
   ].filter((x): x is string => !!x);
@@ -229,11 +288,15 @@ export function openSong(s: GuestSong): void {
     "div",
     "song-detail",
     cover(s, guestApi.coverUrl(s, 240), "cover big"),
-    h("h2", "sheet-title", s.title),
-    h("p", "detail-artist", s.artist || "Unknown artist"),
-    h("div", "chips", chips.map((c) => h("span", c === "Duet" ? "chip accent" : "chip", c))),
-    s.genres.length || s.editions.length ? h("p", "detail-meta", [...s.genres, ...s.editions].join(" · ")) : null,
-    s.origins.length ? h("p", "detail-meta detail-origin", `From ${listOf(s.origins)}`) : null,
+    h("h2", "sheet-title", shownTitle(s)),
+    h("p", "detail-artist", artistOf(s), tagChips(s, "detail-tags")),
+    h("div", "chips", chips.map((c) => h("span", "chip", c))),
+    // #EDITION names game discs and song packs in real libraries: a quiet fact, never a tag.
+    s.genres.length || s.editions.length
+      ? h("p", "detail-meta", [...s.genres, s.editions.length ? `Edition: ${s.editions.join(", ")}` : ""].filter(Boolean).join(" · "))
+      : null,
+    s.keywords?.length ? h("p", "detail-meta detail-keywords", `Tags: ${s.keywords.join(", ")}`) : null,
+    s.origins.length ? h("p", "detail-meta detail-origin", `Library: ${listOf(s.origins)}`) : null,
     status,
     add,
     h("button", { type: "button", class: "secondary", "data-close": "" }, "Close"),
@@ -258,7 +321,7 @@ async function addSong(s: GuestSong, btn: HTMLButtonElement, status: HTMLElement
     closeSheet();
     await store.waitFor((v) => v.entries.some((e) => e.id === entry.id));
     const pos = store.position(s.id);
-    toast(pos ? `Added: ${s.title} (#${pos} in the queue)` : `Added: ${s.title}`);
+    toast(pos ? `Added: ${shownTitle(s)} (#${pos} in the queue)` : `Added: ${shownTitle(s)}`);
   } catch (e) {
     btn.disabled = false;
     const msg = e instanceof GuestApiError ? e.message : "No connection to the game. Try again.";

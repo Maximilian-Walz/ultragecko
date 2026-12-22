@@ -752,12 +752,14 @@ mod tests {
         QueueSong {
             id: id.into(),
             title: "t".into(),
+            display_title: "t".into(),
             artist: "a".into(),
+            display_artist: "a".into(),
             year: None,
             duet: false,
             has_cover: false,
             cover_version: None,
-            variant: None,
+            tags: Vec::new(),
         }
     }
 

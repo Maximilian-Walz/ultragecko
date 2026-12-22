@@ -3,7 +3,7 @@
 // switching tabs only hides sections, so it keeps streaming, keeps its wake lock and
 // reconnects on its own.
 import { exposeForAutomation } from "@ultragecko/pitch/automation.ts";
-import type { QueueView } from "@ultragecko/pitch/queue.ts";
+import { artistOf, shownTitle, type QueueView } from "@ultragecko/pitch/queue.ts";
 import { h } from "./dom.ts";
 import { geckoOf } from "./geckos.ts";
 import { QueueTab } from "./queue-tab.ts";
@@ -62,7 +62,7 @@ function renderHeader(v: QueueView | null, connected: boolean): void {
     else sub = "";
     parts.push(
       h("span", "now-label", "Now playing"),
-      h("span", "now-song", h("b", {}, np.song.title), np.song.artist ? ` · ${np.song.artist}` : ""),
+      h("span", "now-song", h("b", {}, shownTitle(np.song)), np.song.artist ? ` · ${artistOf(np.song)}` : ""),
       sub
         ? h("span", lane ? { class: "now-sub mine", style: `--player:${geckoOf(lane.player).colorVar}` } : "now-sub", sub)
         : null,

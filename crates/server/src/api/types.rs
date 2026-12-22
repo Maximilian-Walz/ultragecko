@@ -88,6 +88,8 @@ pub struct SongListQuery {
     /// i.e. whose library the song came from when libraries were merged;
     /// folded comparison).
     pub origin: Option<String>,
+    /// Only songs with this `#TAGS` value (folded comparison).
+    pub keyword: Option<String>,
     /// Only songs from exactly this year.
     pub year: Option<i32>,
     /// Only songs from this year or later.
@@ -127,8 +129,17 @@ pub struct SongSummary {
     pub id: String,
     /// `#TITLE`, or the file name without extension if missing.
     pub title: String,
+    /// The title to show: `title` without trailing duet, version and junk
+    /// markers such as `[DUET]`, `(Live)` or `[VIDEO]` (see
+    /// `library::tags`); what they said is in `tags`.
+    #[serde(default)]
+    pub display_title: String,
     /// `#ARTIST`, or `""` if missing.
     pub artist: String,
+    /// The artist line to show: `artist`, plus `feat. X` when the title named
+    /// featured artists (they are not in `display_title`).
+    #[serde(default)]
+    pub display_artist: String,
     /// `#YEAR`.
     pub year: Option<i32>,
     /// `#LANGUAGE` values.
@@ -140,6 +151,10 @@ pub struct SongSummary {
     /// Origins from the `#ULTRAGECKO-ORIGIN` header: whose library the song
     /// came from (several when it was in more than one); empty if unknown.
     pub origins: Vec<String>,
+    /// `#TAGS` values (free keywords such as `Christmas`); searchable and a
+    /// filter (`keyword`), not shown as tags.
+    #[serde(default)]
+    pub keywords: Vec<String>,
     /// More than one voice.
     pub duet: bool,
     /// Parsed without errors, the audio file exists and is in a format the
@@ -155,15 +170,10 @@ pub struct SongSummary {
     /// thumbnails may be cached for a day.
     #[serde(default)]
     pub cover_version: Option<String>,
-    /// Set only when another listed song has the same artist and title (two
-    /// versions kept on purpose, a solo and a duet chart): a short plain label
-    /// telling this one apart. The chart's `#EDITION` when the namesakes'
-    /// editions differ, else `Duet` for a duet chart among solo ones, else the
-    /// sung length (`m:ss`, end of the last note); plus `From <origins>` when
-    /// the namesakes come from different collections. Parts are joined with
-    /// ` · `. `null` for every other song.
+    /// What describes this chart's version, in display order (see
+    /// [`SongTag`]); empty for most songs.
     #[serde(default)]
-    pub variant: Option<String>,
+    pub tags: Vec<SongTag>,
     /// Preview start in ms (`#PREVIEWSTART` or medley start), if any.
     pub preview_start_ms: Option<f64>,
     /// End of the last note in ms, if timing is known.
@@ -194,6 +204,34 @@ pub struct SongSummary {
     /// masters); `null` exactly when `loudness_lufs` is.
     #[serde(default)]
     pub peak_db: Option<f64>,
+}
+
+/// A short quiet label describing a chart's version (shown after the
+/// artist). Order: duet, version(s), "known from", then language or length
+/// when they are needed to tell same-song charts apart.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SongTag {
+    pub kind: TagKind,
+    /// Display text in sentence case: `Duet`, `Live`, `Radio edit`,
+    /// `Spanish`, `3:12`.
+    pub text: String,
+}
+
+/// What a [`SongTag`] says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TagKind {
+    /// The chart has two or more voices.
+    Duet,
+    /// The recording: `#RENDITION`, else a version marker in the title.
+    Version,
+    /// `Known from <name>`: the film, musical, show or event of the
+    /// `#ULTRAGECKO-FROM` header (not when the artist is that name).
+    From,
+    /// `#LANGUAGE`, only when a same-song chart is in another language.
+    Language,
+    /// Sung length (`m:ss`), only when nothing else tells same-song charts apart.
+    Length,
 }
 
 /// Counts of a song's problems.

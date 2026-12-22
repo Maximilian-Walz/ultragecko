@@ -9,7 +9,7 @@
  * Shortcut scheme: plain printable keys always type (search, names), so commands never
  * use bare letters. Commands are named keys (arrows, Enter, Esc, Tab, Space where nothing
  * is typed, F-keys) or Ctrl+letter (Ctrl+R random song, Ctrl+M mute the preview, Ctrl+O
- * songs from one origin, Ctrl+U open the download page of an available update; song queue:
+ * songs from one origin, Ctrl+D duets / no duets, Ctrl+T songs with one tag, Ctrl+F the filter panel, Ctrl+U open the download page of an available update; song queue:
  * Ctrl+A add, Ctrl+N sing next, Ctrl+L queue list). Other
  * Ctrl/Alt/Meta combinations are left to the shell (devtools, zoom).
  */
@@ -35,6 +35,12 @@ export type Action =
   | "mute"
   /** Song select: next origin filter (all → each origin → all; Ctrl+O). */
   | "origin"
+  /** Song select: next duet filter (all → duets → no duets → all; Ctrl+D). */
+  | "duet"
+  /** Song select: next tag filter (all → each `#TAGS` keyword → all; Ctrl+T). */
+  | "tag"
+  /** Song select: open or close the filter panel (Ctrl+F). */
+  | "filter"
   /** Song queue (queue/): add the focused song (Ctrl+A). */
   | "queueAdd"
   /** Song queue: sing the next queued song (Ctrl+N; song select and results). */
@@ -86,6 +92,9 @@ const CTRL_ACTIONS: Record<string, Action> = {
   KeyR: "random",
   KeyM: "mute",
   KeyO: "origin",
+  KeyD: "duet",
+  KeyT: "tag",
+  KeyF: "filter",
   KeyA: "queueAdd",
   KeyN: "queueNext",
   KeyL: "queueOpen",

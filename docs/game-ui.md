@@ -99,14 +99,10 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   the scan ends, keeping the focused song (found by id near its old place) where it is on
   screen and the toolbar focus; covers
   are requested as server-side thumbnails at the tile's device-pixel width, `api.coverUrl`),
-  details panel (with the song's top 3 highscores; a song that shares artist and title with
-  another one, e.g. a solo and a duet chart, has the server's quiet `variant` label after its
-  artist on the tile, "Kip Moonwater · 3:12" or "· From Felix" next to the Duet badge, and
-  every other tile has none; a label too long for its tile ends in an ellipsis, and the
-  details panel lists edition, length and origins in full), toolbar (search, sort, random, origin
-  filter, preview on/off, microphones, settings, quit; reached with ↑ from the first row,
-  or from anywhere in the list with Esc once there is nothing left to clear: Esc clears
-  the search, then the origin filter, then focuses the last used toolbar item; Esc or ↓
+  details panel (with the song's top 3 highscores), song tags (below), toolbar (search, sort,
+  random, Filter, preview on/off, microphones, settings, quit; reached with ↑ from the first
+  row, or from anywhere in the list with Esc once there is nothing left to clear: Esc clears
+  the search, then every filter at once, then focuses the last used toolbar item; Esc or ↓
   there returns to the same song, typing searches; Home/End first/last song, PageUp/Down
   a screenful; the hint line names Home/End and "Esc Menu"),
   search-as-you-type against `/api/v1/songs?q=` (160 ms debounce; an active search shows
@@ -127,32 +123,60 @@ A gamepad source only needs to call `dispatch()` with the same actions.
     fly by are requested only when the view stops. Holding ↑ stops at the first row (a
     fresh ↑ goes to the toolbar). `node shell/e2e/scale.mts --generate 5000 --from DIR`
     and the smoke test hold keys with real repeat events and check every frame.
-  - Origin filter (merged libraries): every chart of a library merged with `ultragecko
-    library apply` names whose collection it came from (`#ULTRAGECKO-ORIGIN`). The
-    toolbar then has a "From: Everyone" button after Random; Ctrl+O (or a click, or Enter
-    on it) cycles Everyone → each origin (by name, from `GET /api/v1/origins`) →
-    Everyone. While active it reads "From: Juno", lit like an active search, and carries
-    the song count (the toolbar's count moves into it) and a × to clear. Esc peels off one
-    narrowing at a time: the first Esc clears the search as before, the next one the
-    origin filter; the hint line and the chip's Esc mark show which comes next. The
-    details panel names the focused song's origins at the end of its meta line ("From
-    Juno & Felix"); tiles never do. Without origins (no song has the header) neither the
-    button, nor the hint, nor Ctrl+O exists. The origin list is fetched on mount and
-    while the first scan runs.
+  - Song tags (`docs/library-api.md`, "Song tags"): titles show only the song's name
+    (`display_title`), the artist line names featured artists from the title ("Mona
+    Glasswing feat. Kip Moonwater"), and what describes a version (Duet, Live, Known from
+    …, a language or length only to tell same-song charts apart) is a tag: small quiet
+    chips after the artist (dim violet, borderless, keycap-sized; no new colours; nothing
+    for an untagged song), the same everywhere (`ui/tags.ts`; the phone's `guest/dom.ts`):
+    the grid tile (chips keep up to 70 % of the line and a long tag set ends in an
+    ellipsis, a long artist is cut instead; the line never wraps, so the tile never
+    grows), the details panel, the game's queue card and list, the phone's search rows,
+    song sheet and queue, and the results header. The sing screen's title card stays
+    title + artist (with the tags as one quiet line beneath, with the year), and its
+    corner label is one plain line "Title – Artist · Duet · Live" (`songLine` in
+    `web/pitch/src/queue.ts`). The details panel's quiet meta line also names
+    `#TAGS` keywords ("Tags: Christmas"; never chips on tiles), `#EDITION` ("Edition:
+    …", never a tag) and the origins ("Library: Juno & Felix").
+  - Filters: one toolbar control after Random. Idle it reads "Filter"; with filters on it
+    names them plainly, in panel order, "Filter: Duets · Christmas · Library: Juno",
+    on one line cut with an ellipsis (the search field gives up some room for it), lit
+    like an active search; the song count stays next to it. Enter or a click on it, or
+    Ctrl+F anywhere, opens a small glass panel anchored under it (the pause menu's
+    glass): rows "Duets: All / Only duets / No duets", "Tag: All / each `#TAGS` keyword"
+    (only when the library has keywords, `GET /api/v1/keywords`), "Library: Everyone's /
+    each origin" (only with two or more origins: a library merged with `ultragecko
+    library apply` names whose collection each chart came from, `#ULTRAGECKO-ORIGIN`;
+    "Library" rather than "Added by", which the queue uses for who queued a song) and
+    "Clear filters". ↑/↓ rows, ←/→ (or ‹ › or a click) change a row and Enter steps it
+    forward, Enter on Clear filters clears them all (refused with none on); changes
+    apply live to the list behind it; Esc, Ctrl+F or a click outside closes it (typing
+    closes it and searches). Direct keys cycle one filter without opening anything,
+    and the control's text follows: Ctrl+D duets (All → Only duets → No duets → All),
+    Ctrl+T the tags (All → each keyword → All), Ctrl+O the libraries; Ctrl+T without
+    keywords and Ctrl+O with fewer than two origins are refused. Filters combine with
+    the search, the sort and Random (Ctrl+R picks inside them); the server filters
+    (`duet`, `keyword`, `origin`). Esc on the list: the first clears the search, the
+    next every filter in one step (the hint line says "Esc All songs"), the next goes to
+    the toolbar. The choices are fetched on mount and while the first scan runs; a
+    filter whose choice disappears is cleared.
   - Update note: when the shell knows a newer release, "Update available: 0.2.0" with its
     key cap (Ctrl U) sits at the right end of the key hint line, as quiet as the hints, with
     one small pink tube dot. Ctrl+U or a click opens the releases page in the system
     browser. Hidden while Settings → Check for updates is Off; nothing shows offline or on
     any error.
   - Random song (Ctrl+R or the toolbar): a random playable song of the current list
-    (search, origin filter and sort apply); the highlight hops over the tiles in view (0.3 s), then the
+    (search, filters and sort apply); the highlight hops over the tiles in view (0.3 s), then the
     view travels to the pick (0.4 s) and it lands with a small pop. Again rerolls.
 - **Shortcut scheme** (keys per screen: the Controls table in the README; singing: Space
   pause, Esc pause menu, Enter skip intro / break / outro, ←/→ seek): plain printable keys always type (search, names); commands are
   named keys (arrows, Enter, Esc, Tab, Space where nothing is typed, F3/F10/F11) or
-  Ctrl+letter (Ctrl+R random, Ctrl+M preview, Ctrl+O origin filter, Ctrl+U open the
-  download page of an available update; the queue uses Ctrl+A/N/L). input.ts
-  consumes these Ctrl combinations so the shell's menu never reloads or minimises.
+  Ctrl+letter (Ctrl+R random, Ctrl+M preview, Ctrl+F the filter panel, Ctrl+D duets,
+  Ctrl+T tags, Ctrl+O libraries, Ctrl+U open the download page of an available update;
+  the queue uses Ctrl+A/N/L). input.ts consumes these Ctrl combinations so the shell's
+  menu never reloads or minimises. The game runs without an application menu, so Ctrl+F
+  (find) and Ctrl+T (new tab) have no Electron default; in a plain browser tab (UI
+  development only) Ctrl+T stays the browser's.
 - **Microphones & players** (`screens/mic-setup.ts`): number of players; per player a
   name (type), microphone and difficulty (each option states its meaning from
   `Difficulty::tolerance`; the sung pitch is rounded to the nearest semitone first): Easy
@@ -352,7 +376,8 @@ A blacklight terrarium at night: night violet, neon-tube light, glass. Code in
   while a song plays or during calibration. A click on a disabled control refuses too.
   Used for: Enter (or a second click) on an unplayable song, and Enter with a search that
   finds nothing / an empty library; Ctrl+R with no songs in the list, or when no playable
-  song is found (after the shuffle sound); Ctrl+O when the library has no origins; Ctrl+U
+  song is found (after the shuffle sound); Ctrl+O with fewer than two origins, Ctrl+T with no
+  `#TAGS` keywords, Enter on "Clear filters" with no filter on; Ctrl+U
   with no update shown; Ctrl+A with no song focused, an unplayable song, or the server
   refusing it (already queued, limits); Ctrl+N with an empty queue (song select, and on
   results when the queue is on); in the queue list Enter or Backspace with nothing there
@@ -369,8 +394,7 @@ A blacklight terrarium at night: night violet, neon-tube light, glass. Code in
   Deliberately not: the end of a list or menu (↑/↓/←/→/Page/Home/End there keep their
   tick, as before: a "no" on every list end would nag), typing and Backspace in the
   search, keys a screen does not use at all, the queue keys while the queue is off,
-  Ctrl+L with an empty queue (it opens the list, which shows the guests' QR code), Ctrl+O
-  with a single origin (it still filters: songs without an origin drop out), the sing
+  Ctrl+L with an empty queue (it opens the list, which shows the guests' QR code), the sing
   screen (nothing is refused there while the song plays; Enter with nothing to skip stays
   silent; paused, Enter belongs to the menu), the results preview (its keys play results
   sounds), and the phone page (it has no interface sounds). Starting a song with no
@@ -640,8 +664,12 @@ hooks.
   results are left as it starts, the mic setup with 14 mocked inputs, and resources: live
   capture tracks, AudioContexts and pitch worklets are counted (an init script wraps
   `getUserMedia` and `AudioContext`) and must be the same after repeated mic setup visits
-  and songs; songs sharing artist and title carry the variant label on their tiles, no other
-  tile does (the demo library has a solo and a duet "Slow Blink"). Song choices: `--song`
+  and songs; song tags (tiles and details show exactly the server's tags, a featured
+  artist on the artist line, a noisy `#EDITION` never as a tag, `#TAGS` only in the
+  details), the filters (Ctrl+D/T/O cycles with counts against the API, the panel, random
+  inside them, the Esc order) and the toolbar's geometry at 1024×640, 1280×720, 1366×768
+  and 1920×1080 (idle, one filter, long filters with a long count and the update note:
+  no child overlaps another or leaves the bar; screenshots `02t-toolbar-*`). Song choices: `--song`
   (with video), `--duet-song`, `--search`, `--legacy-folder`; the defaults exist in the demo
   library. Every suite closes the app like a user quits (`closeApp` in `lib.mts`); an app
   still running 10 s later is killed and fails the run.
@@ -664,8 +692,8 @@ hooks.
   written next to the app. `--app PATH` also runs `smoke.mts` and `library-e2e.mts` against
   a packaged build (`gameLaunch` in `lib.mts`). See `docs/releasing.md`.
 - `pnpm queue-e2e` (`shell/e2e/queue-e2e.mts`): the party queue with the real app and two
-  headless Chromium phones (phone viewport), including the variant label of namesakes in the
-  phone's search and queue and in the game's queue list; screenshots in
+  headless Chromium phones (phone viewport), including the song tags in the phone's search
+  and queue and in the game's queue list, and the phone's Filter sheet; screenshots in
   `testdata/generated/queue-e2e-shots/`.
 - `pnpm sing-e2e` (`shell/e2e/sing-e2e.mts`): sings a song with a synthesized singer
   through fake microphones (local: Chromium's fake capture device with a stereo WAV; phone:

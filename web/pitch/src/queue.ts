@@ -11,18 +11,36 @@ export interface QueueConfig {
   max_per_guest: number;
 }
 
+/** What a song tag says (crates/server/src/api/types.rs `TagKind`). */
+export type TagKind = "duet" | "version" | "from" | "language" | "length";
+
+/**
+ * A short quiet label describing a chart's version, shown after the artist: `Duet`, a version
+ * (`Live`, `Radio edit`), `Known from <film or show>`, and the language or length only to tell
+ * same-song charts apart.
+ */
+export interface SongTag {
+  kind: TagKind;
+  text: string;
+}
+
 /** The song fields a queue entry keeps. */
 export interface QueueSong {
   id: string;
+  /** `#TITLE` as written (searchable; may hold markers such as "[DUET]"). */
   title: string;
+  /** The title to show: without trailing duet, version, junk and featured-artist markers. */
+  display_title?: string;
   artist: string;
+  /** The artist line to show: `artist`, plus "feat. X" when the title named featured artists. */
+  display_artist?: string;
   year: number | null;
   duet: boolean;
   has_cover: boolean;
   /** Changes when the cover file changes (as of adding the song); for cover URLs (`&v=`). */
   cover_version?: string | null;
-  /** Label telling the song apart from others with the same artist and title; null for most. */
-  variant?: string | null;
+  /** The song's tags (as of adding it); empty for most. */
+  tags?: SongTag[];
 }
 
 export interface QueueEntry {
@@ -84,13 +102,19 @@ export interface GuestInfo {
 export interface GuestSong {
   id: string;
   title: string;
+  /** The title to show: without trailing duet, version, junk and featured-artist markers. */
+  display_title: string;
   artist: string;
+  /** The artist line to show: `artist`, plus "feat. X" when the title named featured artists. */
+  display_artist: string;
   year: number | null;
   languages: string[];
   genres: string[];
   editions: string[];
   /** Whose library the song came from (`#ULTRAGECKO-ORIGIN`), empty if unknown. */
   origins: string[];
+  /** `#TAGS` keywords ("Christmas"); shown in the details, a filter, not chips. */
+  keywords: string[];
   duet: boolean;
   playable: boolean;
   needs_conversion: boolean;
@@ -99,21 +123,39 @@ export interface GuestSong {
   cover_version: string | null;
   has_video: boolean;
   length_ms: number | null;
-  /** Label telling the song apart from others with the same artist and title; null for most. */
-  variant: string | null;
+  /** The song's tags; empty for most. */
+  tags: SongTag[];
 }
 
-/**
- * A song's `variant` label (the server sets it only when another listed song has the same
- * artist and title) without the parts already shown next to it, e.g. a "Duet" mark of its
- * own. "" when there is nothing (left) to show.
- */
-export function variantText(variant: string | null | undefined, shown: readonly string[] = []): string {
-  if (!variant) return "";
-  return variant
-    .split(" · ")
-    .filter((p) => !shown.includes(p))
-    .join(" · ");
+/** What tag helpers need of a song (SongSummary, QueueSong and GuestSong all have it). */
+export interface Tagged {
+  title: string;
+  display_title?: string | null;
+  artist: string;
+  display_artist?: string | null;
+  tags?: readonly SongTag[] | null;
+}
+
+/** The title to show (servers before tags sent only `title`). */
+export function shownTitle(s: Tagged): string {
+  return s.display_title || s.title;
+}
+
+/** The texts of a song's tags, in order ("Duet", "Live"); `skip` leaves out kinds shown elsewhere. */
+export function tagTexts(s: Tagged, skip: readonly TagKind[] = []): string[] {
+  return (s.tags ?? []).filter((t) => !skip.includes(t.kind)).map((t) => t.text);
+}
+
+/** The artist line ("Mona feat. Kip"), or a stand-in when the song has no artist. */
+export function artistOf(s: Tagged): string {
+  return s.display_artist || s.artist || "Unknown artist";
+}
+
+/** One plain line for a song: "Title – Artist · Duet · Live" (no artist: "Title · Duet"). */
+export function songLine(s: Tagged): string {
+  const artist = s.display_artist || s.artist;
+  const head = artist ? `${shownTitle(s)} – ${artist}` : shownTitle(s);
+  return [head, ...tagTexts(s)].join(" · ");
 }
 
 /** An origin and its number of songs (`/guest/v1/origins`). */

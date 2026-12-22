@@ -7,8 +7,13 @@ Output (default testdata/generated/demo-library, gitignored): ~40 UltraStar song
 folder with a .txt chart, a synthesized MP3 backing track (scripts/demo-synth.mjs), a
 generated cover and background (scripts/demo_covers.py: several design families, so the
 grid looks like a real record collection; at most a quarter neon), a few duets, a few
-songs with an abstract generated video (ffmpeg), and two charts of one song (a solo and a
-duet with the same artist and title, kept in separate folders). Every artist, title, lyric and picture
+songs with an abstract generated video (ffmpeg), and a few charts that share a song with
+another one, for the song tags: a solo and a duet whose title ends in "[DUET]", a "(Live)"
+version, and an English and a Spanish chart of one song (#LANGUAGE); one chart carries a
+noisy #EDITION (a song-pack name, which the game must never show as a tag). One title names
+a featured artist ("(feat. …)", shown on the artist line), one song is known from a
+fictional musical (#ULTRAGECKO-FROM) and four carry #TAGS (Christmas, one long keyword) for
+the tag filter. Every artist, title, lyric and picture
 is invented here; none of it is, or is derived from, a real song or recording. `#ULTRAGECKO-ORIGIN` uses fictional
 first names, so the origin filter has something to show.
 
@@ -40,13 +45,17 @@ from demo_covers import pictures  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# (artist, title (hyphenated into syllables), origins, flags)
+# (artist, title (hyphenated into syllables), origins, flags[, extras])
 # flags: d = duet, v = video, s = short (one verse line pair, two choruses),
 #        2 = a second chart of an earlier song (same artist and title, its own folder; the
-#            song list labels such namesakes)
-SONGS: list[tuple[str, str, str, str]] = [
+#            song list tells them apart with tags)
+# extras: "suffix" appended to #TITLE only (not sung), "language" (#LANGUAGE, default
+#         English), "edition" (#EDITION), "from" (#ULTRAGECKO-FROM: the film, musical or
+#         show a song is known from), "tags" (#TAGS, comma-separated keywords).
+SONGS: list[tuple] = [
     ("The Velvet Axolotls", "Bask-ing Lamp", "Juno", ""),
-    ("Mona Glasswing", "Stick-y Feet Se-re-nade", "Felix", ""),
+    # A featured artist in the title: shown on the artist line ("Mona Glasswing feat. Kip Moonwater").
+    ("Mona Glasswing", "Stick-y Feet Se-re-nade", "Felix", "", {"suffix": " (feat. Kip Moonwater)"}),
     ("Lumen & the Night Shift", "Ter-ra-ri-um Hearts", "Juno,Rosa", ""),
     ("Kip Moonwater", "Crick-et Sea-son", "Rosa", ""),
     ("Neon Pebble Choir", "Glass House Par-ty", "Juno", "v"),
@@ -56,20 +65,21 @@ SONGS: list[tuple[str, str, str, str]] = [
     ("Dr. Fern & the Spores", "Moss Dis-co", "Rosa", ""),
     ("Pixel Harbour", "Night Bus to No-where", "Felix", ""),
     ("Juniper Static", "Ceil-ing Walk-er", "Juno", ""),
-    ("The Lantern Moths", "Porch Light Wal-tz", "Rosa", ""),
+    ("The Lantern Moths", "Porch Light Wal-tz", "Rosa", "", {"tags": "Christmas"}),
     ("Cosmo Velour", "Liz-ard Lounge", "Juno", ""),
     ("Haze Parade", "Trop-i-cal Win-dow", "Felix", ""),
     ("Otto Starling", "Pa-per Moon Ra-di-o", "Juno,Rosa", ""),
     ("Saffron Echo", "Slow Blink", "Rosa", ""),
     ("The Rain Clocks", "Pud-dle Jump-ers", "Juno", ""),
-    ("Nova Quill", "E-lec-tric Fern", "Felix", ""),
-    ("Bramble & Bloom", "Du-et for Two Tea-cups", "Juno", "d"),
+    # A noisy #EDITION (a song-pack name): searchable, never a tag.
+    ("Nova Quill", "E-lec-tric Fern", "Felix", "", {"edition": "Party Pack Vol. 3 [SC]"}),
+    ("Bramble & Bloom", "Du-et for Two Tea-cups", "Juno", "d", {"tags": "Christmas"}),
     ("Lucky Hatchling", "First Shed", "Rosa", "s"),
     ("Midnight Mango", "Fruit Fly Fe-ver", "Juno", ""),
     ("Rocco Spark", "Pink Stat-ic", "Felix,Juno", ""),
     ("The Glowworms", "Un-der-pass Ha-lo", "Juno", ""),
     ("Coral Tide", "Swim Home Slow-ly", "Rosa", ""),
-    ("Felicity Drum", "Tin Roof Rain", "Felix", ""),
+    ("Felicity Drum", "Tin Roof Rain", "Felix", "", {"tags": "Christmas, Campfire Singalongs for Long Winter Evenings"}),
     ("Velvet Thunder Club", "Big Feel-ings, Small Tank", "Juno", ""),
     ("Momo & Pip", "Hel-lo A-gain, Hel-lo", "Rosa,Felix", "d"),
     ("Synthia Rowe", "La-ser Gar-den", "Juno", "v"),
@@ -81,12 +91,18 @@ SONGS: list[tuple[str, str, str, str]] = [
     ("Ruby Neon & Sol Avery", "Two Lights", "Juno,Rosa", "d"),
     ("Static Gardens", "Gen-tle Volt-age", "Felix", ""),
     ("Lou Marigold", "Dan-de-li-on Drive", "Rosa", ""),
-    ("Wren Holloway", "Glass-house Lul-la-by", "Juno", ""),
+    # Known from a (fictional) musical: a "Known from" tag; also a Christmas song.
+    ("Wren Holloway", "Glass-house Lul-la-by", "Juno", "", {"from": "The Moonlit Terrarium", "tags": "christmas"}),
     ("Gecko Gecko Gecko", "Wall to Wall", "Felix", "s"),
     ("Disco Terrarium", "Shake Your Scales", "Juno,Felix", ""),
     ("Night Market Orchestra", "Lan-terns on the Line", "Rosa", "v"),
-    # A duet chart of Saffron Echo's "Slow Blink" from another collection.
-    ("Saffron Echo", "Slow Blink", "Felix", "d2"),
+    # A duet chart of Saffron Echo's "Slow Blink" from another collection; its title says
+    # "[DUET]" (the game shows "Slow Blink" and a Duet tag).
+    ("Saffron Echo", "Slow Blink", "Felix", "d2", {"suffix": " [DUET]"}),
+    # A live version of Otto Starling's "Paper Moon Radio" (tagged Live).
+    ("Otto Starling", "Pa-per Moon Ra-di-o", "Rosa", "2", {"suffix": " (Live)"}),
+    # A Spanish chart of Lou Marigold's "Dandelion Drive" (the two are tagged by language).
+    ("Lou Marigold", "Dan-de-li-on Drive", "Juno", "2", {"language": "Spanish"}),
 ]
 
 # Duet voice names (fictional).
@@ -367,8 +383,14 @@ def rhythm(n: int, rnd: random.Random) -> list[int]:
 
 
 class Song:
-    def __init__(self, idx: int, artist: str, title_h: str, origins: str, flags: str):
+    def __init__(self, idx: int, artist: str, title_h: str, origins: str, flags: str, extras: dict | None = None):
         self.idx = idx
+        extras = extras or {}
+        self.title_suffix: str = extras.get("suffix", "")
+        self.language: str = extras.get("language", "English")
+        self.edition: str | None = extras.get("edition")
+        self.known_from: str | None = extras.get("from")
+        self.tags: str | None = extras.get("tags")
         self.artist = artist
         self.title_h = title_h
         self.title = slug(title_h)
@@ -385,6 +407,8 @@ class Song:
         self.genre = r.choice(GENRES)
         self.intro_bars = 4
         self.folder = f"{artist} - {self.title}" + ((" (Duet)" if self.duet else " (2)") if "2" in flags else "")
+        if "2" in flags and self.language != "English":
+            self.folder = f"{artist} - {self.title} ({self.language})"
 
 
 def build_song(s: Song) -> dict:
@@ -515,12 +539,15 @@ def degree_midi_shift(m: int, shift: int, scale: list[int], root: int) -> int:
 def chart(s: Song, data: dict, files: dict[str, str]) -> str:
     h = [
         "#VERSION:1.1.0",
-        f"#TITLE:{s.title}",
+        f"#TITLE:{s.title}{s.title_suffix}",
         f"#ARTIST:{s.artist}",
-        "#LANGUAGE:English",
+        f"#LANGUAGE:{s.language}",
         f"#GENRE:{s.genre}",
         f"#YEAR:{s.year}",
         "#CREATOR:ultragecko demo generator",
+        *([f"#EDITION:{s.edition}"] if s.edition else []),
+        *([f"#TAGS:{s.tags}"] if s.tags else []),
+        *([f"#ULTRAGECKO-FROM:{s.known_from}"] if s.known_from else []),
         f"#AUDIO:{files['audio']}",
         f"#MP3:{files['audio']}",
         f"#COVER:{files['cover']}",
@@ -572,8 +599,8 @@ def main() -> None:
     out = os.path.abspath(args.out)
     if args.covers_only:
         fams: dict[str, int] = {}
-        for i, (artist, title_h, origins, flags) in enumerate(SONGS):
-            s = Song(i, artist, title_h, origins, flags)
+        for i, entry in enumerate(SONGS):
+            s = Song(i, *entry)
             folder = os.path.join(out, s.folder)
             if os.path.isdir(folder):
                 f = draw_pictures(s, folder)
@@ -586,11 +613,22 @@ def main() -> None:
     work = tempfile.mkdtemp(prefix="ug-demo-")
     jobs, encode = [], []
     try:
-        for i, (artist, title_h, origins, flags) in enumerate(SONGS):
-            s = Song(i, artist, title_h, origins, flags)
+        for i, entry in enumerate(SONGS):
+            s = Song(i, *entry)
             folder = os.path.join(out, s.folder)
             txt = os.path.join(folder, f"{s.folder}.txt")
             if os.path.exists(txt):
+                # Kept; only its chart is rewritten when the generator now writes it
+                # differently (e.g. a new header): melodies and media are deterministic.
+                files = {"audio": f"{s.folder}.mp3", "cover": f"{s.folder} [CO].jpg", "background": f"{s.folder} [BG].jpg"}
+                if s.video:
+                    files["video"] = f"{s.folder}.mp4"
+                text = chart(s, build_song(s), files)
+                with open(txt, encoding="utf-8") as f:
+                    if f.read() != text:
+                        with open(txt, "w", encoding="utf-8", newline="\n") as w:
+                            w.write(text)
+                        print(f"chart  {s.folder} (updated)")
                 continue
             os.makedirs(folder, exist_ok=True)
             data = build_song(s)

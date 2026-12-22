@@ -21,7 +21,7 @@ use super::{
     Library, Phase,
     convert::{encoding_str, kind_str, severity_str},
     media::{DirIndex, MediaKind, Unresolved, parent_rel, resolve},
-    probe,
+    probe, tags,
     text::{fold, needs_extra_fold, song_id},
     unix_now,
 };
@@ -57,6 +57,10 @@ struct SongRecord {
     song_id: String,
     title: String,
     artist: String,
+    display_title: String,
+    group_key: String,
+    display_artist: String,
+    featuring: String,
     year: Option<i32>,
     format_version: Option<String>,
     encoding: &'static str,
@@ -522,9 +526,29 @@ fn parse_file(path: &Path, rel: &str, size: u64) -> Outcome {
     for v in origins(h) {
         values.push(("origin", v));
     }
+    let clean = tags::clean_title(&title);
+    let versions = tags::version_tags(h.rendition.as_deref(), &clean);
+    let group_key = tags::group_key(&artist, &clean.display);
+    let (display_artist, featuring) = tags::display_artist(&artist, &clean);
+    let from = tags::from_name(h.extra_value(FROM_HEADER), &artist);
+    for v in &h.tags {
+        values.push(("keyword", v.clone()));
+    }
     let mut other: Vec<String> = Vec::new();
     for list in [&h.edition, &h.genre, &h.language, &h.creator, &h.tags] {
         other.extend(list.iter().cloned());
+    }
+    // The tags are searchable: "duet" finds every duet, "live" every Live tag.
+    if s.is_duet() {
+        other.push("Duet".into());
+    }
+    other.extend(versions.iter().cloned());
+    for v in versions {
+        values.push(("version", v));
+    }
+    if let Some(f) = from {
+        other.push(f.clone());
+        values.push(("from", f));
     }
     other.extend(h.voice_names.values().cloned());
     other.extend(h.year.map(|y| y.to_string()));
@@ -541,6 +565,10 @@ fn parse_file(path: &Path, rel: &str, size: u64) -> Outcome {
     let finite = |v: Option<f64>| v.filter(|x| x.is_finite());
     Outcome::Song(Box::new(SongRecord {
         song_id: id,
+        display_title: clean.display,
+        group_key,
+        display_artist,
+        featuring,
         title,
         artist,
         year: h.year,
@@ -576,6 +604,10 @@ fn parse_file(path: &Path, rel: &str, size: u64) -> Outcome {
 /// and a hyphen, as the format specification recommends).
 pub const ORIGIN_HEADER: &str = "ULTRAGECKO-ORIGIN";
 
+/// Header naming the film, musical, show or event a song is known from (a
+/// "Known from …" tag, see `tags::from_name`).
+pub const FROM_HEADER: &str = "ULTRAGECKO-FROM";
+
 /// The comma-separated `#ULTRAGECKO-ORIGIN` values.
 pub(crate) fn origins(h: &song::Headers) -> Vec<String> {
     h.extra_value(ORIGIN_HEADER)
@@ -607,14 +639,28 @@ fn write_song(
     let rowid = match old {
         Some(rowid) => {
             tx.execute("DELETE FROM songs_fts WHERE rowid = ?", [rowid])?;
-            for t in ["media", "diagnostics", "song_values"] {
+            for t in ["diagnostics", "song_values"] {
                 tx.execute(&format!("DELETE FROM {t} WHERE song_rowid = ?"), [rowid])?;
+            }
+            // Media rows stay where the kind is still declared (see below),
+            // so an edited .txt keeps its codec sniff and loudness.
+            let kinds: Vec<&str> = r.media.iter().map(|(k, _)| k.as_str()).collect();
+            let mut stmt = tx.prepare_cached("SELECT kind FROM media WHERE song_rowid = ?")?;
+            let old: Vec<String> = stmt
+                .query_map([rowid], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            for k in old.iter().filter(|k| !kinds.contains(&k.as_str())) {
+                tx.execute(
+                    "DELETE FROM media WHERE song_rowid = ? AND kind = ?",
+                    params![rowid, k],
+                )?;
             }
             tx.prepare_cached(
                 "UPDATE songs SET file_size=?2, file_mtime_ns=?3, song_id=?4, title=?5, artist=?6,
                  title_key=?7, artist_key=?8, year=?9, format_version=?10, encoding=?11, is_duet=?12,
                  note_count=?13, notes_end_ms=?14, preview_start_ms=?15, parse_ok=?16, error_count=?17,
-                 warning_count=?18, modified_at=?19 WHERE rowid=?1",
+                 warning_count=?18, modified_at=?19, display_title=?20, group_key=?21,
+                 display_artist=?22, featuring=?23 WHERE rowid=?1",
             )?
             .execute(params![
                 rowid,
@@ -636,6 +682,10 @@ fn write_song(
                 r.error_count as i64,
                 r.warning_count as i64,
                 modified_at,
+                r.display_title,
+                r.group_key,
+                r.display_artist,
+                r.featuring,
             ])?;
             rowid
         }
@@ -644,9 +694,10 @@ fn write_song(
                 "INSERT INTO songs (library_id, rel_path, file_size, file_mtime_ns, song_id, title, artist,
                  title_key, artist_key, year, format_version, encoding, is_duet, note_count, notes_end_ms,
                  preview_start_ms, parse_ok, playable, error_count, warning_count, missing_count,
-                 has_video, has_cover, added_at, modified_at)
+                 has_video, has_cover, added_at, modified_at, display_title, group_key,
+                 display_artist, featuring)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 0,
-                         ?18, ?19, 0, 0, 0, ?20, ?21)",
+                         ?18, ?19, 0, 0, 0, ?20, ?21, ?22, ?23, ?24, ?25)",
             )?
             .execute(params![
                 library_id,
@@ -670,6 +721,10 @@ fn write_song(
                 r.warning_count as i64,
                 unix_now(),
                 modified_at,
+                r.display_title,
+                r.group_key,
+                r.display_artist,
+                r.featuring,
             ])?;
             tx.last_insert_rowid()
         }
@@ -701,8 +756,19 @@ fn write_song(
         .execute(params![rowid, r.title, r.artist, r.fts_other])?;
     {
         let song_dir = parent_rel(&c.rel);
+        // A kind that stays resolved to the same file keeps its codec sniff
+        // and loudness (the passes re-check the file's size and mtime).
         let mut stmt = tx.prepare_cached(
-            "INSERT INTO media (song_rowid, kind, declared, resolved, missing_reason) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO media (song_rowid, kind, declared, resolved, missing_reason) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (song_rowid, kind) DO UPDATE SET
+                declared = excluded.declared, resolved = excluded.resolved,
+                missing_reason = excluded.missing_reason,
+                codec = CASE WHEN resolved IS excluded.resolved THEN codec END,
+                probe_key = CASE WHEN resolved IS excluded.resolved THEN probe_key END,
+                loudness_lufs = CASE WHEN resolved IS excluded.resolved THEN loudness_lufs END,
+                loudness_peak_db = CASE WHEN resolved IS excluded.resolved THEN loudness_peak_db END,
+                loudness_key = CASE WHEN resolved IS excluded.resolved THEN loudness_key END,
+                loudness_note = CASE WHEN resolved IS excluded.resolved THEN loudness_note END",
         )?;
         for (kind, declared) in &r.media {
             let (resolved, reason) = resolution(dirs, song_dir, declared);

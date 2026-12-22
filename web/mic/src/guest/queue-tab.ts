@@ -1,9 +1,9 @@
 // Queue tab: what plays now, what comes next and who added it; the guest's own entries
 // can be moved (among their own songs) and removed.
-import { variantText, type NowPlaying, type QueueEntry, type QueueView } from "@ultragecko/pitch/queue.ts";
+import { shownTitle, type NowPlaying, type QueueEntry, type QueueView } from "@ultragecko/pitch/queue.ts";
 import { guestName, onNameChange } from "../identity.ts";
 import { guestApi, GuestApiError } from "./api.ts";
-import { cover, h, variantLine } from "./dom.ts";
+import { artistLine, cover, h } from "./dom.ts";
 import { geckoOf } from "./geckos.ts";
 import { askName, toast } from "./sheet.ts";
 import { store } from "./store.ts";
@@ -108,9 +108,9 @@ export class QueueTab {
       h(
         "span",
         "song-text",
-        h("span", "song-title", e.song.title),
-        h("span", "song-artist", e.song.artist || "Unknown artist"),
-        addedByLine(e.mine, e.by_host, e.added_by, e.song.duet, e.song.variant),
+        h("span", "song-title", shownTitle(e.song)),
+        artistLine(e.song),
+        addedByLine(e.mine, e.by_host, e.added_by),
       ),
       controls,
     );
@@ -129,7 +129,7 @@ export class QueueTab {
       return;
     }
     this.armed = null;
-    void this.act(() => guestApi.remove(e.id)).then((ok) => ok && toast(`Removed: ${e.song.title}`));
+    void this.act(() => guestApi.remove(e.id)).then((ok) => ok && toast(`Removed: ${shownTitle(e.song)}`));
   }
 
   private async act(fn: () => Promise<QueueView>): Promise<boolean> {
@@ -143,13 +143,10 @@ export class QueueTab {
   }
 }
 
-/**
- * "Added by Anna · Duet"; songs the host added carry no name. A song sharing artist and title
- * with another one adds its variant label ("Added by Anna · 3:12").
- */
-function addedByLine(mine: boolean, byHost: boolean, name: string, duet: boolean, variant?: string | null): HTMLElement | null {
-  const parts = [mine ? "Added by you" : byHost ? "" : `Added by ${name}`, duet ? "Duet" : "", variantText(variant, duet ? ["Duet"] : [])].filter(Boolean);
-  return parts.length ? h("span", "entry-by", parts.join(" · ")) : null;
+/** "Added by Anna"; songs the host added carry no name. */
+function addedByLine(mine: boolean, byHost: boolean, name: string): HTMLElement | null {
+  const text = mine ? "Added by you" : byHost ? "" : `Added by ${name}`;
+  return text ? h("span", "entry-by", text) : null;
 }
 
 function nowPlayingCard(np: NowPlaying): HTMLElement {
@@ -165,9 +162,9 @@ function nowPlayingCard(np: NowPlaying): HTMLElement {
       h(
         "span",
         "song-text",
-        h("span", "song-title", np.song.title),
-        h("span", "song-artist", np.song.artist),
-        np.added_by ? addedByLine(np.mine, np.by_host, np.added_by, false, np.song.variant) : variantLine(np.song.variant, false),
+        h("span", "song-title", shownTitle(np.song)),
+        artistLine(np.song),
+        np.added_by ? addedByLine(np.mine, np.by_host, np.added_by) : null,
       ),
     ),
     lanes.length
