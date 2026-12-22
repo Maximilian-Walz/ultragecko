@@ -5,7 +5,7 @@
  * source, so every hit bar, golden note, line rating and effect is drawn.
  *
  *   node e2e/sing-perf.mts --library DIR [--song "misty mountains"] [--seconds 40]
- *       [--size 1920x1080] [--effects full|subtle|off] [--shot FILE]
+ *       [--size 1920x1080] [--effects full|subtle|off] [--pitch-dot on|off] [--shot FILE]
  *
  * Prints frame-interval and draw-time percentiles (ms). Needs the built server, UI and
  * shell (see README).
@@ -26,13 +26,14 @@ function opt(name: string, def?: string): string | undefined {
 }
 const library = opt("library");
 if (!library) {
-  console.error("usage: node e2e/sing-perf.mts --library DIR [--song Q] [--seconds N] [--size WxH] [--effects full|subtle|off]");
+  console.error("usage: node e2e/sing-perf.mts --library DIR [--song Q] [--seconds N] [--size WxH] [--effects full|subtle|off] [--pitch-dot on|off]");
   process.exit(2);
 }
 const SONG_Q = opt("song", "misty mountains")!;
 const SECONDS = Number(opt("seconds", "40"));
 const size = opt("size", "1920x1080")!;
 const effects = opt("effects", "full")!;
+const pitchDot = opt("pitch-dot", "on") !== "off";
 const shotFile = opt("shot");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -67,16 +68,16 @@ async function main(): Promise<void> {
     const L = "local:Fake Default Audio Input#L";
     const R = "local:Fake Default Audio Input#R";
     await page.evaluate(
-      async ([L, R, effects]) => {
+      async ([L, R, effects, pitchDot]) => {
         const w = window as any;
         await w.ugMics().openAll();
-        w.ugSettings.update({ players: 4, micsConfigured: true, effects });
+        w.ugSettings.update({ players: 4, micsConfigured: true, effects, pitchDot });
         [["Ann", L], ["Ben", R], ["Cleo", L], ["Dan", R]].forEach(([name, mic], i) =>
           w.ugSettings.updateSlot(i, { name, mic, difficulty: "medium" }),
         );
         await w.ugMics().openAssigned();
       },
-      [L, R, effects] as const,
+      [L, R, effects, pitchDot] as const,
     );
     await page.evaluate(`window.ugApp.sing(${JSON.stringify(song.id)})`);
     const ok = await (async () => {
@@ -96,6 +97,9 @@ async function main(): Promise<void> {
         const notes = s.timeline.tracks[p.track].lines.flatMap((l: any) => l.notes);
         let last = s.engine.songTimeMs();
         let k = 0;
+        // The playhead's pitch dot follows the same singer (a fresh one: the mic's keeps its subscription).
+        const live = p.livePitch ? new p.livePitch.constructor(80) : null;
+        p.livePitch = live;
         p.pitchSource = {
           drain() {
             const now = s.engine.songTimeMs();
@@ -104,6 +108,7 @@ async function main(): Promise<void> {
               while (k < notes.length && notes[k].endMs <= t) k++;
               const n = notes[k] && notes[k].startMs <= t ? notes[k] : null;
               out.push({ songMs: t, midi: n ? n.pitch + 60 + (i === 1 ? 1 : 0) : null, level: n ? 0.1 : 0.0005 });
+              live?.push(n ? n.pitch + 60 + (i === 1 ? 1 : 0) : null, n ? 0.1 : 0.0005, performance.now());
             }
             last = Math.max(last, now);
             return out;
@@ -122,7 +127,7 @@ async function main(): Promise<void> {
     if (SECONDS > 25) await sleep((SECONDS - 25) * 1000);
     const rec = (await page.evaluate("window.__perf")) as { dt: number[]; draw: number[] };
     const scores = await page.evaluate("window.ugApp.current.players.map((p) => p.score)");
-    console.log(`size ${size}, effects ${effects}, ${SECONDS} s, scores ${JSON.stringify(scores)}`);
+    console.log(`size ${size}, effects ${effects}, pitch dot ${pitchDot ? "on" : "off"}, ${SECONDS} s, scores ${JSON.stringify(scores)}`);
     console.log(`frame interval (ms): ${pct(rec.dt)}`);
     console.log(`  frames > 17.5 ms: ${rec.dt.filter((d) => d > 17.5).length}, > 25 ms: ${rec.dt.filter((d) => d > 25).length}`);
     console.log(`canvas draw (ms):    ${pct(rec.draw)}`);

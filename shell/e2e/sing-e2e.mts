@@ -41,8 +41,13 @@
  *  - phone: perfect / semitone / 300 ms late + calibration, and a dropped connection
  *    mid-song (reconnects, singing continues to score);
  *  - hidden window: while the window is hidden (no animation frames), scoring keeps
- *    advancing (the sing screen's stall watchdog) and a song that ends goes to the results.
- * Screenshots: mic setup, sing with 1/2/3/4 players, duet, results, song select.
+ *    advancing (the sing screen's stall watchdog) and a song that ends goes to the results;
+ *  - pitch dot: a hum in the intro fixture shows on the waiting playhead folded to the first
+ *    note, silence / the setting Off / the pause menu hide it; with 4, 2 and 3 (phone)
+ *    players it stays on the playhead inside the lane and sits on the tube exactly when the
+ *    scorer accepts the singing.
+ * Screenshots: mic setup, sing with 1/2/3/4 players, pitch dot in the intro, duet, results,
+ * song select.
  */
 import { _electron as electron, chromium, type ElectronApplication, type Page } from "playwright-core";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -459,7 +464,68 @@ window.__e2e = (() => {
         new: { p50: q(P.new, 0.5), p95: q(P.new, 0.95), rowsPerNote: avg((n) => n.newRows.size), tipFlipsPerNote: avg((n) => n.newFlips), onsetP50: q(notes.map((n) => n.newOnset ?? 1e9), 0.5) } };
     });
   }
-  return { waitMarker, startSing, calibrate, result, watchDisplay, displayStats };
+  /**
+   * The playhead's pitch dots, every painted frame (renderer.dots, sing/pitch-dot.ts): per
+   * scored player, whether the dot stands where its own geometry says (on the playhead, at
+   * its lane position, inside the lane), and while a pitched note has sounded for 300 ms
+   * (frames reach the game up to ~200 ms late in this setup) whether it is shown, folded to
+   * that note, and drawn on the note's tube.
+   */
+  function watchDots() {
+    const st = { run: true, players: {} };
+    window.__dots = st;
+    const pitched = (n) => n.kind === 'normal' || n.kind === 'golden';
+    const sample = () => {
+      const s = window.ugApp.current;
+      if (!s || s.state !== 'playing' || !s.renderer || !s.timeline) return;
+      const r = s.renderer;
+      const t = r.lastT;
+      s.players.forEach((p, i) => {
+        if (!p.livePitch) return;
+        const P = st.players[i] ??= { name: p.name, frames: 0, inNote: 0, shown: 0, onTube: 0, refOk: 0, geomN: 0, geomBad: 0, firstBad: null, maxR: 0, laneH: 0 };
+        const tr = s.timeline.tracks[p.track];
+        let idx = 0;
+        while (idx < tr.lines.length - 1 && t >= tr.lines[idx].switchMs) idx++;
+        const line = tr.lines[idx];
+        const L = r.lanes[i];
+        const a = L.notes;
+        const d = r.dots[i];
+        P.frames++;
+        if (d.alpha > 0) {
+          P.geomN++;
+          const span = Math.max(1, line.endMs - line.startMs);
+          const cx = Math.min(a.x + a.w, Math.max(a.x, a.x + ((t - line.startMs) / span) * a.w));
+          const semi = a.h / 16;
+          const y = a.y + a.h - (d.lane - line.low + 0.5) * semi;
+          const ok = Math.abs(d.x - cx) < 0.75 && Math.abs(d.y - y) < 0.75 && d.y >= a.y - 0.61 * semi && d.y <= a.y + a.h + 0.61 * semi &&
+            d.y - d.r >= L.rect.y && d.y + d.r <= L.rect.y + L.rect.h && d.x - d.r >= L.rect.x && d.x + d.r <= L.rect.x + L.rect.w;
+          P.maxR = Math.max(P.maxR, d.r);
+          P.laneH = L.rect.h;
+          if (!ok) { P.geomBad++; P.firstBad ??= { t, d: { ...d }, cx, y, rect: L.rect, area: a }; }
+        }
+        let note = null;
+        for (const n of line.notes) if (n.startMs <= t && t < n.endMs) note = n;
+        if (!note || !pitched(note) || t - note.startMs < 300 || note.endMs - t < 60) return;
+        P.inNote++;
+        if (d.alpha <= 0) return;
+        P.shown++;
+        if (d.refStartMs === note.startMs) P.refOk++;
+        // The tube is 1.2 semitones high (± 0.6 around the note's lane pitch).
+        if (Math.abs(d.lane - note.lanePitch) <= 0.6) P.onTube++;
+      });
+    };
+    const f = (now) => { if (!st.run) return; requestAnimationFrame(f); setTimeout(() => sample(now), 0); };
+    requestAnimationFrame(f);
+    return true;
+  }
+  function dotStats() {
+    const st = window.__dots;
+    if (!st) return null;
+    st.run = false;
+    return Object.values(st.players).map((P) => ({ ...P, shownShare: P.inNote ? +(P.shown / P.inNote).toFixed(3) : null,
+      onTubeShare: P.shown ? +(P.onTube / P.shown).toFixed(3) : null, refShare: P.shown ? +(P.refOk / P.shown).toFixed(3) : null }));
+  }
+  return { waitMarker, startSing, calibrate, result, watchDisplay, displayStats, watchDots, dotStats };
 })();
 true`;
 
@@ -663,9 +729,23 @@ async function main(): Promise<void> {
     // Duet with a break: 15 s of both voices removed mid-song.
     fixtureCopy(fixtureDir, "Momo & Pip - Hello Again, Hello", "duetbreaktest", () => [28_000, 43_000]);
   }
+  // Pitch dot in the intro: a hum 3 semitones from the intro fixture's first pitched note, an
+  // octave away from where that is sung (folding), on the side with room in the first line's lane.
+  let humMidi: number | null = null;
+  if (FIXTURES) {
+    const dir = path.join(fixtureDir, "Pixel Harbour - Night Bus to Nowhere (longintrotest)");
+    const fx = GameSong.parse(readFileSync(path.join(dir, readdirSync(dir).find((f) => /\.txt$/i.test(f))!)));
+    const first = fx.voice(fx.voiceNumbers[0]).lines.find((l) => l.notes.some((n) => n.kind === "normal" || n.kind === "golden"))!;
+    const pitches = first.notes.map((n) => n.midi);
+    const n0 = first.notes.find((n) => n.kind === "normal" || n.kind === "golden")!;
+    const up = n0.midi <= (Math.min(...pitches) + Math.max(...pitches)) / 2;
+    const target = foldMidi(n0.midi + (up ? 3 : -3));
+    humMidi = target >= 60 ? target - 12 : target + 12;
+    info(`pitch dot intro: first note MIDI ${n0.midi}, humming ${humMidi.toFixed(0)} (${up ? "+" : "-"}3 semitones, another octave)`);
+  }
 
   // Local recording: L and R are two mics of one stereo device.
-  const local = new Recording(30 + 4 * 12 + 12 + lenS(full) + 3 * lenS(short) + CALIBRATION_MS / 1000 + 20, 2);
+  const local = new Recording(30 + 4 * 12 + 12 + lenS(full) + 3 * lenS(short) + CALIBRATION_MS / 1000 + 20 + (humMidi !== null ? 50 : 0), 2);
   local.pos = 35; // app start, library scan
   const parts: Record<string, Part> = {};
   const addPart = (rec: Recording, name: string, id: number, fill: () => void, lengthS: number, tailS: number) => {
@@ -685,7 +765,9 @@ async function main(): Promise<void> {
     // A long tail: returning to song select and loading the song for C takes a while
     // (worse on a loaded machine); marker 5 must still lie ahead when listening starts.
     addPart(local, "HUM", 4, () => local.tone(1, local.pos, 4, 67, 0.3), 4, 18);
-    addPart(local, "C", 5, () => { sing(local, 0, voice, short); sing(local, 1, voice, short, { delayMs: 300 }); }, lenS(short), 5);
+    addPart(local, "C", 5, () => { sing(local, 0, voice, short); sing(local, 1, voice, short, { delayMs: 300 }); }, lenS(short), humMidi !== null ? 15 : 5);
+    // Pitch dot in the intro (pitchDotIntroTest): hum 0–6 s, silence, hum 8.5–15 s.
+    if (humMidi !== null) addPart(local, "DOT", 6, () => { local.tone(0, local.pos, 6, humMidi!, 0.3); local.tone(0, local.pos + 8.5, 6.5, humMidi!, 0.3); }, 15, 5);
   }
   const localWav = path.join(work, "local.wav");
   local.writeWav(localWav);
@@ -793,8 +875,11 @@ async function main(): Promise<void> {
         // Song overview: finished lines take each player's grade (stripes in lane order).
         during: async (page) => {
           await page.evaluate("window.__e2e.watchDisplay()");
+          await page.evaluate("window.__e2e.watchDots()");
           await sleep(25_000);
           reportDisplay("local A", (await page.evaluate("window.__e2e.displayStats()")) as DisplayStat[], 40, [true, true, true, true]);
+          // Perfect on Hard: on the tube; a semitone sharp: off it on Hard, on it on Medium and Easy.
+          reportDots("local A (4 players)", (await page.evaluate("window.__e2e.dotStats()")) as DotStat[], [true, false, true, true]);
           const g = (await page.evaluate(`(() => { const s = window.ugApp.current; return {
             grades: s.players.map((p) => [...p.lineResults.values()].map((r) => r.perfection >= 0.9 ? 3 : r.perfection >= 0.65 ? 2 : r.perfection >= 0.35 ? 1 : 0)),
             stripes: s.renderer.overview.rows.map((r) => r.stripes.length) }; })()`)) as { grades: number[][]; stripes: number[] };
@@ -825,7 +910,22 @@ async function main(): Promise<void> {
         ["On time", L, "hard"],
         ["Late 300", R, "hard"],
       ]);
-      const b = await alignedRun(page, { songId: misty.id, key: L, part: parts.B, ex: short, label: "local B (300 ms late, uncalibrated)", shotAtS: 14, shotName: "sing-2-players", voice });
+      const b = await alignedRun(page, {
+        songId: misty.id,
+        key: L,
+        part: parts.B,
+        ex: short,
+        label: "local B (300 ms late, uncalibrated)",
+        shotAtS: 14,
+        shotName: "sing-2-players",
+        voice,
+        during: async (page) => {
+          await page.evaluate("window.__e2e.watchDots()");
+          await sleep(14_000);
+          // The late singer's dot shows each note's pitch 300 ms into the next one: not checked.
+          reportDots("local B (2 players)", (await page.evaluate("window.__e2e.dotStats()")) as DotStat[], [true, null]);
+        },
+      });
       if (b) {
         b.players.forEach((p) => info(describe(p, shortBeats)));
         await backToSelect(page);
@@ -874,6 +974,7 @@ async function main(): Promise<void> {
         check(c1 >= shortBeats * 0.95 && c0 >= shortBeats * 0.95, "local: calibration recovers the points", { onTime: c0, lateCalibrated: c1 });
         await backToSelect(page);
       }
+      if (humMidi !== null) await pitchDotIntroTest(page, INTRO_Q, L, parts.DOT, humMidi, (await page.evaluate("window.ugMics().ctx.currentTime")) as number - 1);
     }
 
     // D: practice. One player, unaligned (scores don't matter): skip intro, seek, finish.
@@ -1169,6 +1270,103 @@ function reportDisplay(label: string, stats: DisplayStat[] | null, maxP95: numbe
   }
 }
 
+/** Per player: what the pitch dot showed during a run (see watchDots). */
+interface DotStat {
+  name: string;
+  frames: number;
+  inNote: number;
+  geomN: number;
+  geomBad: number;
+  firstBad: unknown;
+  maxR: number;
+  laneH: number;
+  shownShare: number | null;
+  onTubeShare: number | null;
+  refShare: number | null;
+}
+
+/**
+ * Logs and checks the pitch dots of a run. `onTube[i]`: true when player i's singing is
+ * accepted by the scorer (the dot must sit on the tube), false when it is not (off the tube),
+ * null: not checked (e.g. singing late: the dot shows the previous note's pitch).
+ */
+function reportDots(label: string, stats: DotStat[] | null, onTube: (boolean | null)[], minShown = 0.9): void {
+  const st = stats ?? [];
+  check(st.length === onTube.length, `${label}: every scored player has a pitch dot`, st.map((d) => d.name));
+  for (const [i, d] of st.entries()) {
+    info(`${label} ${d.name}: pitch dot shown in ${d.shownShare} of note frames, on the tube in ${d.onTubeShare}, folded to the sounding note in ${d.refShare}; geometry ${d.geomN - d.geomBad}/${d.geomN} frames ok; core radius ${d.maxR.toFixed(1)} px in a ${d.laneH.toFixed(0)} px lane`);
+    check(d.geomN > 100 && d.geomBad === 0, `${label} ${d.name}: the pitch dot stays on the playhead, inside the lane`, { geomN: d.geomN, geomBad: d.geomBad, firstBad: d.firstBad });
+    check(d.maxR > 0 && d.maxR <= d.laneH * 0.03, `${label} ${d.name}: the pitch dot is small (core radius ≤ 3 % of the lane height)`, { r: d.maxR, laneH: d.laneH });
+    check(d.inNote > 50 && (d.shownShare ?? 0) >= minShown && (d.refShare ?? 0) >= 0.99, `${label} ${d.name}: the pitch dot shows while a note is sung, folded to that note`, d);
+    if (onTube[i] === true) check((d.onTubeShare ?? 0) >= 0.9, `${label} ${d.name}: singing the scorer accepts puts the dot on the tube`, d);
+    if (onTube[i] === false) check((d.onTubeShare ?? 1) <= 0.1, `${label} ${d.name}: singing the scorer rejects keeps the dot off the tube`, d);
+  }
+}
+
+/**
+ * Pitch dot before the first note (intro fixture, one player on Hard): a hum `humMidi`
+ * (three semitones from the first note, in another octave) shows on the playhead three
+ * semitones from the first note's tube; silence hides it; Settings → Pitch dot Off hides
+ * it (while the mic still hears the hum), On brings it back; the pause menu hides it.
+ */
+async function pitchDotIntroTest(page: Page, q: string, key: string, part: Part, humMidi: number, since: number): Promise<void> {
+  console.log("\n--- pitch dot in the intro");
+  await setPlayers(page, [["Tuner", key, "hard"]]);
+  const song = await findSong(page, q);
+  await page.evaluate((o) => (window as unknown as { __e2e: { startSing(o: unknown): boolean } }).__e2e.startSing(o), { songId: song.id, key, part, timeoutMs: 120_000, since });
+  const playing = await waitFor<string>(page, "(window.ugApp.current?.state === 'playing' || window.ugApp.current?.state === 'error') && window.ugApp.current.state", 150_000);
+  if (playing !== "playing") {
+    check(false, "pitch dot intro: starts aligned to the recording", { state: playing, err: await page.evaluate("window.__run?.error ?? null") });
+    return;
+  }
+  const at = (await page.evaluate("window.__run.atCtx")) as number;
+  const untilCtx = (s: number) => waitFor(page, `window.ugMics().ctx.currentTime > ${at + s}`, 30_000);
+  const sample = () =>
+    page.evaluate(`(() => { const s = window.ugApp.current; const r = s.renderer; const tr = s.timeline.tracks[s.players[0].track];
+      const ref = tr.lines.flatMap((l) => l.notes).find((n) => n.kind === 'normal' || n.kind === 'golden');
+      return { t: r.lastT, firstNoteMs: s.timeline.firstNoteMs, dot: { ...r.dots[0] }, show: r.showDots, voice: s.players[0].mic.voice,
+        ref: { startMs: ref.startMs, lanePitch: ref.lanePitch, midi: ref.pitch + 60, inFirstLine: tr.lines[0].notes.includes(ref) }, low: tr.lines[0].low, areaX: r.lanes[0].notes.x }; })()`) as Promise<{
+      t: number;
+      firstNoteMs: number;
+      dot: { alpha: number; x: number; lane: number; edge: number; refStartMs: number };
+      show: boolean;
+      voice: boolean;
+      ref: { startMs: number; lanePitch: number; midi: number; inFirstLine: boolean };
+      low: number;
+      areaX: number;
+    }>;
+  await untilCtx(4.5);
+  const a = await sample();
+  await shot(page, "sing-pitch-dot-intro");
+  // The hum folded to the first note's octave: d semitones from it (|d| = 3: drawn at its true distance on Hard).
+  let d = (((humMidi - a.ref.midi) % 12) + 18) % 12 - 6;
+  if (Math.abs(d) !== 3) d = Math.sign(d) * 3; // (never: the hum is chosen 3 semitones away)
+  const want = Math.min(a.low + 16.1, Math.max(a.low - 1.1, a.ref.lanePitch + d));
+  check(
+    a.t < a.firstNoteMs - 1000 && a.dot.alpha > 0.9 && a.dot.refStartMs === a.ref.startMs && a.ref.inFirstLine && Math.abs(a.dot.lane - want) <= 0.35 && Math.abs(a.dot.x - a.areaX) < 0.75,
+    "pitch dot: humming in the intro shows the dot on the waiting playhead, at the hum folded to the first note's octave",
+    { ...a, humMidi, wantLane: want },
+  );
+  await untilCtx(7.8);
+  const b = await sample();
+  check(b.t < b.firstNoteMs && b.dot.alpha === 0, "pitch dot: silence hides it", b);
+  await page.evaluate("window.ugSettings.update({ pitchDot: false })");
+  await untilCtx(11);
+  const c = await sample();
+  await page.evaluate("window.ugSettings.update({ pitchDot: true })");
+  await untilCtx(13);
+  const e = await sample();
+  check(c.voice && c.dot.alpha === 0 && !c.show && e.dot.alpha > 0.9, "pitch dot: Settings → Pitch dot Off hides it while the mic hears the hum, On shows it again", { off: c, on: e });
+  await page.keyboard.press("Escape");
+  await sleep(300);
+  const f = await sample();
+  check(f.voice && !f.show && f.dot.alpha === 0, "pitch dot: hidden behind the pause menu", f);
+  // Quit to song select.
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await waitOrFail(page, `${screenName} === 'select'`, "song select", 10_000);
+}
+
 /** --display: cursor-to-fill gap and row stability, local and phone, voice-like and sine. */
 async function displayTests(page: Page, misty: SongRef, parts: Record<string, Part>, phoneWav: string, short: Excerpt, L: string, R: string): Promise<void> {
   await setPlayers(page, [
@@ -1288,7 +1486,19 @@ async function phoneTests(
       await backToSelect(page);
     }
     // PB: a semitone too high.
-    const pb = await alignedRun(page, { songId: misty.id, key, part: parts.PB, ex: short, label: "phone B (semitone too high)" });
+    const pb = await alignedRun(page, {
+      songId: misty.id,
+      key,
+      part: parts.PB,
+      ex: short,
+      label: "phone B (semitone too high)",
+      during: async (p) => {
+        await p.evaluate("window.__e2e.watchDots()");
+        await sleep(20_000);
+        // Phone frames come in ~50 ms batches: shown a little less often, the same placement.
+        reportDots("phone B (3 players)", (await p.evaluate("window.__e2e.dotStats()")) as DotStat[], [false, true, true], 0.85);
+      },
+    });
     if (pb) {
       pb.players.forEach((p) => info(describe(p, shortBeats)));
       const hb = pb.players.map((p) => p.summary!.hit_beats);

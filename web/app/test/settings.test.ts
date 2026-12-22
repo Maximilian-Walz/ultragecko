@@ -41,6 +41,12 @@ test("sanitize: update check on by default, off only when switched off", () => {
   assert.equal(sanitize({ checkForUpdates: "no" }).checkForUpdates, true);
 });
 
+test("sanitize: pitch dot on by default, off only when switched off", () => {
+  assert.equal(sanitize({}).pitchDot, true);
+  assert.equal(sanitize({ pitchDot: false }).pitchDot, false);
+  assert.equal(sanitize({ pitchDot: 0 }).pitchDot, true);
+});
+
 test("sanitize: mic settings and channels", () => {
   const s = sanitize({
     mics: { "local:X#L": { label: "X", offsetMs: 5000, calibration: { offsetMs: 12, spreadMs: "x" } }, bad: 3 },

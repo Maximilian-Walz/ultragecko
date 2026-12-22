@@ -19,6 +19,9 @@ microphones and song request remotes.
   plays them in order, shows who is next, and starts the next song after the results.
 - **Up to 4 players, duets included.** Each player picks a difficulty, and duets ask
   who sings which part. Latency is calibrated per microphone with test tones.
+- **Find your note.** A small dot on each lane's time line shows the pitch you are
+  singing right now, also in intros and breaks, and sits on a note's tube exactly when that
+  note would score (a setting, on by default).
 - **Scoring like UltraStar Deluxe.** 10,000 points split into notes, golden notes and
   line bonus, with Easy/Medium/Hard pitch tolerance. Each song keeps local highscores.
 - **Large libraries.** Songs are indexed in SQLite and rescanned in the background. The

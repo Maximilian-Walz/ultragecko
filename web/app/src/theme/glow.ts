@@ -10,7 +10,7 @@
  *  - imageGlow(): a blurred, colour-tinted halo of an image (the lane gecko's voice glow).
  */
 
-type Canvas = HTMLCanvasElement | OffscreenCanvas;
+export type Canvas = HTMLCanvasElement | OffscreenCanvas;
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 function canvas(w: number, h: number): Canvas {

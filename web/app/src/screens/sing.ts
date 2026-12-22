@@ -20,6 +20,7 @@ import { settings, type Difficulty } from "../settings";
 import { Background } from "../sing/background";
 import { buildTimeline, type SongTimeline } from "../sing/chart";
 import { loadGameSong } from "../sing/game";
+import { HOLD_LOCAL_MS, HOLD_PHONE_MS, LivePitch } from "../sing/pitch-dot";
 import { createPlayers, type PlayerState } from "../sing/players";
 import { SingRenderer } from "../sing/renderer";
 import { micIndicator, MicPitchSource, PlayerScoring } from "../sing/scoring";
@@ -184,6 +185,8 @@ export class SingScreen implements Screen {
   private titleUntil = 0;
   private resizeObs = new ResizeObserver(() => this.renderer?.resize());
   private sources: MicPitchSource[] = [];
+  /** Mic subscriptions of the players' live pitch (the playhead's pitch dot). */
+  private liveSubs: (() => void)[] = [];
   /** Sorted, merged [start, end] intervals of all notes in use (skip targets). */
   private sungSpans: [number, number][] = [];
   /** Interface sounds may still start until then although the song plays (resuming at a quiet spot). */
@@ -236,6 +239,8 @@ export class SingScreen implements Screen {
     this.engine.release();
     this.background?.dispose();
     this.disposeScoring();
+    for (const unsub of this.liveSubs) unsub();
+    this.liveSubs = [];
     this.gameSong?.free();
     this.gameSong = null;
   }
@@ -253,6 +258,7 @@ export class SingScreen implements Screen {
       this.timeline = timeline;
       const s = settings.value;
       this.players = createPlayers(s.slots, s.players, timeline.tracks.length, this.opts.tracks);
+      this.followLivePitch();
       // Local devices of the players' mics (no-op when already open).
       void this.mics.openAssigned();
       const gameSong = loadGameSong(song.txt_url, this.abort.signal);
@@ -354,6 +360,25 @@ export class SingScreen implements Screen {
   }
 
   // --- scoring ---------------------------------------------------------------------------
+
+  /**
+   * The pitch dot follows each player's mic from the moment the lanes can show (before the
+   * song starts, through intros, breaks and restarts): frames as they arrive, not mapped to
+   * song time and not delayed like scoring (sing/pitch-dot.ts).
+   */
+  private followLivePitch(): void {
+    for (const p of this.players) {
+      if (!p.micKey) continue;
+      const live = new LivePitch(p.micKey.startsWith("local:") ? HOLD_LOCAL_MS : HOLD_PHONE_MS);
+      p.livePitch = live;
+      this.liveSubs.push(
+        this.mics.subscribe(p.micKey, (frames) => {
+          const now = performance.now();
+          for (const f of frames) live.push(f.midi, f.level, now);
+        }),
+      );
+    }
+  }
 
   private disposeScoring(): void {
     for (const s of this.sources) s.dispose();
@@ -605,6 +630,8 @@ export class SingScreen implements Screen {
       p.mic = micIndicator(this.mics, p.micKey, p.mic, now);
     });
     if (draw && this.renderer) {
+      // The pitch dot: not behind the pause menu or the duet parts panel.
+      this.renderer.showDots = settings.value.pitchDot && !this.pauseMenu && !this.partsPanel && this.state !== "error";
       this.renderer.draw(displayT);
       this.stats.drawMs.push(this.renderer.lastDrawMs);
     }

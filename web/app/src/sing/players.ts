@@ -10,6 +10,7 @@
  */
 import type { Difficulty, PlayerSlot } from "../settings";
 import { PLAYER_LOOKS } from "../theme/geckos";
+import type { LivePitch } from "./pitch-dot";
 
 /** A stretch of sung pitch, already judged against the target note. */
 export interface SungSegment {
@@ -79,6 +80,8 @@ export interface PlayerState {
   score: number | null;
   popups: Popup[];
   mic: MicIndicator;
+  /** The mic's live pitch for the playhead's pitch dot (pitch-dot.ts); null without a mic. */
+  livePitch: LivePitch | null;
   /** Completed lines by chart line index (`Line.chartIndex`): how well each was sung. */
   lineResults: Map<number, LineGrade>;
 }
@@ -114,5 +117,6 @@ export function createPlayers(slots: PlayerSlot[], count: number, trackCount: nu
     popups: [],
     lineResults: new Map(),
     mic: { status: s.mic ? "lost" : "none", level: 0, voice: false, label: "" },
+    livePitch: null,
   }));
 }

@@ -15,11 +15,12 @@
 import { settings } from "../settings";
 import { FONT_SIGN, FONT_TEXT } from "../theme/fonts";
 import { geckoImage, playerLook, shapePath, type PlayerLook } from "../theme/geckos";
-import { capsule, clearGlowCache, dot, drawCapsule, imageGlow, neonText, withAlpha } from "../theme/glow";
+import { capsule, clearGlowCache, dot, drawCapsule, imageGlow, neonText, withAlpha, type Canvas } from "../theme/glow";
 import { LINE_WORDS, lineLevel } from "../theme/ranks";
 import { LANE_SEMITONES, LONG_GAP_MS, LineCursor, type Line, type Note, type SongTimeline, type Track } from "./chart";
 import { Effects } from "./effects";
 import { SongOverview } from "./overview";
+import { dotLanePitch, referenceNote, TOLERANCE, type DotPlace } from "./pitch-dot";
 import type { PlayerState, SungSegment } from "./players";
 
 const POPUP_MS = 1500;
@@ -75,6 +76,31 @@ interface LaneGeom {
   gutter: number;
   /** Mic level: a vertical column of pips right of the gecko (centre x, bottom pip's centre y). */
   meter: { x: number; y: number; r: number; step: number };
+  /** Pitch dot: core radius and its glow sprite (radius `dotR * DOT_GLOW`), made once per layout. */
+  dotR: number;
+  dotGlow: Canvas;
+}
+
+/** The pitch dot's glow radius, in core radii. */
+const DOT_GLOW = 2.8;
+
+/** What the pitch dot showed in the last drawn frame, per lane (tests read it; no allocation). */
+export interface DotState {
+  /** 0: not drawn. */
+  alpha: number;
+  x: number;
+  y: number;
+  /** Core radius (CSS px). */
+  r: number;
+  /** Lane coordinate (as `Note.lanePitch`) of the dot, after clamping. */
+  lane: number;
+  /** -1/1: clamped to the bottom/top edge, 0: inside the lane. */
+  edge: number;
+  /** Start (ms) of the note it is folded to, NaN for none. */
+  refStartMs: number;
+  /** The notes area it must stay in. */
+  top: number;
+  bottom: number;
 }
 
 /** Animated per-lane state (not scoring). */
@@ -125,6 +151,13 @@ export class SingRenderer {
   private layouts = new WeakMap<Line, Map<number, LyricLayout>>();
   private readonly effects = new Effects();
   lastDrawMs = 0;
+  /** Song time of the last drawn frame (tests). */
+  lastT = 0;
+  /** The pitch dots are drawn (setting on, not behind the pause menu); set by the sing screen. */
+  showDots = true;
+  /** Per lane, what its pitch dot showed in the last frame (tests). */
+  readonly dots: DotState[];
+  private readonly place: DotPlace = { lane: 0, edge: 0, shift: NaN };
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -136,6 +169,7 @@ export class SingRenderer {
     this.ctx = canvas.getContext("2d", { alpha: true })!;
     this.cursors = timeline.tracks.map((t) => new LineCursor(t.lines));
     this.overview = new SongOverview(timeline, players, songStartMs, songEndMs);
+    this.dots = players.map(() => ({ alpha: 0, x: 0, y: 0, r: 0, lane: 0, edge: 0, refStartMs: NaN, top: 0, bottom: 0 }));
     this.fx = players.map(() => ({
       shownScore: 0,
       scorePulse: 0,
@@ -255,7 +289,12 @@ export class SingRenderer {
       const step = r * 2 + Math.max(3 * this.u, r * 0.9);
       const meter = { x: gecko.x + gw + 10 * this.u + r, y: rect.y + rect.h / 2 + 2 * step, r, step };
       const scoreAt = { x: meter.x + r + 90 * this.u, y: rect.y + rect.h / 2 };
-      return { player, look: playerLook(player.slot), rect, notes, gecko, scoreAt, scrim, gutter, meter };
+      // Pitch dot: small next to a tube (its core a bit over half the tube's height), so the
+      // playhead line stays visible above and below it.
+      const semi = notes.h / (LANE_SEMITONES + 1);
+      const dotR = Math.max(4, 4.5 * u, Math.min(9 * u, Math.max(10 * u, semi * 1.2) * 0.28));
+      const dotGlow = dot(player.color, dotR * DOT_GLOW, this.dpr, false);
+      return { player, look: playerLook(player.slot), rect, notes, gecko, scoreAt, scrim, gutter, meter, dotR, dotGlow };
     });
     this.prewarm();
   }
@@ -300,6 +339,7 @@ export class SingRenderer {
 
   draw(t: number): void {
     const t0 = performance.now();
+    this.lastT = t;
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.w, this.h);
     const lineIdx = this.cursors.map((c) => c.at(t));
@@ -393,6 +433,73 @@ export class SingRenderer {
     ctx.fillStyle = "rgba(244, 238, 255, 0.95)";
     ctx.fillRect(cx - 1.25 * u, rect.y + 6 * u, 2.5 * u, rect.h - 12 * u);
     ctx.globalAlpha = 1;
+
+    this.drawPitchDot(lane, track!, line, cx, yOf, t, now, level);
+  }
+
+  /**
+   * The live pitch dot on the playhead (sing/pitch-dot.ts): the player's colour, at the
+   * pitch sung right now, folded to the note the scorer would judge it against.
+   */
+  private drawPitchDot(lane: LaneGeom, track: Track, line: Line, cx: number, yOf: (p: number) => number, t: number, now: number, level: string): void {
+    const i = this.lanes.indexOf(lane);
+    const out = this.dots[i];
+    out.alpha = 0;
+    const live = lane.player.livePitch;
+    if (!live) return;
+    live.update(now);
+    if (!this.showDots || live.alpha <= 0.01) return;
+    const ref = referenceNote(track, t);
+    const p = dotLanePitch(live.value, ref, line, TOLERANCE[lane.player.difficulty], live.shift, this.place);
+    live.shift = p.shift;
+    const ctx = this.ctx;
+    const u = this.h / 1080;
+    const r = lane.dotR;
+    const y = yOf(p.lane);
+    // Clamped to the lane's edge: dimmer, with a small arrowhead pointing out of the lane.
+    const a = live.alpha * (p.edge ? 0.6 : 1);
+    if (level !== "off") {
+      const R = r * DOT_GLOW;
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = a * (level === "full" ? 1 : 0.6);
+      ctx.drawImage(lane.dotGlow, cx - R, y - R, 2 * R, 2 * R);
+      ctx.globalCompositeOperation = "source-over";
+    }
+    ctx.globalAlpha = a;
+    ctx.beginPath();
+    ctx.arc(cx, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = lane.player.color;
+    ctx.fill();
+    ctx.strokeStyle = C.outline;
+    ctx.lineWidth = Math.max(1, 1.2 * u);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, y, r * 0.42, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    if (p.edge) {
+      // Small and close to the rim, so it stays inside the lane's padding.
+      const k = r * 0.6;
+      const tip = y - p.edge * (r + k);
+      const base = y - p.edge * (r - k * 0.2);
+      ctx.beginPath();
+      ctx.moveTo(cx, tip);
+      ctx.lineTo(cx - k, base);
+      ctx.lineTo(cx + k, base);
+      ctx.closePath();
+      ctx.fillStyle = lane.player.color;
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    out.alpha = a;
+    out.x = cx;
+    out.y = y;
+    out.r = r;
+    out.lane = p.lane;
+    out.edge = p.edge;
+    out.refStartMs = ref ? ref.startMs : NaN;
+    out.top = lane.notes.y;
+    out.bottom = lane.notes.y + lane.notes.h;
   }
 
   /** A sung bar; returns its leading end (for the glow trail). */

@@ -190,6 +190,12 @@ const items: Item[] = [
     value: (s) => (s.evenVolume ? "On" : "Off"),
     adjust: () => settings.update({ evenVolume: !settings.value.evenVolume }),
   },
+  {
+    label: "Pitch dot",
+    help: "A small dot on each lane's time line shows the pitch you are singing right now, also before a line starts, so you can find your first note.",
+    value: (s) => (s.pitchDot ? "On" : "Off"),
+    adjust: () => settings.update({ pitchDot: !settings.value.pitchDot }),
+  },
   MICS_ITEM,
   ...LOOK_ITEMS,
   ...QUEUE_ITEMS,

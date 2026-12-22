@@ -962,9 +962,11 @@ const perfectSingers = (players = [0, 1, 2, 3]) => `(() => {
     if (!${JSON.stringify(players)}.includes(i)) return;
     const notes = s.timeline.tracks[p.track].lines.flatMap((l) => l.notes);
     let last = s.engine.songTimeMs(); let k = 0;
+    const live = p.livePitch ? new p.livePitch.constructor(80) : null; p.livePitch = live;
     p.pitchSource = { drain() { const now = s.engine.songTimeMs(); const out = [];
       for (let t = last + 10; t <= now; t += 10) { while (k < notes.length && notes[k].endMs <= t) k++;
-        const n = notes[k] && notes[k].startMs <= t ? notes[k] : null; out.push({ songMs: t, midi: n ? n.pitch + 60 + (i === 1 ? 1 : 0) : null, level: n ? 0.1 : 0.0005 }); }
+        const n = notes[k] && notes[k].startMs <= t ? notes[k] : null; out.push({ songMs: t, midi: n ? n.pitch + 60 + (i === 1 ? 1 : 0) : null, level: n ? 0.1 : 0.0005 });
+        live?.push(n ? n.pitch + 60 + (i === 1 ? 1 : 0) : null, n ? 0.1 : 0.0005, performance.now()); }
       last = Math.max(last, now); return out; } };
   });
 })()`;

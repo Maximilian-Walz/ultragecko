@@ -269,8 +269,8 @@ A gamepad source only needs to call `dispatch()` with the same actions.
 - **Settings** (`screens/settings.ts`), in groups: *Library* (song folder: Enter opens the
   native dialog and switches at once; song count or scan progress; Rescan now), *Game* (A/V
   offset, 5 ms steps, Shift for 1 ms; preview volume; even out song volume, with "Measuring
-  loudness: 312 of 1,339" in its help (and the song count's) while the server measures; link
-  to microphones & players, where the number of players is set), *Look & sound* (effects, interface sounds, encouraging lines),
+  loudness: 312 of 1,339" in its help (and the song count's) while the server measures; pitch
+  dot on/off, see "Pitch dot"; link to microphones & players, where the number of players is set), *Look & sound* (effects, interface sounds, encouraging lines),
   *Party queue* (song queue on/off, auto-advance, songs per guest), *Advanced* (check for
   updates, preview results, preview sounds). The list scrolls; the focused row's help is shown beside it.
   Changing the folder tells song select to drop its list, search and origin filter.
@@ -410,6 +410,7 @@ Effects (setting *Effects*: off / subtle / full):
 | Spark burst / light ring at the popup | sing lanes | no | ring for level 8 | burst for 8, ring for 7 |
 | Line popup sign flickers on | sing | no | no | yes |
 | Glow head / trail on the live sung pitch | sing | no | head | head + trail |
+| Glow around the pitch dot on the playhead (the dot itself is always drawn) | sing lanes | no | softer | yes |
 | Golden-note star twinkles | sing | no | no | yes |
 | Ticking score counters | sing gutter | jumps | yes | yes |
 | Title sign strikes on (unlit tubes → full glow), switches off at the hand-over | sing title card | no (lit, fades) | shorter | yes |
@@ -419,7 +420,7 @@ Effects (setting *Effects*: off / subtle / full):
 | Tank light drift | song select | static | static | yes |
 
 Effects never cover the lyrics (canvas effects are clipped above the lyric panels).
-`node shell/e2e/sing-perf.mts --library DIR [--effects full|subtle|off]` (after
+`node shell/e2e/sing-perf.mts --library DIR [--effects full|subtle|off] [--pitch-dot on|off]` (after
 `pnpm --dir shell build`) measures the sing screen's frame interval and draw time with
 four players and a synthetic perfect singer.
 
@@ -610,6 +611,7 @@ See `docs/mic-timing.md` for clocks, latency and calibration.
   unchanged. `pnpm sing-e2e --library DIR --display` measures cursor-to-fill gap and row
   stability for local and phone mics with a sine and a voice-like singer (vibrato, scoops,
   breath noise).
+- `sing/pitch-dot.ts`: the **pitch dot**, see below.
 - `sing/renderer.ts`: sung pitch over the target notes: hits as lit tubes in the
   player's colour (golden: white-hot core in an amber halo), misses as thin hollow
   outlines (hit vs miss differ by brightness and fill, not only colour). Lanes are light,
@@ -625,6 +627,71 @@ See `docs/mic-timing.md` for clocks, latency and calibration.
   each lane is twice as tall and its line is drawn across half the width.
 - The shell grants microphone access (`media`, audio only) to the game's own origin and
   nothing else (`shell/src/main.ts`).
+
+### Pitch dot
+
+A small glowing dot in the player's colour on each lane's playhead, at the pitch the
+player sings right now (Settings → Game → *Pitch dot*, default On), so singers can find
+their starting tone during an intro or a break and see their voice go up and down. Code:
+`sing/pitch-dot.ts` (pure, unit-tested in `web/app/test/pitch-dot.test.ts`), drawn by
+`renderer.ts` (`drawPitchDot`), fed in `screens/sing.ts` (`followLivePitch`).
+
+- **When**: whenever the player's mic delivers a voiced frame above the silence level, from
+  the moment the lanes show (under the title card, before playback starts, intros, breaks,
+  between lines, during notes, practice runs, restarts, quick pause with Space). Hidden
+  behind the pause menu and the duet parts panel, and when the setting is Off.
+- **Size**: core radius 28 % of a tube's height, at least 4.5 and at most 9 reference px
+  (≈ 7 px at 1080p with one player, ≈ 6 px in the 2×2 grid; 4 px minimum), a dark rim and a
+  white centre; the glow sprite (2.8 core radii, made once per layout) follows the Effects
+  setting (full / softer / none). The white playhead line stays visible above and below it.
+- **Reference note** (what the dot is folded to): the pitched note (normal or golden) under
+  the playhead, else the player's next pitched note: during intros, breaks and between lines
+  it is placed against the first note to come, so you can pre-tune to it; a note of the next
+  line is placed in the shown line's window. Freestyle and rap notes are never the
+  reference (they score no pitch). Each player uses their own voice's notes (duets).
+- **Folding and the tube**: the pitch is moved by octaves to the one nearest the reference
+  (0.5 semitone hysteresis at ±6, so it does not flip between top and bottom), like the
+  scorer, which ignores the octave and rounds to the nearest semitone. Every pitch the
+  player's difficulty accepts (|Δ| < tolerance + 0.5: Easy ±2.5, Medium ±1.5, Hard ±0.5
+  semitones) is drawn inside the tube (within ±0.4 semitone of its centre; the tube is ±0.6),
+  so the dot is on the tube exactly when the note would score; a rejected pitch starts just
+  outside it (±0.75) and blends back to its true distance over the next semitone, beyond
+  that it is drawn at its true distance. Continuous, not snapped to semitones: slides and
+  vibrato show. The dot may go up to 1.1 semitones past the window's outermost rows (into
+  the lane's padding, so a rejected pitch next to a note at the edge still shows off its
+  tube); further out it is clamped there, drawn dimmer with a small arrowhead pointing out.
+- **Smoothing**: each voiced frame is first moved by octaves next to the previous one (a
+  detector octave error then changes nothing), then a median of the last 3 frames (≈ 30 ms
+  at the 10 ms hop) drops single-frame outliers, then a one-pole filter with τ = 35 ms, run
+  per drawn frame, glides to it (63 % in 35 ms, 95 % in ~105 ms). A tone after ≥ 250 ms
+  without voice starts where it is (no glide from the last one). Shown after the first
+  voiced frame (30 ms fade in); hidden after 4 unvoiced frames in a row (≈ 40 ms of silence)
+  or when no voiced frame arrived for 80 ms (local) / 200 ms (phones), fading out in 80 ms.
+- **Phones**: frames arrive in ~50 ms batches; the filter turns each batch's step into a
+  glide, the 200 ms hold bridges batches and Wi-Fi jitter, and the dot fades out when they
+  stop (disconnects).
+- **Live, not scored, so it can lead the fill**: the dot uses the newest frame as it arrives
+  (a manager subscription, arrival time) and compares it with the note under the playhead
+  *now*, with no latency offset and no scoring delay. The scorer and the sung bars
+  (`sung-display.ts`) put the same frame at its compensated song time, capture time minus
+  the mic's latency offset (speaker/TV delay, unreported buffering; docs/mic-timing.md),
+  which is earlier than the playhead by that offset plus the frame's delivery delay. So at
+  a note change the dot already judges the voice against the new note while the fill still
+  credits it to the previous one: the dot leads the fill by the mic latency (with a 150 ms
+  offset, the dot lands on a new tube up to ~150 ms before the fill starts there). Singers
+  who hear the music late (the reason for the offset) also reach each note that much after
+  the playhead, so the dot shows when they really arrive; scoring is unaffected. It never
+  changes scoring, the sung fill or the level pips.
+- **Cost**: no allocation per frame (a fixed 3-frame median buffer, a reused placement
+  object, the glow sprite cached per lane); sing-perf (4 players, 1080p, full effects):
+  canvas draw p50 0.6 → 0.7 ms, p99 1.1 → 1.2 ms, frame intervals unchanged
+  (16.7 / 16.8 / 16.8 ms p50 / p95 / p99), `--pitch-dot off` to compare.
+- **Checks**: `pnpm sing-e2e` hums in the intro fixture (dot on the waiting playhead at
+  the hum folded to the first note, gone in silence, Off hides it, hidden behind the pause
+  menu), and samples every frame of the 4-, 2- and phone 3-player runs: on the playhead,
+  inside the lane, small, folded to the sounding note, on the tube when the scorer accepts
+  the singing (perfect on Hard, a semitone sharp on Medium / Easy) and off it when it does
+  not (a semitone sharp on Hard).
 
 ## Verification tools
 
@@ -648,7 +715,7 @@ hooks.
   worklet's stream timestamps, re-anchored after an input gap (`web/pitch/test`), and in `web/app/test` the calibration maths, the song timeline,
   settings sanitising, migration and the settings store (no save before a successful load,
   serialised saves), the preview start, the line-quality mapping of the song overview and
-  results strip, phone pruning and the ordering of queue commands; in `shell/test` the
+  results strip, phone pruning, the ordering of queue commands and the pitch dot (reference note, octave folding, tolerance mapping, smoothing); in `shell/test` the
   update check (version precedence, newest release, the daily cache, offline and errors →
   nothing). `web/app/test/setup.ts` lets Node load the app's extensionless imports. The scoring wasm has its own tests
   (`pnpm --dir web/game-wasm test`, after `pnpm wasm`).
@@ -698,7 +765,7 @@ hooks.
 - `pnpm sing-e2e` (`shell/e2e/sing-e2e.mts`): sings a song with a synthesized singer
   through fake microphones (local: Chromium's fake capture device with a stereo WAV; phone:
   a headless Chromium on the phone page through the server relay) and checks scores,
-  calibration, seeking/practice, finish song, duet parts, highscores, and that scoring and
+  calibration, seeking/practice, finish song, duet parts, highscores, the pitch dot, and that scoring and
   the end of the song keep going while the window is hidden. Playback is aligned to marker
   tones in the recordings, measured in audio context time; each run also reports where the
   sung tones start against their notes (≈0 ms when aligned). The suite plays an inaudible

@@ -82,6 +82,8 @@ export interface Settings {
    * loudness, from the server's measurement (playback/loudness.ts). Applies from the next song.
    */
   evenVolume: boolean;
+  /** A small dot on each lane's playhead at the pitch sung right now (sing/pitch-dot.ts). */
+  pitchDot: boolean;
   /** Always four slots; the first `players` are in the game. */
   slots: PlayerSlot[];
   mics: Record<string, MicSettings>;
@@ -113,6 +115,7 @@ export const defaults: Settings = {
   previewVolume: 0.7,
   previewMuted: false,
   evenVolume: true,
+  pitchDot: true,
   slots: [1, 2, 3, 4].map((n) => ({ name: `Player ${n}`, mic: null, difficulty: "medium" as Difficulty })),
   mics: {},
   micChannels: {},
@@ -182,6 +185,7 @@ export function sanitize(raw: Record<string, unknown>): Settings {
     previewVolume: clamp(num(raw.previewVolume, defaults.previewVolume), 0, 1),
     previewMuted: raw.previewMuted === true,
     evenVolume: typeof raw.evenVolume === "boolean" ? raw.evenVolume : defaults.evenVolume,
+    pitchDot: typeof raw.pitchDot === "boolean" ? raw.pitchDot : defaults.pitchDot,
     slots: sanitizeSlots(raw.slots),
     mics: sanitizeMics(raw.mics),
     micChannels: Object.fromEntries(
