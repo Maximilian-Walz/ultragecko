@@ -166,7 +166,8 @@ function installUpdateNote(select: SongSelectScreen): void {
 
 /**
  * Start splash: the large wordmark strikes on over the song select, holds, and switches
- * off in place while the toolbar's wordmark strikes on (no movement; style.css .intro).
+ * off in place while the toolbar's wordmark strikes on (no movement; styles/wordmark.css
+ * .intro).
  * Purely decorative: input works from the first frame, nothing waits for it.
  */
 function introWordmark(): void {
@@ -181,7 +182,7 @@ function introWordmark(): void {
     h("div", "intro-sign wordmark", h("span", "wm-ultra", "ultra"), h("span", "wm-gecko", "gecko")),
   );
   document.body.append(el);
-  // Timings as in style.css (.intro: --strike, --hold-until + the fade).
+  // Timings as in styles/wordmark.css (.intro: --strike, --hold-until + the fade).
   const strikeMs = fx === "full" ? 250 : 100;
   const endMs = fx === "full" ? 2000 + 700 : 1100 + 450;
   // The sign buzzing on, in step with the flicker (the "connect" sound; interface sounds apply).

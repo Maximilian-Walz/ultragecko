@@ -568,7 +568,7 @@ export class SingScreen implements Screen {
   }
 
   /**
-   * The neon "connect" buzz as the title sign strikes on (style.css `tube-strike`: the
+   * The neon "connect" buzz as the title sign strikes on (styles/sing.css `tube-strike`: the
    * first strike is at delay + 22 % of the duration; the ping lands on the final lit
    * step). Interface sounds are otherwise blocked on this screen (the mics would hear
    * them); this one plays only while no note is near: before playback, or with the next
@@ -655,7 +655,7 @@ export class SingScreen implements Screen {
 
   /**
    * The big title card switches off where it is (its sign goes dark, then it fades) and a
-   * small label fades in at its own place above the lanes (style.css).
+   * small label fades in at its own place above the lanes (styles/sing.css).
    */
   private fadeOutCard(): void {
     const card = this.titleCard;

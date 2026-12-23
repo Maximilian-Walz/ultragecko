@@ -1,0 +1,168 @@
+/* ---------------------------------------------------------------- the neon wordmark */
+
+.wordmark {
+  font-family: var(--font-sign);
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.wm-ultra {
+  --lit-color: #ffd4f6;
+  --lit-glow: 0 0 0.08em #fff, 0 0 0.25em var(--pink), 0 0 0.6em var(--pink), 0 0 1.2em rgba(255, 79, 216, 0.5);
+}
+
+.wm-gecko {
+  --lit-color: #d2fdff;
+  --lit-glow: 0 0 0.08em #fff, 0 0 0.25em var(--cyan), 0 0 0.6em var(--cyan), 0 0 1.2em rgba(63, 242, 255, 0.5);
+}
+
+.wm-ultra,
+.wm-gecko {
+  color: var(--lit-color);
+  text-shadow: var(--lit-glow);
+  -webkit-text-stroke: 2px transparent;
+  paint-order: stroke fill;
+}
+
+.fx-full .brand .wm-gecko,
+.fx-subtle .brand .wm-gecko {
+  animation: sign-on 1.6s steps(1) 1.1s backwards;
+}
+
+.fx-full .brand .wm-ultra,
+.fx-subtle .brand .wm-ultra {
+  animation: sign-on 1.3s steps(1) 0.9s backwards;
+}
+
+/* A neon tube switching on: unlit glass tubes, a few stutters, lit. Every lit step carries
+   its full glow (never lit without it); uses the element's --lit-color / --lit-glow. */
+@keyframes sign-on {
+  0%,
+  18%,
+  36% {
+    color: var(--tube-off);
+    -webkit-text-stroke-color: var(--tube-off-edge);
+    text-shadow: none;
+  }
+  12%,
+  30%,
+  48%,
+  100% {
+    color: var(--lit-color);
+    -webkit-text-stroke-color: transparent;
+    text-shadow: var(--lit-glow);
+  }
+}
+
+/* Start (main.ts): a splash that hands over without movement. The large centred sign
+   strikes on (in step with the "connect" buzz), holds, then switches off in place while
+   the dark glass fades and the song select shows; the small toolbar wordmark, unlit glass
+   until then, strikes on at its own position. Nothing moves or scales. Any key or click
+   ends it at once (.intro-done). Subtle effects: shorter; off: no splash. */
+.intro {
+  --strike: 0.25s;
+  --hold-until: 2s;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: radial-gradient(60rem 30rem at 50% 50%, rgba(11, 6, 22, 0.96), rgba(11, 6, 22, 0.86));
+  animation: intro-out 0.7s ease-in var(--hold-until) forwards;
+}
+
+.intro-sign {
+  font-size: 9rem;
+}
+
+.intro-sign .wm-ultra,
+.intro-sign .wm-gecko {
+  animation:
+    intro-strike 0.5s steps(1) var(--strike) backwards,
+    intro-off 0.45s steps(1) var(--hold-until) forwards;
+}
+
+.fx-subtle .intro {
+  --strike: 0.1s;
+  --hold-until: 1.1s;
+  animation-duration: 0.45s;
+}
+
+/* The toolbar wordmark strikes on as the splash switches off (unlit glass before). */
+.fx-full .brand .wm-ultra,
+.fx-subtle .brand .wm-ultra {
+  animation-delay: 2.1s;
+}
+
+.fx-full .brand .wm-gecko,
+.fx-subtle .brand .wm-gecko {
+  animation-delay: 2.25s;
+}
+
+.fx-subtle .brand .wm-ultra {
+  animation-delay: 1.15s;
+}
+
+.fx-subtle .brand .wm-gecko {
+  animation-delay: 1.25s;
+}
+
+/* Skipped (or no splash): the toolbar wordmark is simply lit. */
+.intro-done .brand .wm-ultra,
+.intro-done .brand .wm-gecko {
+  animation: none;
+}
+
+/* On, off, on, off, on: the same flicker as the "connect" buzz (0, .06, .09, .17, .2 s). */
+@keyframes intro-strike {
+  0% {
+    color: var(--tube-off);
+    -webkit-text-stroke-color: var(--tube-off-edge);
+    text-shadow: none;
+  }
+  1%,
+  18%,
+  40%,
+  100% {
+    color: var(--lit-color);
+    -webkit-text-stroke-color: transparent;
+    text-shadow: var(--lit-glow);
+  }
+  12%,
+  34% {
+    color: var(--tube-off);
+    -webkit-text-stroke-color: var(--tube-off-edge);
+    text-shadow: none;
+  }
+}
+
+/* Switching off: a last stutter, then dark glass that fades with the splash. */
+@keyframes intro-off {
+  0%,
+  30%,
+  52% {
+    color: var(--lit-color);
+    -webkit-text-stroke-color: transparent;
+    text-shadow: var(--lit-glow);
+  }
+  20%,
+  42%,
+  64% {
+    color: var(--tube-off);
+    -webkit-text-stroke-color: var(--tube-off-edge);
+    text-shadow: none;
+  }
+  100% {
+    color: var(--tube-off);
+    -webkit-text-stroke-color: rgba(234, 226, 255, 0.2);
+    text-shadow: none;
+  }
+}
+
+@keyframes intro-out {
+  to {
+    opacity: 0;
+  }
+}

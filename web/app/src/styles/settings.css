@@ -1,0 +1,133 @@
+/* ---------------------------------------------------------------- settings */
+
+.settings {
+  justify-content: flex-start;
+  padding-top: 3.2rem;
+}
+
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  width: min(96rem, 94vw);
+  display: grid;
+  grid-template-columns: minmax(0, 58rem) minmax(0, 1fr);
+  gap: 3rem;
+}
+
+.settings-list {
+  list-style: none;
+  margin: 0;
+  padding: 0.4rem 0.6rem 2rem;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.settings-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.7rem 1.2rem 0.7rem 1.5rem;
+  border-radius: 0.7rem;
+  background: linear-gradient(180deg, var(--glass-2), var(--glass));
+  border: 1.5px solid var(--edge);
+  box-shadow: inset 0 1px 0 var(--rim);
+  font-size: 1.45rem;
+  cursor: pointer;
+}
+
+/* A group heading above the group's first row. */
+.settings-row.first {
+  margin-top: 2.6rem;
+}
+
+.settings-row.first:first-child {
+  margin-top: 2.2rem;
+}
+
+.settings-row.first::before {
+  content: attr(data-group);
+  position: absolute;
+  left: 0.2rem;
+  top: -2.1rem;
+  font-size: 1rem;
+  font-weight: 750;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--kicker);
+}
+
+.settings-row.focused {
+  border-color: var(--cyan);
+  background: rgba(63, 242, 255, 0.07);
+  box-shadow: var(--tube);
+}
+
+.settings-label {
+  font-weight: 650;
+}
+
+.settings-row.focused .settings-label {
+  color: #e6feff;
+}
+
+.settings-value {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.value-text {
+  min-width: 8rem;
+  text-align: center;
+}
+
+.settings-row.focused .value-text {
+  color: var(--cyan);
+  text-shadow: 0 0 0.5rem rgba(63, 242, 255, 0.6);
+}
+
+.arrow {
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--edge);
+  background: rgba(7, 3, 16, 0.5);
+  color: var(--text-2);
+  font: 700 1.5rem var(--font);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.focused > .settings-value > .arrow,
+.focused .arrow {
+  border-color: rgba(63, 242, 255, 0.5);
+  color: var(--cyan);
+}
+
+.settings-side {
+  padding-top: 2.4rem;
+}
+
+.settings-help {
+  font-size: 1.45rem;
+  line-height: 1.5;
+  color: var(--text-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* Rows that open something or only show a value: no ‹ › to adjust. */
+.settings-row.fixed .arrow {
+  visibility: hidden;
+}
+
+.settings > .key-hint {
+  flex: none;
+}

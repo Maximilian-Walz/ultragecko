@@ -1,0 +1,39 @@
+/* ---------------------------------------------------------------- song select: highscores */
+
+.detail-scores {
+  padding: 0.7rem 1rem;
+  border-radius: 0.7rem;
+  background: var(--glass);
+  border: 1px solid var(--edge);
+}
+
+.detail-scores-title {
+  font-size: 0.9rem;
+  color: var(--kicker);
+  margin-bottom: 0.3rem;
+}
+
+.detail-scores ol {
+  margin: 0;
+  padding-left: 1.4rem;
+  font-size: 1.1rem;
+  color: var(--text-3);
+}
+
+.detail-scores li span {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.detail-scores li small {
+  margin-left: 0.6rem;
+  font-size: 0.9rem;
+}
+
+.detail-scores li b {
+  float: right;
+  color: var(--text);
+  font-family: var(--font);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

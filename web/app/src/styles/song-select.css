@@ -1,0 +1,948 @@
+/* ---------------------------------------------------------------- song select */
+
+.select {
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(95rem 42rem at 55% -14%, rgba(157, 107, 255, 0.26), transparent 62%),
+    radial-gradient(60rem 30rem at -5% 108%, rgba(34, 214, 138, 0.08), transparent 60%),
+    radial-gradient(55rem 32rem at 104% 104%, rgba(255, 79, 216, 0.08), transparent 60%),
+    linear-gradient(180deg, #140b29, var(--bg) 45%, var(--bg-deep));
+  overflow: hidden;
+}
+
+/* Tank light: slow, soft drifting light (composited transform only). */
+.select::before {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  pointer-events: none;
+  background:
+    radial-gradient(28rem 14rem at 30% 20%, rgba(63, 242, 255, 0.05), transparent 70%),
+    radial-gradient(34rem 18rem at 70% 60%, rgba(157, 107, 255, 0.07), transparent 70%);
+}
+
+.fx-full .select::before {
+  animation: tank-light 26s ease-in-out infinite alternate;
+}
+
+@keyframes tank-light {
+  to {
+    transform: translate3d(6%, 4%, 0) scale(1.06);
+  }
+}
+
+.select > * {
+  position: relative;
+  z-index: 1;
+}
+
+.select-bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  height: 7rem;
+  padding: 0 3rem;
+  flex: none;
+}
+
+.brand {
+  font-size: 2.5rem;
+  margin-right: 1.4rem;
+  line-height: 1;
+}
+
+.tool {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  height: 3.3rem;
+  padding: 0 1.2rem;
+  border-radius: 0.7rem;
+  background: linear-gradient(180deg, var(--glass-2), var(--glass));
+  border: 1.5px solid var(--edge);
+  box-shadow: inset 0 1px 0 var(--rim);
+  font-size: 1.2rem;
+  font-weight: 650;
+  color: var(--text-2);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    color 0.12s,
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+
+.tool-icon {
+  display: inline-flex;
+  width: 1.45rem;
+  height: 1.45rem;
+  flex: none;
+}
+
+.tool-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.tool.quiet {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text-3);
+}
+
+.tool.focused {
+  color: #e6feff;
+  border-color: var(--cyan);
+  background: rgba(63, 242, 255, 0.1);
+  box-shadow: var(--tube);
+  text-shadow: 0 0 0.6rem rgba(63, 242, 255, 0.6);
+}
+
+/* 15rem: with the Filter control's fixed width, the bar keeps room for a five-digit count. */
+.tool.search {
+  min-width: 15rem;
+  color: var(--text);
+  border-radius: 0.9rem;
+}
+
+.tool.search .tool-icon {
+  color: var(--cyan);
+}
+
+.tool.search.empty {
+  color: var(--text-3);
+}
+
+.tool.search.active:not(.focused) {
+  border-color: rgba(63, 242, 255, 0.7);
+  box-shadow: var(--tube-soft);
+}
+
+.tool.search.active .search-text::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1.3rem;
+  margin-left: 2px;
+  vertical-align: -0.2rem;
+  background: var(--cyan);
+  box-shadow: 0 0 0.4rem var(--cyan);
+  animation: blink 1s steps(2) infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Clear (×) inside the search field, only while a search is active. */
+.search-clear {
+  display: none;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+  padding-left: 0.8rem;
+  color: var(--text-3);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.tool.search.active .search-clear {
+  display: flex;
+}
+
+.search-clear-x {
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 0.45rem;
+  background: rgba(255, 79, 216, 0.14);
+  border: 1px solid rgba(255, 79, 216, 0.55);
+  color: #ffc9f3;
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.search-clear:hover .search-clear-x {
+  background: var(--pink);
+  color: #1a0414;
+}
+
+.tool.focused .search-clear {
+  color: inherit;
+}
+
+/* One "Filter" control (duets, tag, who added the song). Idle it reads "Filter"; with
+   filters on it names them ("Filter: Duets · Christmas"), lit like an active search.
+   Its box never changes: a fixed width, the names cut with an ellipsis, so choosing,
+   combining or clearing filters moves nothing in the bar (the song count after it starts
+   at the same place and takes the rest of the row, see .song-count). */
+.filter-anchor {
+  position: relative;
+  display: flex;
+  flex: none;
+  width: 14rem;
+}
+
+.tool.filter {
+  flex: 1;
+  min-width: 0;
+  gap: 0.45rem;
+}
+
+.filter-word {
+  flex: none;
+}
+
+.filter-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-left: -0.45rem; /* ": Duets" follows the word without the icon gap */
+}
+
+.filter-label:empty {
+  display: none;
+}
+
+.tool.filter .tool-icon {
+  color: var(--text-3);
+}
+
+.tool.filter.active {
+  color: var(--text);
+}
+
+.tool.filter.active .tool-icon {
+  color: var(--violet);
+}
+
+.tool.filter.active:not(.focused) {
+  border-color: color-mix(in srgb, var(--violet) 75%, transparent);
+  box-shadow: 0 0 0.5rem color-mix(in srgb, var(--violet) 40%, transparent);
+}
+
+/* The panel: the glass card of the pause menu, anchored under the control, over the list
+   (which changes live behind it). */
+.select-bar {
+  z-index: 3;
+}
+
+.filter-panel {
+  position: absolute;
+  top: calc(100% + 0.8rem);
+  left: 0;
+  width: 34rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem;
+  border-radius: 1.1rem;
+  /* Opaque: covers and titles behind it must not show through the choices. */
+  background: linear-gradient(180deg, #281a4a, #140c28);
+  border: 1px solid var(--edge);
+  box-shadow:
+    inset 0 1px 0 var(--rim),
+    0 2rem 5rem rgba(0, 0, 0, 0.6);
+}
+
+.filter-panel[hidden] {
+  display: none;
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  height: 3.6rem;
+  padding: 0 0.6rem 0 1.2rem;
+  border-radius: 0.7rem;
+  border: 1.5px solid transparent;
+  font-size: 1.25rem;
+  font-weight: 650;
+  color: var(--text-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.filter-row.focused {
+  color: #e6feff;
+  border-color: var(--cyan);
+  background: rgba(63, 242, 255, 0.07);
+  box-shadow: var(--tube);
+}
+
+.filter-row-label {
+  flex: none;
+  width: 8.5rem;
+  color: var(--text-3);
+  font-weight: 600;
+}
+
+.filter-row.focused .filter-row-label {
+  color: var(--text-2);
+}
+
+.filter-choice {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.filter-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+
+.filter-row.set .filter-value {
+  color: var(--text);
+}
+
+.filter-row .arrow {
+  flex: none;
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.filter-row .arrow:hover {
+  color: var(--text);
+  background: var(--glass-2);
+}
+
+.filter-row.focused .arrow {
+  color: var(--cyan);
+}
+
+.filter-row.clear {
+  justify-content: center;
+  margin-top: 0.3rem;
+}
+
+.filter-row.clear.disabled {
+  color: var(--text-3);
+  opacity: 0.6;
+}
+
+/* Preview sound toggle: an unlit tube while muted. */
+.tool.preview-toggle.off:not(.focused) {
+  color: var(--text-3);
+  border-style: dashed;
+  background: transparent;
+}
+
+.tool.shake {
+  animation: tool-shake 0.35s;
+}
+
+@keyframes tool-shake {
+  25% {
+    transform: translateX(-0.4rem);
+  }
+  75% {
+    transform: translateX(0.4rem);
+  }
+}
+
+/* The count fills the rest of the row (no spacer): its box stays put however many digits
+   it shows (tabular), and an empty count (loading) keeps its place too. */
+.song-count {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: 1.15rem;
+  margin-left: 0.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.select-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 34rem;
+  /* The row never grows with the details column, so the key hints stay on screen. */
+  grid-template-rows: minmax(0, 1fr);
+  gap: 3rem;
+  padding: 0 3rem 0 2rem;
+}
+
+.grid-wrap {
+  position: relative;
+  min-height: 0;
+}
+
+.grid-scroller {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 1rem;
+  scrollbar-width: none;
+}
+
+.grid-inner {
+  position: relative;
+}
+
+.grid-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4rem;
+  text-align: center;
+  font-size: 1.6rem;
+  color: var(--text-2);
+}
+
+.grid-message[hidden] {
+  display: none;
+}
+
+.tile {
+  position: absolute;
+  top: 0;
+  left: 0;
+  cursor: pointer;
+}
+
+.tile-art {
+  position: relative;
+  border-radius: 0.7rem;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 0.8rem 1.6rem rgba(3, 1, 10, 0.5);
+  transition:
+    transform 0.14s ease-out,
+    box-shadow 0.14s;
+}
+
+/* Glass: a faint reflection across every cover. */
+.tile-art::after,
+.detail-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(128deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.02) 32%, transparent 33%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  border-radius: inherit;
+}
+
+.tile-art.loading {
+  background: linear-gradient(110deg, var(--surface) 40%, var(--surface-2) 50%, var(--surface) 60%);
+}
+
+.tile-art img,
+.detail-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.has-img img {
+  opacity: 1;
+}
+
+.tile.focused .tile-art {
+  transform: scale(1.06);
+  box-shadow:
+    0 0 0 0.2rem var(--cyan),
+    0 0 1rem 0.15rem rgba(63, 242, 255, 0.45),
+    0 0 2.6rem rgba(63, 242, 255, 0.2),
+    0 1.2rem 3rem rgba(0, 0, 0, 0.6);
+  z-index: 1;
+}
+
+.tile.focused {
+  z-index: 2;
+}
+
+.tile-title,
+.tile-artist {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 0 0.2rem;
+}
+
+.tile-title {
+  margin-top: 0.9rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.tile-artist {
+  margin-top: 0.2rem;
+  font-size: 1.1rem;
+  color: var(--text-2);
+}
+
+/* Song tags ("Duet", "Live", "Spanish", "3:12"): small quiet chips in the key-cap look
+   (borderless, dim violet), one row that never wraps; a set too long for its room ends in
+   an ellipsis (the chip row's title attribute has them all). */
+.tags {
+  display: inline-flex;
+  gap: 0.3em;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  vertical-align: 0.1em;
+}
+
+.tag {
+  flex: none;
+  box-sizing: border-box;
+  height: 1.42em;
+  padding: 0 0.42em;
+  border-radius: 0.3em;
+  background: rgba(160, 130, 240, 0.12);
+  color: rgba(214, 204, 240, 0.66);
+  font: 600 0.78em/1.42 var(--font);
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The last chip that does not fit is cut with an ellipsis instead of being hidden whole. */
+.tag:last-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* On the tile: "Artist  Duet  Live". The chips keep their room (up to 60 %, so a short
+   chip such as "Duet" is never cut); a long artist name is cut instead. */
+.tile-artist.has-tags {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.tile-artist-name {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 3em;
+}
+
+.tile-tags {
+  flex: 0 0 auto;
+  max-width: 60%;
+  font-size: 1.05rem;
+}
+
+.tile.focused .tile-title {
+  color: #dcfeff;
+  text-shadow: 0 0 0.6rem rgba(63, 242, 255, 0.7);
+}
+
+/* Generated cover art: the initials as a neon sign on dark glass. */
+.art-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 50% 45%, hsl(var(--h) 70% 30% / 0.45), transparent 65%),
+    linear-gradient(160deg, #1a0f33, #0c0619);
+  color: hsl(var(--h) 100% 88%);
+  font-family: var(--font-sign);
+  font-size: 3.8rem;
+  text-shadow:
+    0 0 0.1em #fff,
+    0 0 0.3em hsl(var(--h) 100% 60%),
+    0 0 0.8em hsl(var(--h) 100% 55% / 0.6);
+}
+
+.detail-art .art-placeholder {
+  font-size: 9rem;
+}
+
+.unplayable img,
+.unplayable .art-placeholder {
+  filter: grayscale(1) brightness(0.4);
+}
+
+.tile-blocked {
+  position: absolute;
+  left: 0.7rem;
+  bottom: 0.7rem;
+  z-index: 1;
+}
+
+/* Tags: small rectangular neon-outlined labels (no pills). */
+.tile-blocked span,
+.badge {
+  display: inline-block;
+  padding: 0.22rem 0.55rem;
+  border-radius: 0.3rem;
+  font-size: 0.9rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tile-blocked span {
+  background: rgba(20, 4, 14, 0.85);
+  border: 1.5px solid var(--danger);
+  color: #ffc2cf;
+  box-shadow: 0 0 0.5rem rgba(255, 92, 122, 0.45);
+}
+
+.tile.shake .tile-art {
+  animation: shake 0.35s;
+}
+
+@keyframes shake {
+  25% {
+    transform: translateX(-0.5rem) scale(1.06);
+  }
+  75% {
+    transform: translateX(0.5rem) scale(1.06);
+  }
+}
+
+/* Random song: the highlight hops over tiles, then the pick lands with a small pop. */
+.tile.shuffle-hop .tile-art {
+  transform: scale(1.04);
+  box-shadow:
+    0 0 0 0.2rem var(--pink),
+    0 0 1.2rem rgba(255, 79, 216, 0.55);
+  transition: none;
+}
+
+.tile.landed .tile-art {
+  animation: landed 0.32s ease-out;
+}
+
+@keyframes landed {
+  40% {
+    transform: scale(1.13);
+  }
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding-top: 1rem;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.detail-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  max-height: 50vh;
+  border-radius: 1rem;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--edge-2),
+    0 0 2.4rem rgba(157, 107, 255, 0.28),
+    0 1.5rem 4rem rgba(0, 0, 0, 0.55);
+  margin-bottom: 0.7rem;
+  /* The cover gives way when the text below needs the room (long titles, many chips). */
+  flex: 0 1 auto;
+  min-height: 10rem;
+}
+
+.detail > :not(.detail-art) {
+  flex-shrink: 0;
+}
+
+.detail-title {
+  font-family: var(--font-sign);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 2.7rem;
+  line-height: 1.08;
+  color: #fbf6ff;
+  text-shadow: 0 0 0.7rem rgba(157, 107, 255, 0.6);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.detail-artist {
+  font-size: 1.45rem;
+  color: var(--text);
+  font-weight: 650;
+}
+
+.detail-facts {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.chip {
+  padding: 0.2rem 0.55rem;
+  border-radius: 0.3rem;
+  border: 1px solid var(--edge-2);
+  color: var(--text-2);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.chip.accent {
+  color: #ffd4f6;
+  border-color: var(--pink);
+  box-shadow: 0 0 0.45rem rgba(255, 79, 216, 0.35);
+}
+
+.chip.warn {
+  color: var(--amber);
+  border-color: rgba(255, 179, 71, 0.7);
+}
+
+.chip.subtle {
+  border-style: dashed;
+  color: var(--text-3);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* Nothing selected (the search field at start): an empty sleeve with the search icon and
+   how to find a song, in the place and size of a song's details. */
+.detail-idle-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(160, 130, 240, 0.05);
+  box-shadow: inset 0 0 0 2px var(--edge-2);
+  color: var(--text-3);
+}
+
+.detail-idle-art .tool-icon {
+  width: 28%;
+  height: auto;
+  opacity: 0.55;
+}
+
+.detail-idle-art .tool-icon svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.detail-idle-text {
+  font-size: 1.45rem;
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.detail-meta {
+  font-size: 1.05rem;
+  color: var(--text-3);
+}
+
+.detail-action {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  margin-top: 0.5rem;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.sing-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 1rem 0.45rem 0.5rem;
+  border-radius: 0.7rem;
+  border: 2px solid var(--cyan);
+  color: #e6feff;
+  box-shadow: var(--tube);
+  text-shadow: 0 0 0.5rem rgba(63, 242, 255, 0.6);
+}
+
+/* Key caps inside a lit control take its colour. */
+.sing-key kbd {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  box-shadow: none;
+  text-shadow: none;
+}
+
+.preview-on,
+.preview-off {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1rem;
+  font-weight: 750;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.preview-on {
+  color: var(--cyan);
+}
+
+.preview-off {
+  color: var(--text-3);
+}
+
+/* Preview playing: four little tubes like a level meter. */
+.eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 0.18rem;
+  height: 1.2rem;
+}
+
+.eq i {
+  width: 0.28rem;
+  height: 100%;
+  border-radius: 0.2rem;
+  background: var(--cyan);
+  box-shadow: 0 0 0.35rem var(--cyan);
+  transform-origin: bottom;
+  transform: scaleY(0.6);
+}
+
+.fx-full .eq i,
+.fx-subtle .eq i {
+  animation: eq 0.9s ease-in-out infinite alternate;
+}
+
+.eq i:nth-child(2) {
+  animation-delay: -0.3s;
+}
+
+.eq i:nth-child(3) {
+  animation-delay: -0.6s;
+}
+
+.eq i:nth-child(4) {
+  animation-delay: -0.15s;
+}
+
+@keyframes eq {
+  from {
+    transform: scaleY(0.25);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.detail-blocked {
+  margin-top: 0.4rem;
+  padding: 1rem 1.2rem;
+  border-radius: 0.7rem;
+  background: rgba(255, 92, 122, 0.08);
+  border: 1.5px solid rgba(255, 92, 122, 0.6);
+  box-shadow: inset 0 0 1rem rgba(255, 92, 122, 0.12);
+  font-size: 1.15rem;
+  line-height: 1.4;
+}
+
+.detail-blocked strong {
+  color: #ffc2cf;
+  font-size: 1.3rem;
+  text-shadow: 0 0 0.5rem rgba(255, 92, 122, 0.6);
+}
+
+.detail-blocked p {
+  color: var(--text-2);
+  margin-top: 0.3rem;
+  overflow-wrap: anywhere;
+}
+
+/* A fixed height (the hints' line plus padding): the update note (taller by a fraction of
+   a pixel) must not nudge the list above when it appears. */
+.select-foot {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 2rem;
+  height: 4.3rem;
+  padding: 1.2rem 3rem 1.6rem;
+}
+
+.select-hints {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* "Update available: 0.2.0" (Ctrl+U opens the releases page): as quiet as the key hints,
+   with one small unlit-pink tube dot so it can be found when wanted. */
+.update-note {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 1.15rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.update-note[hidden] {
+  display: none;
+}
+
+.update-note::before {
+  content: "";
+  align-self: center;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--pink);
+  box-shadow: 0 0 0.35rem rgba(255, 79, 216, 0.6);
+  opacity: 0.8;
+}
+
+.update-note:hover {
+  color: var(--text-2);
+}

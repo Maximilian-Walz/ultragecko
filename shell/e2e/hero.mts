@@ -1,8 +1,9 @@
 /**
  * README hero image and GitHub social preview, rendered from the game's own pieces: the
- * Tilt Neon wordmark with the game's neon glow (web/app/src/style.css .wm-ultra/.wm-gecko),
- * the four singing gecko sprites (web/app/src/assets/geckos, built from assets/geckos),
- * glass note tubes in the player colours, on the night-violet background.
+ * Tilt Neon wordmark with the game's neon glow (web/app/src/styles/wordmark.css
+ * .wm-ultra/.wm-gecko), the four singing gecko sprites (web/app/src/assets/geckos, built
+ * from assets/geckos), glass note tubes in the player colours, on the night-violet
+ * background.
  *
  *   node shell/e2e/hero.mts        (or: pnpm --dir shell hero)
  *

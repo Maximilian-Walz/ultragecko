@@ -1,0 +1,151 @@
+/*
+ * ultragecko UI, "Glowtank": a blacklight terrarium at night. Deep night violet, neon-tube
+ * light, glass. Sized for a TV across the room: 1rem is 1/67.5 of the viewport height
+ * (16 px at 1080p), so the whole UI scales with the window.
+ *
+ * Classes on <html> (theme/look.ts): fx-off | fx-subtle | fx-full (animations).
+ */
+:root {
+  /* Unlit neon tube: an opaque glass fill painted over its edge (paint-order), so the
+     sign font's overlapping strokes never show as lines inside the letters. */
+  --tube-off: #3c3152;
+  --tube-off-edge: rgba(234, 226, 255, 0.55);
+  --bg: #0b0616;
+  --bg-deep: #07040f;
+  --surface: #160d2b;
+  --surface-2: #20153b;
+  --surface-3: #2b1d4d;
+  /* Glass: translucent violet panels with a lit rim along the top. */
+  --glass: rgba(150, 120, 230, 0.075);
+  --glass-2: rgba(160, 130, 240, 0.13);
+  --edge: rgba(200, 175, 255, 0.15);
+  --edge-2: rgba(210, 190, 255, 0.3);
+  --rim: rgba(255, 255, 255, 0.11);
+  --line: var(--edge);
+  --text: #f6f1ff;
+  --text-2: #cbbfe9;
+  --text-3: #9c8ec4;
+  /* Neon. Cyan is what you can act on (focus); pink is the brand's hot light. */
+  --cyan: #3ff2ff;
+  --cyan-ink: #04121a;
+  --pink: #ff4fd8;
+  --violet: #9d6bff;
+  --amber: #ffb347;
+  --accent: var(--cyan);
+  --accent-ink: var(--cyan-ink);
+  --warn: var(--amber);
+  --danger: #ff5c7a;
+  --gold: #ffc23d;
+  --tube: 0 0 0.55rem rgba(63, 242, 255, 0.55), 0 0 1.4rem rgba(63, 242, 255, 0.22), inset 0 0 0.6rem rgba(63, 242, 255, 0.2);
+  --tube-soft: 0 0 0.5rem rgba(63, 242, 255, 0.35);
+  --radius: 0.8rem;
+  --font: "Atkinson Hyperlegible Next Variable", "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
+  --font-sign: "Tilt Neon", var(--font);
+  /* Group headings and kicker labels. */
+  --kicker: var(--cyan);
+  /* Sing screen song overview (bottom edge; read by sing/overview.ts). */
+  --overview-track: rgba(200, 180, 255, 0.16);
+  --overview-block: rgba(200, 180, 255, 0.26);
+  --overview-block-current: rgba(225, 212, 255, 0.5);
+  --overview-block-done: rgba(160, 140, 210, 0.45);
+  --overview-playhead: #f4eeff;
+  --overview-text: var(--text-2);
+  --overview-shade: rgba(9, 4, 22, 0.86);
+  color-scheme: dark;
+  font-size: min(calc(100vh / 67.5), calc(100vw / 120));
+}
+
+/* Numbers that count or line up: tabular figures. */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+/* Key caps: an unlit glass tube around the key name, which is in the accent tube colour.
+   Outline only (no fill), one height everywhere, quieter than the label next to it. Inside
+   a lit control (e.g. "Enter Sing") the cap takes the control's colour. */
+/* Key caps: a quiet, borderless dim violet chip (there are outlines enough elsewhere);
+   the key name is softer than the hint's own words, so the hint line is the quietest
+   thing on screen. */
+kbd {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 1.6em;
+  height: 1.42em;
+  padding: 0 0.4em;
+  border: 0;
+  border-radius: 0.3em;
+  background: rgba(160, 130, 240, 0.12);
+  color: rgba(214, 204, 240, 0.6);
+  font: 600 0.76em/1.42 var(--font);
+  letter-spacing: 0.02em;
+  text-align: center;
+  white-space: nowrap;
+  vertical-align: 0.1em;
+}
+
+.key-hint {
+  color: var(--text-3);
+  font-size: 1.15rem;
+  white-space: pre;
+}
+
+.key-hint kbd {
+  margin-right: 0.1em;
+}
+
+.screen {
+  position: fixed;
+  inset: 0;
+  transition: opacity 0.25s ease;
+}
+
+.screen.entering {
+  opacity: 0;
+}
+
+/* Kicker labels: small caps-ish neon text above headings. */
+.results-kicker,
+.board-title,
+.detail-scores-title,
+.pause-label,
+.queue-kicker,
+.queue-panel-title,
+.handoff-label,
+.mics-section {
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.screen-head h1 {
+  font-family: var(--font-sign);
+  font-weight: 400;
+  font-size: 3.2rem;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text);
+  text-shadow: 0 0 0.9rem rgba(157, 107, 255, 0.55);
+}

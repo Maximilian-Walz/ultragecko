@@ -1,0 +1,51 @@
+/* ---------------------------------------------------------------- motion off */
+
+.fx-off *,
+.fx-off *::before,
+.fx-off *::after {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+}
+
+/* Spinners must keep spinning (they mean "busy"). */
+.fx-off .spinner {
+  animation: spin 0.8s linear infinite !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro {
+    display: none;
+  }
+}
+
+/* A problem shown over every screen (ui/notice.ts): settings not loaded or not saved. */
+.app-notice {
+  position: fixed;
+  top: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  max-width: 80vw;
+  padding: 0.8rem 1.2rem;
+  border-radius: var(--radius);
+  background: rgba(20, 4, 14, 0.92);
+  border: 1.5px solid var(--danger);
+  box-shadow: 0 0 0.8rem rgba(255, 92, 122, 0.45);
+  color: #ffc2cf;
+  font-size: 1.3rem;
+}
+
+.app-notice-action {
+  font: inherit;
+  font-weight: 700;
+  padding: 0.3rem 0.9rem;
+  border-radius: 0.5rem;
+  border: 1.5px solid var(--danger);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}

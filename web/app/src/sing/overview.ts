@@ -16,7 +16,7 @@
  *  - Blocks are snapped to whole device pixels (no shimmering edges, an even 1 px of air
  *    between neighbouring lines), so runs of freestyle lines read as one calm low band.
  *
- * Neutral colours come from CSS custom properties (`--overview-*` in style.css), read on
+ * Neutral colours come from CSS custom properties (`--overview-*` in styles/base.css), read on
  * resize, so restyling the app restyles the overview.
  *
  * Playhead: a thin bright line with a dark edge across all lanes, always on top.

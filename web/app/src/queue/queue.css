@@ -1,6 +1,6 @@
 /*
  * Song queue UI (queue/): song select card, queue manager overlay, results hand-off.
- * Only the theme variables of style.css are used, so a new visual identity carries over.
+ * Only the theme variables of styles/base.css are used, so a new visual identity carries over.
  */
 
 /* ---------------------------------------------------------------- song select card */

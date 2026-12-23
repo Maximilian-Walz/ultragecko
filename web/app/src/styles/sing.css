@@ -1,0 +1,532 @@
+/* ---------------------------------------------------------------- sing */
+
+.sing {
+  background: #000;
+  overflow: hidden;
+}
+
+.sing-bg-host,
+.sing-bg {
+  position: absolute;
+  inset: 0;
+}
+
+.sing-bg video,
+.sing-bg img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sing-bg img {
+  filter: brightness(0.7);
+}
+
+.sing-bg img.cover-bg {
+  filter: blur(2.5rem) brightness(0.5) saturate(1.2);
+  transform: scale(1.15);
+}
+
+.sing-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgba(9, 4, 22, 0.5), rgba(9, 4, 22, 0.12) 30%, rgba(9, 4, 22, 0) 55%);
+}
+
+.sing-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.sing-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Overlays over video: dark violet glass, opaque enough to read; no blur. */
+.title-card,
+.pause-chip,
+.practice-tag,
+.sing-error {
+  background: rgba(12, 6, 28, 0.86);
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 1px 0 var(--rim);
+}
+
+.title-card {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 3rem;
+  max-width: 80vw;
+  padding: 2.5rem 3.5rem 2.5rem 2.5rem;
+  border-radius: 1.4rem;
+  border-color: rgba(157, 107, 255, 0.45);
+  box-shadow:
+    inset 0 1px 0 var(--rim),
+    0 0 3rem rgba(157, 107, 255, 0.25),
+    0 2rem 5rem rgba(0, 0, 0, 0.55);
+  transition: opacity 0.8s ease;
+  animation: card-in 0.5s ease-out;
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Hand-over: the card stays where it is; its sign switches off (effects on), then the
+   card fades out, and the small label fades in at its own place. Nothing travels. */
+.title-card.fade-out {
+  opacity: 0;
+  transition: opacity 0.6s ease-in-out;
+}
+
+.fx-full .title-card.fade-out,
+.fx-subtle .title-card.fade-out {
+  transition-delay: 0.3s;
+}
+
+/* Top left, in the band above the lanes: the song label (whole song) and the practice tag. */
+.sing-top-left {
+  position: absolute;
+  top: 0.8rem;
+  left: 3rem;
+  max-width: 40vw;
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+/* Small, quiet title · artist for the rest of the song: plain text on a soft scrim, so it
+   reads over bright video without competing with lyrics or notes. */
+.title-corner {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  padding: 0.3rem 0.8rem;
+  border-radius: 0.5rem;
+  background: rgba(9, 4, 22, 0.42);
+  color: rgba(214, 204, 240, 0.78);
+  font-size: 1.05rem;
+  white-space: nowrap;
+  animation: corner-in 0.6s ease-out 0.45s both;
+}
+
+@keyframes corner-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.title-corner-name {
+  flex: 0 1 auto;
+  min-width: 3em;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.title-corner-artist {
+  flex: 0 1 auto;
+  min-width: 3em;
+  white-space: pre;
+  color: rgba(190, 178, 225, 0.68);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.title-cover {
+  width: 16rem;
+  height: 16rem;
+  border-radius: 0.9rem;
+  object-fit: cover;
+  flex: none;
+  box-shadow: 0 0 0 1px var(--edge-2);
+}
+
+.title-text {
+  min-width: 0;
+}
+
+.title-artist {
+  font-size: 2rem;
+  font-weight: 650;
+  color: var(--text-2);
+}
+
+.title-name {
+  --lit-color: #fff8ff;
+  --lit-glow: 0 0 0.06em #fff, 0 0 0.3em rgba(255, 79, 216, 0.7), 0 0 0.8em rgba(255, 79, 216, 0.35);
+  font-family: var(--font-sign);
+  font-weight: 400;
+  font-size: 4.4rem;
+  line-height: 1.05;
+  margin: 0.4rem 0 0.8rem;
+  color: var(--lit-color);
+  text-shadow: var(--lit-glow);
+  -webkit-text-stroke: 2.4px transparent;
+  paint-order: stroke fill;
+}
+
+/* The title is a neon sign: unlit glass tubes first, then it strikes straight into full
+   glow (never lit without its glow). Switching off at the hand-over is the reverse. */
+.fx-full .title-card .title-name {
+  animation: tube-strike 0.9s steps(1) 0.35s backwards;
+}
+
+.fx-subtle .title-card .title-name {
+  animation: tube-strike 0.7s steps(1) 0.25s backwards;
+}
+
+.fx-full .title-card.fade-out .title-name,
+.fx-subtle .title-card.fade-out .title-name {
+  animation: tube-off 0.32s steps(1) forwards;
+}
+
+@keyframes tube-strike {
+  0%,
+  30%,
+  47% {
+    color: var(--tube-off);
+    -webkit-text-stroke-color: var(--tube-off-edge);
+    text-shadow: none;
+  }
+  22%,
+  40%,
+  58%,
+  100% {
+    color: var(--lit-color);
+    -webkit-text-stroke-color: transparent;
+    text-shadow: var(--lit-glow);
+  }
+}
+
+@keyframes tube-off {
+  0%,
+  45% {
+    color: var(--lit-color);
+    -webkit-text-stroke-color: transparent;
+    text-shadow: var(--lit-glow);
+  }
+  20%,
+  70%,
+  100% {
+    color: var(--tube-off);
+    -webkit-text-stroke-color: var(--tube-off-edge);
+    text-shadow: none;
+  }
+}
+
+.title-meta {
+  font-size: 1.4rem;
+  color: var(--text-3);
+}
+
+.title-note {
+  margin-top: 1rem;
+  font-size: 1.2rem;
+  color: var(--warn);
+}
+
+.title-loading {
+  margin-top: 1rem;
+  font-size: 1.3rem;
+  color: var(--text-2);
+}
+
+.sing-loading,
+.sing-error {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  font-size: 1.5rem;
+  color: var(--text-2);
+}
+
+.sing-loading {
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.sing-error {
+  max-width: 60rem;
+  padding: 3rem;
+  border-radius: 1.2rem;
+  border-color: rgba(255, 92, 122, 0.55);
+}
+
+.sing-error h2 {
+  font-family: var(--font-sign);
+  font-weight: 400;
+  font-size: 2.6rem;
+  color: #ffc2cf;
+  text-shadow: 0 0 0.6rem rgba(255, 92, 122, 0.8);
+  margin-bottom: 1rem;
+}
+
+.sing-error .key-hint {
+  margin-top: 2rem;
+}
+
+/* A ring of neon light. */
+.spinner {
+  display: inline-block;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 50%;
+  border: 0.3rem solid rgba(157, 107, 255, 0.2);
+  border-top-color: var(--cyan);
+  box-shadow: 0 0 0.6rem rgba(63, 242, 255, 0.25);
+  animation: spin 0.8s linear infinite;
+  margin-bottom: 1rem;
+}
+
+.spinner.small {
+  width: 1.2rem;
+  height: 1.2rem;
+  border-width: 0.2rem;
+  margin: 0 0.4rem 0 0;
+  vertical-align: -0.15rem;
+  box-shadow: none;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* "Enter Skip intro": quiet, like the song label, in the clear band above the lanes (top
+   right; the label is top left), so it never covers a lane in any layout. */
+.sing-hint {
+  position: absolute;
+  top: 0.8rem;
+  right: 3rem;
+  padding: 0.3rem 0.8rem;
+  border-radius: 0.5rem;
+  background: rgba(9, 4, 22, 0.42);
+  color: rgba(214, 204, 240, 0.85);
+  font-size: 1.05rem;
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 0.3s;
+  white-space: pre;
+}
+
+.sing-hint.visible {
+  opacity: 1;
+}
+
+/* Quick pause (Space): a small chip instead of the menu. */
+.pause-chip {
+  position: absolute;
+  top: 1.1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.5rem 1.2rem;
+  border-radius: 0.6rem;
+  font-size: 1.2rem;
+  white-space: pre;
+  animation: card-in 0.2s ease-out;
+}
+
+.pause-chip-icon {
+  width: 0.85rem;
+  height: 1rem;
+  border-left: 0.3rem solid var(--text);
+  border-right: 0.3rem solid var(--text);
+}
+
+.pause-chip-keys {
+  color: var(--text-2);
+  font-size: 1.05rem;
+}
+
+.pause-menu {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(7, 3, 16, 0.7);
+  pointer-events: auto;
+}
+
+/* The same glass card as the results and settings: translucent violet, faint edge, lit rim. */
+.pause-panel,
+.parts-panel {
+  min-width: 36rem;
+  padding: 2.4rem 2.8rem 2.4rem;
+  border-radius: 1.1rem;
+  background: linear-gradient(180deg, rgba(40, 26, 74, 0.95), rgba(20, 12, 40, 0.95));
+  border: 1px solid var(--edge);
+  box-shadow:
+    inset 0 1px 0 var(--rim),
+    0 2rem 5rem rgba(0, 0, 0, 0.5);
+}
+
+.pause-label {
+  font-size: 1.1rem;
+  color: var(--kicker);
+  text-shadow: 0 0 0.5rem currentColor;
+}
+
+/* A heading like the other screens' (neon sign face, violet glow). */
+.pause-title {
+  font-family: var(--font-sign);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 3.2rem;
+  line-height: 1.1;
+  color: var(--text);
+  text-shadow: 0 0 0.8rem rgba(157, 107, 255, 0.55);
+}
+
+.pause-song {
+  margin-top: 0.5rem;
+  font-size: 1.5rem;
+  font-weight: 650;
+  color: var(--text-2);
+  max-width: 50rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pause-time {
+  margin-top: 0.25rem;
+  font-size: 1.2rem;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Choices: glass rows, focus like the settings rows. */
+.pause-panel .menu-item {
+  background: linear-gradient(180deg, var(--glass-2), var(--glass));
+  border: 1.5px solid var(--edge);
+  box-shadow: inset 0 1px 0 var(--rim);
+  font-size: 1.5rem;
+  padding: 0.75rem 1.3rem;
+}
+
+.pause-panel .menu-item.focused {
+  color: #e6feff;
+  border-color: var(--cyan);
+  background: rgba(63, 242, 255, 0.07);
+  box-shadow: var(--tube);
+  text-shadow: none;
+}
+
+.pause-panel .key-hint {
+  margin-top: 1.6rem;
+}
+
+.menu-list {
+  list-style: none;
+  margin: 2rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.menu-item {
+  padding: 0.9rem 1.3rem;
+  border-radius: 0.7rem;
+  border: 2px solid transparent;
+  font-size: 1.6rem;
+  font-weight: 650;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.menu-item.focused {
+  color: #e6feff;
+  border-color: var(--cyan);
+  background: rgba(63, 242, 255, 0.08);
+  box-shadow: var(--tube);
+  text-shadow: 0 0 0.6rem rgba(63, 242, 255, 0.6);
+}
+
+.sync-hud {
+  position: absolute;
+  left: 1.5rem;
+  top: 1.5rem;
+  margin: 0;
+  padding: 0.8rem 1rem;
+  border-radius: 0.6rem;
+  background: rgba(0, 0, 0, 0.72);
+  color: #d8f5c0;
+  font: 0.95rem/1.35 "DM Mono", "IBM Plex Mono", ui-monospace, monospace;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.sync-hud[hidden] {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- sing: practice & duet parts */
+
+.practice-tag {
+  flex: none;
+  padding: 0.35rem 0.9rem;
+  border-radius: 0.4rem;
+  border-color: rgba(255, 179, 71, 0.6);
+  color: var(--amber);
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.practice-tag[hidden] {
+  display: none;
+}
+
+.parts-panel {
+  min-width: 44rem;
+}
+
+.parts-title {
+  margin-top: 0.6rem;
+  font-size: 2rem;
+  font-weight: 750;
+}
+
+.parts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2rem;
+  border-left: 0.35rem solid var(--player);
+}
+
+.parts-row.focused {
+  border-left-color: var(--player);
+}
+
+.parts-voice {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.parts-panel .key-hint {
+  margin-top: 1.6rem;
+}

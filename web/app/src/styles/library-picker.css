@@ -1,0 +1,108 @@
+/* ---------------------------------------------------------------- song folder (first start) */
+
+/* "Choose your song folder" (screens/library-picker.ts): the settings' night-violet room
+   with one glass card in the middle. */
+.library {
+  display: grid;
+  place-items: center;
+  padding: 3rem;
+  background:
+    radial-gradient(80rem 40rem at 50% -10%, rgba(157, 107, 255, 0.24), transparent 65%),
+    radial-gradient(60rem 30rem at 50% 115%, rgba(255, 79, 216, 0.08), transparent 60%),
+    linear-gradient(180deg, #140b29, var(--bg) 50%, var(--bg-deep));
+}
+
+.library-panel {
+  width: min(62rem, 92vw);
+  padding: 3rem 3.4rem 2.6rem;
+  border-radius: 1.2rem;
+  background: linear-gradient(180deg, rgba(40, 26, 74, 0.9), rgba(20, 12, 40, 0.9));
+  border: 1px solid var(--edge);
+  box-shadow:
+    inset 0 1px 0 var(--rim),
+    0 2rem 5rem rgba(0, 0, 0, 0.5);
+}
+
+.library-mark {
+  font-size: 2.6rem;
+  line-height: 1;
+  margin-bottom: 1.6rem;
+}
+
+.library-title {
+  font-family: var(--font-sign);
+  font-weight: 400;
+  font-size: 3.4rem;
+  line-height: 1.1;
+  color: var(--text);
+  text-shadow: 0 0 0.9rem rgba(157, 107, 255, 0.55);
+}
+
+.library-lead {
+  margin-top: 0.8rem;
+  font-size: 1.5rem;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.library-problem {
+  margin-top: 1.8rem;
+  padding: 1.2rem 1.5rem;
+  border-radius: 0.8rem;
+  border: 1.5px solid rgba(255, 92, 122, 0.55);
+  background: rgba(255, 92, 122, 0.08);
+}
+
+.library-problem h2 {
+  font-size: 1.55rem;
+  font-weight: 750;
+  color: #ffc2cf;
+}
+
+.library-reason {
+  margin-top: 0.4rem;
+  font-size: 1.35rem;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.library-path {
+  margin-top: 0.5rem;
+  font-size: 1.2rem;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.library-status {
+  margin-top: 1.4rem;
+  font-size: 1.4rem;
+  color: var(--cyan);
+}
+
+.library-choices {
+  margin-top: 1.8rem;
+}
+
+.library-choices .menu-item {
+  background: linear-gradient(180deg, var(--glass-2), var(--glass));
+  border: 1.5px solid var(--edge);
+  box-shadow: inset 0 1px 0 var(--rim);
+  font-size: 1.5rem;
+  padding: 0.75rem 1.3rem;
+}
+
+.library-choices .menu-item.focused {
+  color: #e6feff;
+  border-color: var(--cyan);
+  background: rgba(63, 242, 255, 0.07);
+  box-shadow: var(--tube);
+  text-shadow: none;
+}
+
+.library-choices .menu-item.disabled {
+  opacity: 0.5;
+}
+
+.library-panel .key-hint {
+  margin-top: 1.8rem;
+}

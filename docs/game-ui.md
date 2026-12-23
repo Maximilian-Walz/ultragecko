@@ -93,7 +93,8 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   folder per song with its `.txt`). "Choose folder…" opens the native dialog; a refused folder
   shows why; after a choice it waits until the scan finds songs, and if it finds none it says
   so and stays. ↑/↓ and Enter, or the mouse; Esc quits.
-- **Song select** (`screens/song-select.ts`): virtualised cover grid (only visible rows
+- **Song select** (`screens/song-select.ts`, its parts in `select/`: grid, details,
+  toolbar, filters, keys, hints, scan refreshes): virtualised cover grid (only visible rows
   plus a margin are in the DOM; `select/song-list.ts` fetches pages of 120 on demand; while
   the library is scanned the list is refreshed in place at most every 4 s and once when
   the scan ends, keeping the focused song (found by id near its old place) where it is on
@@ -473,7 +474,7 @@ for the results screen. Everything else lives in `queue/`:
 - `index.ts`: wiring; pushes the queue settings to the server, reports the sing screen's
   lanes (name, colour, score, mic key) once a second for the phones, and on start puts a
   song left "playing" by a reload back in front of the queue.
-- `queue.css`: styles, using only the theme variables of `style.css`.
+- `queue.css`: styles, using only the theme variables of `styles/base.css`.
 
 ## Settings
 

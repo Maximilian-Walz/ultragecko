@@ -1,7 +1,7 @@
 /**
  * Song tags as small quiet chips after the artist line (the key-cap look: borderless, dim;
- * style.css `.tags`). A song without tags gets nothing. The server decides the tags
- * (docs/library-api.md, "Tags"); the UI only shows them.
+ * styles/song-select.css `.tags`). A song without tags gets nothing. The server decides the
+ * tags (docs/library-api.md, "Tags"); the UI only shows them.
  */
 import { type Tagged } from "@ultragecko/pitch/queue.ts";
 import { h } from "./dom";

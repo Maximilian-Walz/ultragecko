@@ -1,0 +1,1141 @@
+/* ---------------------------------------------------------------- results & settings */
+
+.results,
+.settings {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2.4rem;
+  padding: 3rem 4rem;
+  background:
+    radial-gradient(80rem 40rem at 50% -10%, rgba(157, 107, 255, 0.24), transparent 65%),
+    radial-gradient(60rem 30rem at 50% 115%, rgba(255, 79, 216, 0.08), transparent 60%),
+    linear-gradient(180deg, #140b29, var(--bg) 50%, var(--bg-deep));
+}
+
+.results-head {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  max-width: 90rem;
+}
+
+.results-cover {
+  width: 8.5rem;
+  height: 8.5rem;
+  border-radius: 0.8rem;
+  object-fit: cover;
+  box-shadow:
+    0 0 0 1px var(--edge-2),
+    0 0 1.6rem rgba(157, 107, 255, 0.3);
+}
+
+.results-kicker {
+  color: var(--kicker);
+  font-size: 1.1rem;
+  text-shadow: 0 0 0.5rem currentColor;
+}
+
+.results-head h1 {
+  font-family: var(--font-sign);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 3.2rem;
+  line-height: 1.1;
+  margin: 0.3rem 0 0.2rem;
+  text-shadow: 0 0 0.8rem rgba(157, 107, 255, 0.55);
+}
+
+.results-artist {
+  font-size: 1.6rem;
+  color: var(--text-2);
+}
+
+.results-tags {
+  margin-left: 0.5em;
+  max-width: 70%;
+}
+
+/* In the details panel the chips get a line of their own under the artist line (a long
+   set such as "Known from …" never wraps half-way). */
+.detail-tags {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 0.5rem;
+}
+
+.results-note {
+  margin-top: 0.4rem;
+  font-size: 1.15rem;
+  color: var(--warn);
+}
+
+.results-players {
+  display: flex;
+  gap: 1.5rem;
+  flex-wrap: nowrap;
+  justify-content: center;
+  max-width: 100%;
+}
+
+.result-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  width: 25rem;
+  min-width: 0;
+  flex: 0 1 25rem;
+  padding: 1.2rem 2.4rem 1.4rem 1.6rem;
+  border-radius: 1.1rem;
+  background: linear-gradient(180deg, rgba(40, 26, 74, 0.75), rgba(20, 12, 40, 0.75));
+  /* The player's colour as a thin neon tube around the whole card: unlit glass while the
+     scores count up, lit with the signs; the winner's burns a little brighter. */
+  border: 1.5px solid color-mix(in srgb, var(--player) 30%, rgba(200, 185, 240, 0.25));
+  box-shadow: inset 0 1px 0 var(--rim);
+  transition:
+    border-color 0.35s,
+    box-shadow 0.35s;
+}
+
+.revealed .result-card {
+  border-color: color-mix(in srgb, var(--player) 80%, #fff);
+  box-shadow:
+    inset 0 1px 0 var(--rim),
+    0 0 0.35rem color-mix(in srgb, var(--player) 55%, transparent),
+    0 0 1.2rem color-mix(in srgb, var(--player) 18%, transparent),
+    inset 0 0 0.9rem color-mix(in srgb, var(--player) 10%, transparent);
+}
+
+.revealed .result-card.winner {
+  border-color: color-mix(in srgb, var(--player) 60%, #fff);
+  box-shadow:
+    inset 0 1px 0 var(--rim),
+    0 0 0.4rem color-mix(in srgb, var(--player) 80%, transparent),
+    0 0 1.8rem color-mix(in srgb, var(--player) 32%, transparent),
+    inset 0 0 1.4rem color-mix(in srgb, var(--player) 16%, transparent);
+}
+
+/* No mic or switched off: the tube stays dark glass in the player's tint. */
+.revealed .result-card.nomic,
+.revealed .result-card.hibernating {
+  border-color: color-mix(in srgb, var(--player) 35%, rgba(200, 185, 240, 0.3));
+  box-shadow: inset 0 1px 0 var(--rim);
+}
+
+.result-stage {
+  position: relative;
+  height: 12rem;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  margin-bottom: 0.2rem;
+}
+
+/* The figure is exactly the drawn gecko (the crown is placed on its head). */
+.result-figure {
+  position: relative;
+  display: block;
+  height: 100%;
+}
+
+.result-gecko {
+  display: block;
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.pose-asleep .result-figure {
+  height: 72%;
+}
+
+.pose-asleep .result-gecko {
+  opacity: 0.75;
+}
+
+/* A crowned result: every stage keeps room above the geckos, so the crown sits on the
+   winner's head inside the card and all geckos stay the same size. */
+.results-players.crowned .result-stage {
+  box-sizing: border-box;
+  padding-top: 2.4rem;
+}
+
+.results-players.crowned.n3 .result-stage,
+.results-players.crowned.n4 .result-stage {
+  height: 9.4rem;
+  padding-top: 2rem;
+}
+
+/* The race: a vertical neon tube per card on one 0–10,000 scale, filling with the count;
+   faint marks at the end title thresholds. */
+.result-tube {
+  position: absolute;
+  top: 1.3rem;
+  bottom: 1.3rem;
+  right: 0.75rem;
+  width: 0.75rem;
+  border-radius: 0.375rem;
+  border: 1px solid color-mix(in srgb, var(--player) 25%, rgba(210, 196, 250, 0.22));
+  background: rgba(200, 185, 240, 0.05);
+}
+
+/* Title thresholds: a notch across the tube per end title; a tube passing one lights it
+   briefly in the player colour (the next title unlocked), then it stays faintly lit. */
+.tube-mark {
+  position: absolute;
+  left: -0.35rem;
+  right: -0.35rem;
+  height: 2px;
+  margin-bottom: -1px;
+  border-radius: 1px;
+  background: rgba(220, 208, 255, 0.34);
+  z-index: 1;
+}
+
+.tube-mark.passed {
+  background: color-mix(in srgb, var(--player) 70%, #fff);
+}
+
+.fx-full .tube-mark.hit,
+.fx-subtle .tube-mark.hit {
+  animation: mark-hit 0.55s ease-out;
+}
+
+@keyframes mark-hit {
+  0% {
+    background: #fff;
+    box-shadow:
+      0 0 0.3rem #fff,
+      0 0 0.9rem var(--player);
+    transform: scaleX(1.6);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+.tube-fill {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 1px;
+  height: calc(var(--fill, 0) * (100% - 2px));
+  border-radius: 0.3rem;
+  background: linear-gradient(0deg, color-mix(in srgb, var(--player) 75%, #000), color-mix(in srgb, var(--player) 55%, #fff));
+  box-shadow:
+    0 0 0.3rem color-mix(in srgb, var(--player) 80%, transparent),
+    0 0 0.9rem color-mix(in srgb, var(--player) 35%, transparent);
+}
+
+.hibernating .tube-fill {
+  opacity: 0.45;
+}
+
+/* The leader's tube flares when it stops (then the crown and the signs). */
+.fx-full .result-card.flare .tube-fill,
+.fx-subtle .result-card.flare .tube-fill {
+  animation: tube-flare 0.6s ease-out;
+}
+
+@keyframes tube-flare {
+  0% {
+    filter: brightness(1);
+  }
+  25% {
+    filter: brightness(2.1);
+    box-shadow:
+      0 0 0.6rem color-mix(in srgb, var(--player) 95%, #fff),
+      0 0 2.4rem color-mix(in srgb, var(--player) 70%, transparent);
+  }
+  100% {
+    filter: brightness(1);
+  }
+}
+
+.nomic .result-gecko {
+  opacity: 0.35;
+}
+
+/* Winner's crown: neon tube drawn in code above the gecko. */
+.crown {
+  position: absolute;
+  /* Above the head: centred over it (--head-x, from the art), hovering a little. */
+  top: calc(6% - 0.45rem);
+  left: calc(var(--head-x, 0.5) * 100%);
+  width: 62%;
+  transform: translate(-50%, -100%) rotate(-6deg);
+  transform-origin: 50% 100%;
+  opacity: 0;
+}
+
+.crown svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.crown-glow {
+  fill: none;
+  stroke: rgba(255, 194, 61, 0.35);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+
+.crown-line {
+  fill: rgba(255, 194, 61, 0.12);
+  stroke: #fff1c4;
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+
+.crown-gem {
+  fill: var(--pink);
+}
+
+.revealed .winner .crown {
+  opacity: 1;
+}
+
+.fx-full .revealed .winner .crown,
+.fx-subtle .revealed .winner .crown {
+  animation:
+    crown-in 0.7s cubic-bezier(0.2, 1.4, 0.4, 1) 0.35s backwards,
+    crown-bob 3.4s ease-in-out 1.1s infinite;
+}
+
+/* Hovering: a small, slow bob over the head, only upwards from the rest position, so the
+   gap above the head stays (effects on; static otherwise). */
+@keyframes crown-bob {
+  0%,
+  100% {
+    transform: translate(-50%, -100%) rotate(-6deg);
+  }
+  50% {
+    transform: translate(-50%, calc(-100% - 0.15rem)) rotate(-5deg);
+  }
+}
+
+@keyframes crown-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -160%) rotate(-30deg) scale(0.6);
+  }
+  40% {
+    opacity: 0.3;
+  }
+  55% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.4;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* Hibernating: a small neon zzz. */
+.zzz {
+  position: absolute;
+  right: 12%;
+  top: 8%;
+  font-family: var(--font-sign);
+  color: #e0d2ff;
+  text-shadow:
+    0 0 0.2rem #fff,
+    0 0 0.6rem var(--violet);
+}
+
+.zzz span {
+  position: absolute;
+  font-size: 1.4rem;
+}
+
+.zzz span:nth-child(1) {
+  right: 2.4rem;
+  top: 3.4rem;
+}
+
+.zzz span:nth-child(2) {
+  right: 1.2rem;
+  top: 1.8rem;
+  font-size: 1.8rem;
+}
+
+.zzz span:nth-child(3) {
+  right: 0;
+  top: 0;
+  font-size: 2.3rem;
+}
+
+.fx-full .zzz span,
+.fx-subtle .zzz span {
+  animation: zzz 2.4s ease-in-out infinite;
+}
+
+.zzz span:nth-child(2) {
+  animation-delay: 0.4s;
+}
+
+.zzz span:nth-child(3) {
+  animation-delay: 0.8s;
+}
+
+@keyframes zzz {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0.3rem);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-0.3rem);
+  }
+}
+
+/* Ultragecko: sparks around the gecko (drawn in code). */
+.sparks {
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  width: 0;
+  height: 0;
+}
+
+.sparks span {
+  position: absolute;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin: -0.225rem;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0.3rem #fff,
+    0 0 0.8rem var(--player);
+  opacity: 0;
+}
+
+.revealed .sparks span {
+  opacity: 0.8;
+  transform: rotate(var(--a)) translateY(-6.5rem);
+}
+
+.fx-full .revealed .sparks span {
+  animation: spark 1.6s ease-out var(--d) infinite;
+}
+
+.fx-subtle .revealed .sparks span:nth-child(3n) {
+  animation: spark 2.4s ease-out var(--d) infinite;
+}
+
+@keyframes spark {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--a)) translateY(-3rem) scale(1.4);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--a)) translateY(-8rem) scale(0.4);
+  }
+}
+
+.result-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.result-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  font-size: 1.5rem;
+  font-weight: 750;
+}
+
+.result-name > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-shape {
+  display: inline-flex;
+  flex: none;
+  width: 0.85em;
+  height: 0.85em;
+  color: var(--player);
+  filter: drop-shadow(0 0 0.15rem var(--player));
+}
+
+.player-shape svg {
+  width: 100%;
+  height: 100%;
+}
+
+.result-tag {
+  flex: none;
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--text-3);
+}
+
+.result-score {
+  margin: 0.1rem 0 0;
+  font-size: 4rem;
+  font-family: var(--font);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.result-score.dim {
+  color: var(--text-3);
+}
+
+.result-note {
+  font-size: 1.05rem;
+  color: var(--text-3);
+}
+
+/*
+ * The end title is a neon sign whose condition shows the rank (data-rank 0..8). Unlit:
+ * only the glass tube. While the scores count up every sign is dark; .revealed lights
+ * them.
+ */
+.result-title {
+  min-height: 2.9rem;
+  font-family: var(--font-sign);
+  font-size: 2.35rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  /* No overflow clipping: it would cut the glow into a box. Titles are short. */
+  --lit: var(--player);
+  /* An unlit tube: pale, colourless glass, clearly readable on the card at every rank. */
+  --off-fill: var(--tube-off);
+  --off-edge: rgba(234, 226, 255, 0.62);
+}
+
+.sign .ch {
+  color: var(--off-fill);
+  -webkit-text-stroke: 2.4px var(--off-edge);
+  paint-order: stroke fill;
+  transition:
+    color 0.1s,
+    text-shadow 0.1s;
+}
+
+/* Lit letters, rank by rank brighter and steadier. */
+.revealed .sign-r1 .ch,
+.revealed .sign-r2 .ch,
+.revealed .sign-r3 .ch,
+.revealed .sign-r4 .ch,
+.revealed .sign-r5 .ch,
+.revealed .sign-r6 .ch,
+.revealed .sign-r7 .ch,
+.revealed .sign-r8 .ch {
+  color: var(--lit);
+  -webkit-text-stroke-color: transparent;
+}
+
+/* Lowest rank: half-lit and flickering like a broken sign. */
+.revealed .sign-r1 .ch {
+  opacity: 0.62;
+  text-shadow: 0 0 0.25rem var(--lit);
+}
+
+.revealed .sign-r1 .ch:nth-child(3n + 2) {
+  color: var(--off-fill);
+  -webkit-text-stroke-color: var(--off-edge);
+  text-shadow: none;
+  opacity: 1;
+}
+
+.fx-full .revealed .sign-r1 .ch:nth-child(3n + 1),
+.fx-subtle .revealed .sign-r1 .ch:nth-child(5n + 1) {
+  animation: broken 2.7s steps(1) infinite;
+  animation-delay: calc(var(--i) * -0.37s);
+}
+
+/* A loose contact: the letter drops out to its unlit glass tube and back (never invisible). */
+@keyframes broken {
+  0%,
+  12%,
+  40%,
+  74%,
+  100% {
+    color: var(--lit);
+    -webkit-text-stroke-color: transparent;
+    text-shadow: 0 0 0.25rem var(--lit);
+    opacity: 0.62;
+  }
+  8%,
+  15%,
+  71% {
+    color: var(--off-fill);
+    -webkit-text-stroke-color: var(--off-edge);
+    text-shadow: none;
+    opacity: 1;
+  }
+}
+
+.revealed .sign-r2 .ch {
+  opacity: 0.72;
+  text-shadow: 0 0 0.3rem var(--lit);
+}
+
+.fx-full .revealed .sign-r2 .ch:nth-child(4) {
+  animation: broken 4.5s steps(1) infinite;
+}
+
+.revealed .sign-r3 .ch {
+  opacity: 0.82;
+  text-shadow: 0 0 0.35rem var(--lit);
+}
+
+.revealed .sign-r4 .ch {
+  opacity: 0.92;
+  text-shadow:
+    0 0 0.3rem var(--lit),
+    0 0 0.9rem color-mix(in srgb, var(--lit) 50%, transparent);
+}
+
+.revealed .sign-r5 .ch {
+  text-shadow:
+    0 0 0.3rem var(--lit),
+    0 0 1.1rem color-mix(in srgb, var(--lit) 60%, transparent);
+}
+
+.revealed .sign-r6 .ch {
+  color: color-mix(in srgb, var(--lit) 70%, #fff);
+  text-shadow:
+    0 0 0.2rem var(--lit),
+    0 0 0.7rem var(--lit),
+    0 0 1.6rem color-mix(in srgb, var(--lit) 55%, transparent);
+}
+
+.revealed .sign-r7 .ch {
+  color: color-mix(in srgb, var(--lit) 45%, #fff);
+  text-shadow:
+    0 0 0.15rem #fff,
+    0 0 0.5rem var(--lit),
+    0 0 1.2rem var(--lit),
+    0 0 2.2rem color-mix(in srgb, var(--lit) 55%, transparent);
+}
+
+/* Ultragecko: fully blazing. */
+.revealed .sign-r8 .ch {
+  color: #fff;
+  text-shadow:
+    0 0 0.12rem #fff,
+    0 0 0.4rem var(--lit),
+    0 0 1rem var(--lit),
+    0 0 2rem var(--lit),
+    0 0 3.2rem color-mix(in srgb, var(--lit) 60%, transparent);
+}
+
+.fx-full .revealed .sign-r8 {
+  animation: blaze 1.8s ease-in-out infinite alternate;
+}
+
+@keyframes blaze {
+  to {
+    opacity: 0.86;
+  }
+}
+
+/* Switching on, letter by letter. */
+.fx-full .revealed .sign:not(.sign-r0) .ch,
+.fx-subtle .revealed .sign:not(.sign-r0) .ch {
+  animation-name: letter-on, var(--loop, none);
+}
+
+.fx-full .revealed .sign:not(.sign-r0):not(.sign-r1):not(.sign-r2) .ch,
+.fx-subtle .revealed .sign:not(.sign-r0):not(.sign-r1) .ch {
+  animation: letter-on 0.5s steps(1) calc(var(--i) * 0.045s) backwards;
+}
+
+@keyframes letter-on {
+  0%,
+  45% {
+    color: var(--off-fill);
+    -webkit-text-stroke-color: var(--off-edge);
+    text-shadow: none;
+  }
+  30% {
+    color: var(--lit);
+    -webkit-text-stroke-color: transparent;
+  }
+}
+
+.result-subline {
+  margin-top: -0.2rem;
+  font-size: 1rem;
+  font-style: italic;
+  color: var(--text-3);
+  line-height: 1.3;
+}
+
+.result-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0.5rem 0 0.2rem;
+}
+
+.result-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 1.12rem;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.result-row b {
+  color: var(--text);
+  font-family: var(--font);
+  font-weight: 700;
+}
+
+.result-row.gold b {
+  color: var(--gold);
+}
+
+.result-strip-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.95rem;
+  color: var(--text-3);
+}
+
+.result-strip {
+  display: flex;
+  gap: 2px;
+  overflow: hidden;
+  height: 1.2rem;
+}
+
+.result-strip .cell {
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 2px;
+}
+
+/* Sung lines: the player's colour (results.ts, same mapping as the song overview); lines
+   nobody sang: neutral, like a finished unscored line on the overview. */
+.result-strip .cell.empty {
+  background: var(--overview-block-done);
+}
+
+.result-rank {
+  min-height: 1.6rem;
+  font-size: 1.2rem;
+  font-weight: 750;
+  color: var(--text-2);
+}
+
+.result-rank.best {
+  color: #fff1c4;
+  text-shadow: 0 0 0.5rem rgba(255, 194, 61, 0.8);
+}
+
+.results-bottom {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1.6rem;
+  max-width: 100%;
+}
+
+.results-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1.2rem;
+}
+
+.results-board:empty {
+  display: none;
+}
+
+.results-board,
+.queue-handoff {
+  width: min(40rem, 90vw);
+  padding: 1rem 1.4rem;
+  border-radius: 0.9rem;
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 1px 0 var(--rim);
+}
+
+/* Highscores: a small table (rank, player, difficulty, score, date). The entries of this
+   run are lit in their player's colour where they landed; below the top they follow a
+   dotted gap with their own rank. */
+.results-board {
+  width: min(46rem, 90vw);
+}
+
+.board-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.35rem;
+}
+
+.board-title {
+  font-size: 1rem;
+  color: var(--kicker);
+}
+
+.board-sub {
+  font-size: 0.95rem;
+  color: var(--text-3);
+}
+
+.board-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.board-row {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) 6.6rem 5rem 6.4rem;
+  align-items: baseline;
+  column-gap: 0.8rem;
+  padding: 0.22rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 0.45rem;
+  font-size: 1.15rem;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.board-row.board-cols {
+  padding-bottom: 0.3rem;
+  margin-bottom: 0.15rem;
+  border-bottom-color: var(--edge);
+  border-radius: 0;
+  font-size: 0.85rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.board-pos {
+  text-align: right;
+  color: var(--text-3);
+  font-weight: 650;
+}
+
+.board-player {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 650;
+}
+
+.board-cols .board-player {
+  color: inherit;
+}
+
+.board-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-meta {
+  font-size: 1rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-score {
+  text-align: right;
+  color: var(--text);
+  font-family: var(--font);
+  font-weight: 700;
+}
+
+.board-cols .board-score {
+  color: inherit;
+  font-family: var(--font);
+  font-weight: 650;
+}
+
+.board-date {
+  font-size: 1rem;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+/* This run's entry: a thin tube in the player's colour around the row. */
+.board-row.mine {
+  border-color: color-mix(in srgb, var(--player) 75%, #fff);
+  background: color-mix(in srgb, var(--player) 9%, transparent);
+  box-shadow: 0 0 0.6rem color-mix(in srgb, var(--player) 25%, transparent);
+}
+
+.board-row.mine .board-pos {
+  color: var(--player);
+}
+
+.board-new {
+  flex: none;
+  padding: 0 0.35rem;
+  border: 1px solid color-mix(in srgb, var(--player) 70%, transparent);
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--player);
+}
+
+.board-below {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 1.1rem;
+  margin-top: 0.35rem;
+  padding: 0.4rem 0.6rem 0;
+  border-top: 1px dashed var(--edge-2);
+  font-size: 1.05rem;
+  color: var(--text-2);
+}
+
+.board-below-label {
+  color: var(--text-3);
+}
+
+.board-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+.board-chip .board-name {
+  max-width: 9rem;
+  color: var(--text);
+  font-weight: 650;
+}
+
+.board-chip b {
+  color: var(--player);
+}
+
+/* One or two players: cards and board side by side; three or four: the board below. */
+.results-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.7rem;
+  max-width: 100%;
+}
+
+.results-main.n1,
+.results-main.n2 {
+  flex-direction: row;
+  align-items: center;
+  gap: 2.4rem;
+}
+
+.results-main.n1 .results-bottom,
+.results-main.n2 .results-bottom {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+/* Results get tighter as players are added, so four cards and the board fit at 16:9. */
+.results {
+  gap: 1.7rem;
+  padding: 2.2rem 4rem;
+}
+
+.results-players.n3 .result-stage,
+.results-players.n4 .result-stage {
+  height: 8.6rem;
+}
+
+.results-players.n3 .result-score,
+.results-players.n4 .result-score {
+  font-size: 3.4rem;
+}
+
+.results:has(.results-players.n3, .results-players.n4) .results-cover {
+  width: 7rem;
+  height: 7rem;
+}
+
+.board-empty {
+  padding: 0.4rem 0 0.2rem;
+  font-size: 1.1rem;
+  color: var(--text-2);
+}
+
+.board-empty span {
+  color: var(--text-3);
+}
+
+/* Settings → Preview results: the controls sit beside the board. */
+/* Results: "Ctrl M Music off/on", a plain hint that is also clickable. */
+.results-music-key {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.results-music-key:empty {
+  display: none;
+}
+
+/* Preview sounds: the Interface sounds level, like a settings row. */
+.sounds-level {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.7rem 1rem;
+  margin-bottom: 0.8rem;
+  border-radius: 0.8rem;
+  border: 1.5px solid var(--edge);
+  background: var(--glass);
+}
+
+.sounds-level .settings-label {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.sounds-level .value-text {
+  min-width: 5.5rem;
+  text-align: center;
+  font-size: 1.15rem;
+  color: var(--cyan);
+}
+
+.preview-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: 21rem;
+  padding: 0.9rem 1.1rem 1rem;
+  border-radius: 0.9rem;
+  background: linear-gradient(180deg, var(--glass-2), var(--glass));
+  border: 1px dashed var(--edge-2);
+  box-shadow: inset 0 1px 0 var(--rim);
+}
+
+.preview-kicker {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--kicker);
+}
+
+.preview-kicker span {
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-3);
+}
+
+.preview-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.preview-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-family: var(--font-sign);
+  font-size: 1.45rem;
+  color: var(--cyan);
+  white-space: nowrap;
+}
+
+.preview-title small {
+  font-family: var(--font);
+  font-size: 0.85rem;
+  color: var(--text-3);
+}
+
+.preview-players {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.preview-label {
+  margin-right: auto;
+  font-size: 1.05rem;
+  color: var(--text-2);
+}
+
+.preview-num {
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 0.45rem;
+  border: 1px solid var(--edge-2);
+  background: transparent;
+  color: var(--text-2);
+  font: 700 1.1rem var(--font);
+  cursor: pointer;
+}
+
+.preview-num.on {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  box-shadow: var(--tube-soft);
+}
+
+.preview-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  white-space: normal;
+  font-size: 1rem;
+}
+
+.preview-key {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.preview-key:hover {
+  color: var(--text);
+}
