@@ -90,6 +90,9 @@ try {
 
   // Sing the focused song for a moment.
   await waitFor(page, "!document.querySelector('.intro')", 8000);
+  // The game starts on the search field with nothing selected: ↓ moves onto the first song.
+  await page.keyboard.press("ArrowDown");
+  await waitFor(page, "window.ugApp.select.zone === 'grid'", 5000);
   await page.keyboard.press("Enter");
   const singing = await waitFor(page, `window.ugApp.current?.el.classList.contains('sing') && document.querySelector('.sing')`, 20_000);
   check(!!singing, "a song starts (sing screen)");
