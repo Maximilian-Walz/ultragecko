@@ -77,9 +77,32 @@ export function geckoImage(url: string): HTMLImageElement {
   return img;
 }
 
-/** Starts loading every sprite (cheap: local files, ~2.5 MB in all). */
+/** Starts loading every sprite (local files, ~2.5 MB in all). */
 export function preloadGeckos(): void {
   for (const l of PLAYER_LOOKS) for (const url of Object.values(l.art)) geckoImage(url);
+}
+
+/**
+ * The first screen (song select) shows no gecko, so start-up leaves the sprites to the
+ * covers and loads them all once the first grid is up and the page is idle (the mic setup
+ * shows them as plain images). The sing screen does not rely on this: it waits for its own
+ * sprites with loadGeckos().
+ */
+export function preloadGeckosLater(): void {
+  const idle = () => (typeof requestIdleCallback === "function" ? requestIdleCallback(preloadGeckos, { timeout: 2000 }) : window.setTimeout(preloadGeckos, 0));
+  const started = performance.now();
+  const wait = () => {
+    if (performance.getEntriesByName("ug:grid").length || performance.now() - started > 3000) idle();
+    else window.setTimeout(wait, 100);
+  };
+  wait();
+}
+
+/** Loads and decodes these players' sprites in these poses (resolves also if one fails). */
+export async function loadGeckos(slots: Iterable<number>, poses: readonly Pose[]): Promise<void> {
+  const imgs = new Set<HTMLImageElement>();
+  for (const slot of slots) for (const pose of poses) imgs.add(geckoImage(playerLook(slot).art[pose]));
+  await Promise.all([...imgs].map((img) => img.decode().catch(() => {})));
 }
 
 /** SVG markup of a player's shape (DOM screens), filled with currentColor. */

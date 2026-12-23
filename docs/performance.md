@@ -80,6 +80,32 @@ What is still slow, with recommendations below:
   RSS (peak 72 MiB either way; one run each, side by side). The session row above was
   measured before this.
 
+### Follow-ups after 0.2.0 (same machine; another job kept the load at 4–10, so the
+numbers are noisy)
+
+- **List by year.** The order (songs without a year last, then year, artist, title) could
+  not be read from an index, so every page sorted all songs. Index version 8 adds one
+  index per direction with exactly that order (`songs_year_asc` / `songs_year_desc`;
+  a version 7 index gains them in place, nothing is reparsed). `pnpm perf --only server`,
+  seq p50 of "list page (120, year)": 7.53 and 7.05 ms before (two series), 2.25 ms after;
+  by artist 2.8 ms in all three. 104 year pages (both directions, with filters and search)
+  are byte-identical between the two builds.
+- **Gecko sprites at start-up.** Song select shows no gecko; the 28 sprites (2.4 MB) were
+  requested at `main()`, before the covers. They now load once the first grid is up and
+  the page is idle; the sing screen decodes its lanes' sprites before it draws them.
+  Sprites requested before the covers in view were loaded: 28 before, 0 in two of three
+  runs after (the idle callback came first once). Covers in view (renderer clock, 3 runs):
+  288–488 ms before, 238–269 ms after. `pnpm perf --only start` in alternating series
+  was dominated by the load (one "after" series was slower in every column, server
+  spawn included); the two quieter series gave grid with songs 390 → 342 ms and covers
+  in view 456 → 419 ms (existing index), which is suggestive, not conclusive.
+- **Garbage per frame while singing.** The glow sprite caches were keyed by strings built
+  on every lookup (several per frame, one per particle); they are nested maps now.
+  Node microbenchmark of a cache hit: 330 → 48 ns, 275 → 1 young-generation collections
+  per 2.2 M lookups. The lanes' mic indicators asked `MicManager.info()`, which built the
+  whole mic list per player per frame; it now answers from a map rebuilt only after a
+  change, and the indicator object is updated in place.
+
 ## Environment
 
 - A desktop with a 6-core / 12-thread x86-64 CPU (2019 class), 32 GiB RAM, a mid-range

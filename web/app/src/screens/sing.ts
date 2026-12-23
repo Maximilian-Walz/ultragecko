@@ -27,6 +27,7 @@ import { micIndicator, MicPitchSource, PlayerScoring } from "../sing/scoring";
 import { skipOffer, type SkipOffer } from "../sing/skip";
 import { RingBuffer, summarize } from "../stats";
 import { loadFonts } from "../theme/fonts";
+import { loadGeckos } from "../theme/geckos";
 import { sfx, type SoundName } from "../theme/sfx";
 import { formatTime, h } from "../ui/dom";
 import type { Screen } from "./screen";
@@ -259,6 +260,11 @@ export class SingScreen implements Screen {
       const s = settings.value;
       this.players = createPlayers(s.slots, s.players, timeline.tracks.length, this.opts.tracks);
       this.followLivePitch();
+      // The lanes' sprites are decoded before the lanes are drawn; the results' poses load
+      // meanwhile (start-up leaves the sprites until song select is up, theme/geckos.ts).
+      const slots = this.players.map((p) => p.slot);
+      const sprites = loadGeckos(slots, ["listening", "singing", "streak", "asleep"]);
+      void loadGeckos(slots, ["idle", "triumph", "disappointed"]);
       // Local devices of the players' mics (no-op when already open).
       void this.mics.openAssigned();
       const gameSong = loadGameSong(song.txt_url, this.abort.signal);
@@ -291,6 +297,7 @@ export class SingScreen implements Screen {
       lt.audioDecodeMs = audio.decodeMs;
       this.gameSong = await gameSong;
       await loadFonts();
+      await sprites;
       if (this.abort.signal.aborted) return;
       const audioEnd = this.engine.durationMs;
       this.startMs = Math.max(0, Math.min(fromMs, audioEnd - 1000));

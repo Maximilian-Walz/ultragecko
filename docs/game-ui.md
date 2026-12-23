@@ -333,11 +333,16 @@ A blacklight terrarium at night: night violet, neon-tube light, glass. Code in
   scripts/build-icon.mts). The sheets were drawn separately and their bodies differ, so
   the singing and streak sprites are the listening body with only their own head (seam
   feathered at the neck, per gecko; lossless sprites): below the neck the three are
-  pixel-identical.
+  pixel-identical. Song select shows no gecko, so start-up does not load them: they are
+  all requested once the first grid is up and the page is idle (`preloadGeckosLater`).
+  The sing screen does not rely on that: it loads and decodes its players' lane sprites
+  (`loadGeckos`) alongside the audio and creates the lanes only then, and starts loading
+  the results poses at the same time.
 - `glow.ts`: pre-rendered glow sprites (capsules, dots, neon text, image halos): a blur
   is rendered once per colour/size into an offscreen canvas and then only `drawImage`d.
   The sing renderer prewarms all of them on layout, so no frame during singing renders a
-  blur. No CSS blur / backdrop-filter is used over video.
+  blur. The caches are nested maps keyed by the values themselves, so a lookup (many per
+  frame) builds no key string. No CSS blur / backdrop-filter is used over video.
 - `ranks.ts`: wording. Line popups by scorer rating (0 and 1 → level 1): "Points for
   courage", "Love the confidence", "Great energy", "That's the spirit", "Look at you go",
   "Now we're singing", "Show-off", "Unreal". End titles by total: < 2010 "Terrarium
@@ -605,7 +610,10 @@ to a calm periwinkle instead of the pink or gold of scored singing). Notes are g
 tube with a white-hot core when hit and a 4-point star at the start (shape, not only
 colour), freestyle dashed outlines, rap slanted bars. After a gap longer than 4 s a bar runs out
 above the coming line and a 3-2-1 count-in appears left of it. Draw cost is reported in
-the sync overlay (F3).
+the sync overlay (F3). A line's syllable positions are measured once (cached per line and
+size) and measured again after a resize or when a font face has finished loading: the
+fonts' subsets load on first use, so a lyric with a letter outside latin was first
+measured in the fallback face (`fontGeneration()` in `theme/fonts.ts`).
 
 ## Microphones and scoring
 

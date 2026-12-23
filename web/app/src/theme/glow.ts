@@ -35,28 +35,65 @@ export interface CapsuleSprite {
   h: number;
 }
 
-/** Bounded cache: sizes change on resize, so old entries are dropped. */
-class Cache<T> {
-  private map = new Map<string, T>();
+type Key = string | number | boolean;
+type Node = Map<Key, unknown>;
+
+/**
+ * Bounded cache keyed by up to six values: sizes change on resize, so the oldest entries
+ * are dropped. A lookup walks nested maps and builds no key string, so a hit (every frame
+ * while singing) allocates nothing.
+ */
+export class KeyCache<T> {
+  private root: Node = new Map();
+  /** Leaves in insertion order: the map that holds each and the path down to it. */
+  private order: { path: Node[]; keys: Key[] }[] = [];
   constructor(private readonly max: number) {}
-  get(key: string, make: () => T): T {
-    let v = this.map.get(key);
-    if (v === undefined) {
-      v = make();
-      this.map.set(key, v);
-      if (this.map.size > this.max) this.map.delete(this.map.keys().next().value as string);
+
+  find(a: Key, b: Key, c: Key = 0, d: Key = 0, e: Key = 0, f: Key = 0): T | undefined {
+    const m1 = this.root.get(a) as Node | undefined;
+    const m2 = m1?.get(b) as Node | undefined;
+    const m3 = m2?.get(c) as Node | undefined;
+    const m4 = m3?.get(d) as Node | undefined;
+    const m5 = m4?.get(e) as Node | undefined;
+    return m5?.get(f) as T | undefined;
+  }
+
+  put(v: T, a: Key, b: Key, c: Key = 0, d: Key = 0, e: Key = 0, f: Key = 0): T {
+    const keys = [a, b, c, d, e, f];
+    const path: Node[] = [this.root];
+    for (let i = 0; i < keys.length - 1; i++) {
+      let next = path[i].get(keys[i]) as Node | undefined;
+      if (!next) path[i].set(keys[i], (next = new Map()));
+      path.push(next);
     }
+    path[path.length - 1].set(f, v);
+    this.order.push({ path, keys });
+    if (this.order.length > this.max) this.drop(this.order.shift()!);
     return v;
   }
+
+  /** Removes a leaf and the maps on its path that it leaves empty. */
+  private drop({ path, keys }: { path: Node[]; keys: Key[] }): void {
+    for (let i = path.length - 1; i >= 0; i--) {
+      path[i].delete(keys[i]);
+      if (path[i].size > 0) break;
+    }
+  }
+
   clear(): void {
-    this.map.clear();
+    this.root.clear();
+    this.order.length = 0;
   }
 }
 
-const capsules = new Cache<CapsuleSprite>(64);
-const dots = new Cache<Canvas>(48);
-const texts = new Cache<{ img: Canvas; w: number; h: number; scale: number }>(96);
-const halos = new WeakMap<HTMLImageElement, Map<string, Canvas>>();
+/** Cache keys for sizes: hundredths / tenths of a CSS px, as the string keys these replaced had. */
+const q1 = (v: number) => Math.round(v * 10);
+const q2 = (v: number) => Math.round(v * 100);
+
+const capsules = new KeyCache<CapsuleSprite>(64);
+const dots = new KeyCache<Canvas>(48);
+const texts = new KeyCache<NeonText>(96);
+const halos = new WeakMap<HTMLImageElement, KeyCache<Canvas>>();
 
 export function clearGlowCache(): void {
   capsules.clear();
@@ -74,34 +111,33 @@ export function clearGlowCache(): void {
  * a step in brightness.
  */
 export function capsule(color: string, h: number, scale: number, glow = 0.9, core = "rgba(255,255,255,0.85)", halo = color): CapsuleSprite {
-  const key = `${color}|${h.toFixed(2)}|${scale}|${glow}|${core}|${halo}`;
-  return capsules.get(key, () => {
-    const pad = Math.ceil(h * glow + 2);
-    const w = 2 * capInset(h, pad) + 4;
-    const c = canvas((w + 2 * pad) * scale, (h + 2 * pad) * scale);
-    const g = ctx2d(c);
-    g.scale(scale, scale);
-    const body = (alpha: number, blur: number) => {
-      g.save();
-      g.globalAlpha = alpha;
-      g.shadowColor = halo;
-      g.shadowBlur = blur * scale;
-      g.fillStyle = color;
-      g.beginPath();
-      g.roundRect(pad, pad, w, h, h / 2);
-      g.fill();
-      g.restore();
-    };
-    body(0.9, h * glow);
-    body(1, h * 0.35);
-    // Bright core along the middle: the lit gas.
-    g.fillStyle = core;
-    const ch = Math.max(1, h * 0.28);
+  const hit = capsules.find(color, q2(h), scale, glow, core, halo);
+  if (hit) return hit;
+  const pad = Math.ceil(h * glow + 2);
+  const w = 2 * capInset(h, pad) + 4;
+  const c = canvas((w + 2 * pad) * scale, (h + 2 * pad) * scale);
+  const g = ctx2d(c);
+  g.scale(scale, scale);
+  const body = (alpha: number, blur: number) => {
+    g.save();
+    g.globalAlpha = alpha;
+    g.shadowColor = halo;
+    g.shadowBlur = blur * scale;
+    g.fillStyle = color;
     g.beginPath();
-    g.roundRect(pad + h * 0.3, pad + (h - ch) / 2, w - h * 0.6, ch, ch / 2);
+    g.roundRect(pad, pad, w, h, h / 2);
     g.fill();
-    return { img: c, scale, pad, h };
-  });
+    g.restore();
+  };
+  body(0.9, h * glow);
+  body(1, h * 0.35);
+  // Bright core along the middle: the lit gas.
+  g.fillStyle = core;
+  const ch = Math.max(1, h * 0.28);
+  g.beginPath();
+  g.roundRect(pad + h * 0.3, pad + (h - ch) / 2, w - h * 0.6, ch, ch / 2);
+  g.fill();
+  return capsules.put({ img: c, scale, pad, h }, color, q2(h), scale, glow, core, halo);
 }
 
 /** How far a capsule's end slice reaches into the tube (CSS px). */
@@ -151,33 +187,40 @@ export function drawCapsule(ctx: CanvasRenderingContext2D, s: CapsuleSprite, x: 
 
 /** A soft radial light of radius r (CSS px); draw centred. */
 export function dot(color: string, r: number, scale: number, core = true): Canvas {
-  const key = `${color}|${r.toFixed(1)}|${scale}|${core}`;
-  return dots.get(key, () => {
-    const R = r * scale;
-    const c = canvas(2 * R, 2 * R);
-    const g = ctx2d(c);
-    const grad = g.createRadialGradient(R, R, 0, R, R, R);
-    if (core) {
-      grad.addColorStop(0, "rgba(255,255,255,1)");
-      grad.addColorStop(0.12, "rgba(255,255,255,0.95)");
-      grad.addColorStop(0.22, color);
-    } else grad.addColorStop(0, color);
-    grad.addColorStop(0.5, withAlpha(color, 0.35));
-    grad.addColorStop(1, withAlpha(color, 0));
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 2 * R, 2 * R);
-    return c;
-  });
+  const hit = dots.find(color, q1(r), scale, core);
+  if (hit) return hit;
+  const R = r * scale;
+  const c = canvas(2 * R, 2 * R);
+  const g = ctx2d(c);
+  const grad = g.createRadialGradient(R, R, 0, R, R, R);
+  if (core) {
+    grad.addColorStop(0, "rgba(255,255,255,1)");
+    grad.addColorStop(0.12, "rgba(255,255,255,0.95)");
+    grad.addColorStop(0.22, color);
+  } else grad.addColorStop(0, color);
+  grad.addColorStop(0.5, withAlpha(color, 0.35));
+  grad.addColorStop(1, withAlpha(color, 0));
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 2 * R, 2 * R);
+  return dots.put(c, color, q1(r), scale, core);
+}
+
+export interface NeonText {
+  img: Canvas;
+  w: number;
+  h: number;
+  scale: number;
+  pad: number;
 }
 
 /**
  * Text as a lit neon sign: coloured halo, coloured tube, whitish core. Returns the sprite
  * and its CSS size; the text's left edge is at `pad` and its baseline at `h - pad`.
  */
-export function neonText(text: string, font: string, size: number, color: string, scale: number): { img: Canvas; w: number; h: number; scale: number; pad: number } {
+export function neonText(text: string, font: string, size: number, color: string, scale: number): NeonText {
   const pad = Math.ceil(size * 0.5);
-  const key = `${text}|${font}|${size.toFixed(1)}|${color}|${scale}`;
-  const s = texts.get(key, () => {
+  let s = texts.find(text, font, q1(size), color, scale);
+  if (!s) {
     const probe = ctx2d(canvas(4, 4));
     probe.font = `${size}px ${font}`;
     const tw = probe.measureText(text).width;
@@ -206,18 +249,18 @@ export function neonText(text: string, font: string, size: number, color: string
     g.fillText(text, pad, by);
     g.fillStyle = "rgba(255,255,255,0.55)";
     g.fillText(text, pad, by);
-    return { img: c, w, h, scale };
-  });
-  return { ...s, pad };
+    s = texts.put({ img: c, w, h, scale, pad }, text, font, q1(size), color, scale);
+  }
+  // A size that rounds to the same key can need another pad: the sprite, with that pad.
+  return s.pad === pad ? s : { ...s, pad };
 }
 
 /** A blurred halo of an image's shape in `color` (for drawing behind it with "lighter"). */
 export function imageGlow(img: HTMLImageElement, color: string, w: number, h: number, scale: number): Canvas | null {
   if (!img.complete || !img.naturalWidth) return null;
   let byKey = halos.get(img);
-  if (!byKey) halos.set(img, (byKey = new Map()));
-  const key = `${color}|${Math.round(w)}|${Math.round(h)}|${scale}`;
-  let c = byKey.get(key);
+  if (!byKey) halos.set(img, (byKey = new KeyCache<Canvas>(9)));
+  let c = byKey.find(color, Math.round(w), Math.round(h), scale);
   if (!c) {
     const pad = Math.ceil(Math.max(w, h) * 0.18);
     c = canvas((w + 2 * pad) * scale, (h + 2 * pad) * scale);
@@ -229,8 +272,7 @@ export function imageGlow(img: HTMLImageElement, color: string, w: number, h: nu
     g.globalCompositeOperation = "source-in";
     g.fillStyle = color;
     g.fillRect(0, 0, w + 2 * pad, h + 2 * pad);
-    if (byKey.size > 8) byKey.clear();
-    byKey.set(key, c);
+    byKey.put(c, color, Math.round(w), Math.round(h), scale);
   }
   return c;
 }

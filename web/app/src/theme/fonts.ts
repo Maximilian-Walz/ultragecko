@@ -28,3 +28,20 @@ export function loadFonts(): Promise<void> {
     .catch(() => undefined);
   return ready;
 }
+
+let generation = 0;
+let watching = false;
+
+/**
+ * Bumped whenever the page finishes loading font faces. The fonts' subsets load on first
+ * use (a lyric with a letter outside latin pulls in latin-ext only when it is measured),
+ * so text measured before such a load was measured in the fallback face: canvas code that
+ * caches measurements compares this to drop them.
+ */
+export function fontGeneration(): number {
+  if (!watching) {
+    watching = true;
+    document.fonts.addEventListener("loadingdone", () => generation++);
+  }
+  return generation;
+}

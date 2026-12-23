@@ -77,6 +77,8 @@ export class PhoneHub {
   connected = false;
   /** Called with the keys of forgotten phones (their live state can go too). */
   onForget: ((keys: string[]) => void) | null = null;
+  /** Called when a phone's sync detail (RTT) changed; that alone is no `onChange`. */
+  onDetail: (() => void) | null = null;
 
   constructor(
     private readonly ctx: AudioContext,
@@ -172,7 +174,10 @@ export class PhoneHub {
         break;
       case "mic_sync": {
         const p = this.phones.get(this.byMicId.get(msg.mic_id) ?? "");
-        if (p) Object.assign(p.info, { rtt_ms: msg.rtt_ms, offset_ms: msg.offset_ms });
+        if (p) {
+          Object.assign(p.info, { rtt_ms: msg.rtt_ms, offset_ms: msg.offset_ms });
+          this.onDetail?.();
+        }
         return;
       }
       case "mic_disconnected": {

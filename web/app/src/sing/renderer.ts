@@ -13,7 +13,7 @@
  * with the window.
  */
 import { settings } from "../settings";
-import { FONT_SIGN, FONT_TEXT } from "../theme/fonts";
+import { FONT_SIGN, FONT_TEXT, fontGeneration } from "../theme/fonts";
 import { geckoImage, playerLook, shapePath, type PlayerLook } from "../theme/geckos";
 import { capsule, clearGlowCache, dot, drawCapsule, imageGlow, neonText, withAlpha, type Canvas } from "../theme/glow";
 import { LINE_WORDS, lineLevel } from "../theme/ranks";
@@ -165,6 +165,8 @@ export class SingRenderer {
   private marginX = 0;
   private cursors: LineCursor[];
   private layouts = new WeakMap<Line, Map<number, LyricLayout>>();
+  /** fontGeneration() the layouts were measured with. */
+  private layoutFonts = fontGeneration();
   private readonly effects = new Effects();
   lastDrawMs = 0;
   /** Song time of the last drawn frame (tests). */
@@ -892,6 +894,11 @@ export class SingRenderer {
   }
 
   private lyricLayout(line: Line, size: number, maxW: number): LyricLayout {
+    // A face finished loading since: the cached widths may be the fallback face's.
+    if (this.layoutFonts !== fontGeneration()) {
+      this.layoutFonts = fontGeneration();
+      this.layouts = new WeakMap();
+    }
     let byWidth = this.layouts.get(line);
     if (!byWidth) this.layouts.set(line, (byWidth = new Map()));
     const key = Math.round(size * 10) * 100000 + Math.round(maxW);
@@ -933,7 +940,6 @@ export class SingRenderer {
   private drawSyllables(line: Line, L: LyricLayout, x0: number, y: number, t: number | null): void {
     const ctx = this.ctx;
     const notes = line.notes;
-    const fontOf = (n: Note) => (isFree(n) ? L.italic : L.font);
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
     ctx.lineJoin = "round";
@@ -943,13 +949,13 @@ export class SingRenderer {
     for (let i = 0; i < notes.length; i++) {
       const n = notes[i];
       if (!n.text) continue;
-      if (line.hasFree) ctx.font = fontOf(n);
+      if (line.hasFree) ctx.font = isFree(n) ? L.italic : L.font;
       ctx.strokeText(n.text, x0 + L.xs[i], y);
     }
     for (let i = 0; i < notes.length; i++) {
       const n = notes[i];
       if (!n.text) continue;
-      if (line.hasFree) ctx.font = fontOf(n);
+      if (line.hasFree) ctx.font = isFree(n) ? L.italic : L.font;
       const x = x0 + L.xs[i];
       if (t === null) {
         ctx.fillStyle = C.textDim;

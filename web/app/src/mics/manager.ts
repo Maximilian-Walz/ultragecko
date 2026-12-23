@@ -25,12 +25,20 @@ export class MicManager {
   private liveState = new Map<string, MicLive>();
   private recentFrames = new Map<string, MicFrame[]>();
   private changeQueued = false;
+  /** info() lookups, valid while nothing changed (see info()). */
+  private infoCache = new Map<string, MicInfo>();
+  private infoCacheFor: { rev: number; settings: unknown } = { rev: -1, settings: null };
+  /** Bumped (synchronously) on every change of the mics' state that list() shows. */
+  private rev = 0;
   /** The mic setup shows every input (openAll) until closeUnassigned. */
   private showingAll = false;
 
   constructor() {
     const emit = (key: string, frames: MicFrame[]) => this.dispatch(key, frames);
-    const changed = () => this.changed();
+    const changed = () => {
+      this.rev++;
+      this.changed();
+    };
     this.local = new LocalMics(this.ctx, emit, changed);
     this.phones = new PhoneHub(this.ctx, emit, changed, () => new Set(settings.value.slots.flatMap((p) => (p.mic ? [p.mic] : []))));
     // A refresh closes devices that went away or whose capture ended; a player's device that
@@ -40,6 +48,7 @@ export class MicManager {
         .then(() => (this.showingAll ? this.local.ensureOpen("all") : undefined))
         .catch((e: unknown) => console.error("microphones", e));
     };
+    this.phones.onDetail = () => this.rev++;
     this.phones.onForget = (keys) => {
       for (const k of keys) {
         this.liveState.delete(k);
@@ -118,8 +127,22 @@ export class MicManager {
     return out;
   }
 
+  /**
+   * The entry of list() for this key. The sing screen asks for every player's mic on every
+   * frame, so the answer comes from a map built from list() once per change: every change
+   * of the local and phone mics bumps `rev`, and the offline entries depend only on the
+   * settings, whose value object is replaced on every change.
+   */
   info(key: string): MicInfo | undefined {
-    return this.list().find((m) => m.key === key);
+    const at = this.infoCacheFor;
+    if (at.rev !== this.rev || at.settings !== settings.value) {
+      this.infoCache.clear();
+      // The first entry of a key wins, as with list().find().
+      for (const m of this.list()) if (!this.infoCache.has(m.key)) this.infoCache.set(m.key, m);
+      at.rev = this.rev;
+      at.settings = settings.value;
+    }
+    return this.infoCache.get(key);
   }
 
   subscribe(key: string, fn: FrameListener): () => void {

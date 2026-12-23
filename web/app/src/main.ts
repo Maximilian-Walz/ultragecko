@@ -23,7 +23,7 @@ import { SongSelectScreen } from "./screens/song-select";
 import { SoundPreviewScreen } from "./screens/sound-preview";
 import { settings } from "./settings";
 import { loadFonts } from "./theme/fonts";
-import { preloadGeckos } from "./theme/geckos";
+import { preloadGeckosLater } from "./theme/geckos";
 import { installLook } from "./theme/look";
 import { sfx } from "./theme/sfx";
 import { installUiSounds } from "./theme/ui-sounds";
@@ -219,7 +219,7 @@ async function main(): Promise<void> {
   await settings.load();
   performance.mark("ug:settings");
   installLook();
-  preloadGeckos();
+  preloadGeckosLater();
   void loadFonts();
   // Phones and the players' local mics connect in the background.
   void mics()

@@ -193,14 +193,17 @@ export class PlayerScoring {
   }
 }
 
-/** Live indicator state of a player's mic (sofa-readable: is this my lane?). */
+/**
+ * Live indicator state of a player's mic (sofa-readable: is this my lane?). Runs every
+ * frame for every player, so it updates `prev` (the player's own indicator) in place.
+ */
 export function micIndicator(manager: MicManager, key: string | null, prev: MicIndicator, now: number): MicIndicator {
-  if (!key) return { status: "none", level: 0, voice: false, label: "No mic" };
+  if (!key) return setIndicator(prev, "none", 0, false, "No mic");
   const info = manager.info(key);
   const live = manager.live(key);
   const label = info?.label ?? key;
   if (!info?.connected || !live || now - live.lastFrameAt > 1000) {
-    return { status: "lost", level: 0, voice: false, label: info?.kind === "phone" ? "Phone disconnected" : "No mic signal" };
+    return setIndicator(prev, "lost", 0, false, info?.kind === "phone" ? "Phone disconnected" : "No mic signal");
   }
   const db = 20 * Math.log10(Math.max(live.level, 1e-6));
   const target = Math.max(0, Math.min(1, (db + 60) / 50));
@@ -208,5 +211,13 @@ export function micIndicator(manager: MicManager, key: string | null, prev: MicI
   const level = target > prev.level ? target : prev.level * 0.85 + target * 0.15;
   const voice = live.midi !== null && now - live.lastSoundAt < 250 && live.level >= SILENCE_LEVEL;
   const silent = now - live.lastSoundAt > 4000;
-  return { status: silent ? "silent" : "ok", level, voice, label };
+  return setIndicator(prev, silent ? "silent" : "ok", level, voice, label);
+}
+
+function setIndicator(m: MicIndicator, status: MicIndicator["status"], level: number, voice: boolean, label: string): MicIndicator {
+  m.status = status;
+  m.level = level;
+  m.voice = voice;
+  m.label = label;
+  return m;
 }
