@@ -11,18 +11,9 @@ export interface QueueConfig {
   max_per_guest: number;
 }
 
-/** What a song tag says (crates/server/src/api/types.rs `TagKind`). */
-export type TagKind = "duet" | "version" | "from" | "language" | "length";
-
-/**
- * A short quiet label describing a chart's version, shown after the artist: `Duet`, a version
- * (`Live`, `Radio edit`), `Known from <film or show>`, and the language or length only to tell
- * same-song charts apart.
- */
-export interface SongTag {
-  kind: TagKind;
-  text: string;
-}
+// Song tags (crates/server/src/api/types.rs `SongTag`, `TagKind`): generated.
+import type { SongTag, TagKind, ValueCount } from "./api-types.ts";
+export type { SongTag, TagKind };
 
 /** The song fields a queue entry keeps. */
 export interface QueueSong {
@@ -159,10 +150,7 @@ export function songLine(s: Tagged): string {
 }
 
 /** An origin and its number of songs (`/guest/v1/origins`). */
-export interface OriginCount {
-  value: string;
-  count: number;
-}
+export type OriginCount = ValueCount;
 
 /** A lane as the game reports it (`PUT /api/v1/queue/playing/lanes`). */
 export interface LaneReport {

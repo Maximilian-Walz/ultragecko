@@ -4,7 +4,10 @@ The `ultragecko` binary indexes UltraStar song folders into a SQLite database
 and serves them over HTTP under `/api/v1`. The same API backs the local game
 UI and, later, other ultragecko instances that use this machine as a song
 server. The JSON types are defined in `crates/server/src/api/types.rs`; that
-module is the source of truth, and this document describes it.
+module is the source of truth, and this document describes it. The web pages'
+TypeScript types (`web/pitch/src/api-types.ts`) are generated from it with ts-rs
+(`crates/server/src/api/types_ts.rs`; `cargo test` fails while that file is stale,
+`UG_WRITE_API_TYPES=1 cargo test -p ultragecko-server api_types` rewrites it).
 
 ## Running
 

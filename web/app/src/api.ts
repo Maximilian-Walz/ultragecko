@@ -1,146 +1,41 @@
 /**
- * Typed client for the server's `/api/v1` (see docs/library-api.md; source of truth
- * crates/server/src/api/types.rs). Only the fields the UI uses are typed.
+ * Typed client for the server's `/api/v1` (see docs/library-api.md). The library API's
+ * types are generated from the server's (crates/server/src/api/types.rs, see the generated
+ * file's header); the others here (highscores, library, settings) are typed by hand, only
+ * with the fields the UI uses.
  */
 
-import type { SongTag } from "@ultragecko/pitch/queue.ts";
+import type {
+  DiagnosticJson,
+  LineJson,
+  NoteJson,
+  Page,
+  ScanStatus,
+  SongDetail,
+  SongListQuery,
+  SongSummary,
+  TimeRangeJson,
+  ValueCount,
+  VoiceJson,
+} from "@ultragecko/pitch/api-types.ts";
 
-export interface ProblemCounts {
-  errors: number;
-  warnings: number;
-  missing_media: number;
-}
-
-export interface SongSummary {
-  id: string;
-  /** `#TITLE` as written (searchable; may hold markers such as "[DUET]"). */
-  title: string;
-  /** The title to show: without trailing duet, version, junk and featured-artist markers (`shownTitle`). */
-  display_title: string;
-  artist: string;
-  /** The artist line to show (`artistOf`): `artist`, plus "feat. X" from the title. */
-  display_artist: string;
-  year: number | null;
-  languages: string[];
-  genres: string[];
-  editions: string[];
-  /** Whose library the song came from (`#ULTRAGECKO-ORIGIN`), empty if unknown. */
-  origins: string[];
-  /** `#TAGS` keywords ("Christmas"): the details panel and the tag filter, not chips. */
-  keywords: string[];
-  duet: boolean;
-  playable: boolean;
-  has_video: boolean;
-  has_cover: boolean;
-  /** Changes when the cover file changes; appended to cover URLs (thumbnails are cached for a day). */
-  cover_version: string | null;
-  /** Quiet labels after the artist ("Duet", "Live", "Spanish", "3:12"); empty for most. */
-  tags: SongTag[];
-  preview_start_ms: number | null;
-  notes_end_ms: number | null;
-  problems: ProblemCounts;
-  library_id: number;
-  path: string;
-  added_at: number;
-  /** Sniffed audio format (mp3, mp2, mp4, ogg, webm, …), null if unknown/missing. */
-  audio_codec: string | null;
-  /** The audio is in a format the player can't decode (MPEG Layer I/II); not playable. */
-  needs_conversion: boolean;
-  /**
-   * Integrated loudness of the audio (LUFS, measured by the server after a scan); null until
-   * measured, or when the server cannot decode the file. With `peak_db` it gives the playback
-   * gain (playback/loudness.ts). Optional: older servers do not send it.
-   */
-  loudness_lufs?: number | null;
-  /** True peak of the audio (dBTP); null exactly when `loudness_lufs` is. */
-  peak_db?: number | null;
-}
+export type { Chart, MediaInfo, Page, ProblemCounts, ScanStatus, SongDetail, SongSummary, SortKey } from "@ultragecko/pitch/api-types.ts";
+export type ChartNote = NoteJson;
+export type ChartLine = LineJson;
+export type ChartVoice = VoiceJson;
+export type TimeRange = TimeRangeJson;
+export type Diagnostic = DiagnosticJson;
+export type NoteKind = NoteJson["kind"];
+export type MediaKind = keyof SongDetail["media"];
+/** An origin (`#ULTRAGECKO-ORIGIN` value) or `#TAGS` keyword and its number of songs. */
+export type OriginCount = ValueCount;
+/** `GET /api/v1/songs` query: every parameter is optional (the server has defaults). */
+export type SongQuery = { [K in keyof SongListQuery]?: NonNullable<SongListQuery[K]> };
 
 /** What a cover URL needs: the song id and its cover version (cache-busting). */
 export interface CoverRef {
   id: string;
   cover_version?: string | null;
-}
-
-export interface Page<T> {
-  total: number;
-  offset: number;
-  limit: number;
-  items: T[];
-}
-
-export type NoteKind = "normal" | "golden" | "freestyle" | "rap" | "rap_golden";
-
-export interface ChartNote {
-  kind: NoteKind;
-  start_beat: number;
-  duration: number;
-  pitch: number;
-  midi: number;
-  text: string;
-  start_ms: number | null;
-  end_ms: number | null;
-}
-
-export interface ChartLine {
-  start_beat: number;
-  end_beat: number;
-  start_ms: number | null;
-  end_ms: number | null;
-  break_beat: number | null;
-  break_ms: number | null;
-  text: string;
-  notes: ChartNote[];
-}
-
-export interface ChartVoice {
-  number: number;
-  name: string | null;
-  lines: ChartLine[];
-}
-
-export interface TimeRange {
-  start_ms: number;
-  end_ms: number;
-}
-
-export interface Chart {
-  time_units: string;
-  bpm: number | null;
-  ms_per_beat: number | null;
-  gap_ms: number | null;
-  start_ms: number | null;
-  end_ms: number | null;
-  video_gap_ms: number | null;
-  preview_start_ms: number | null;
-  medley: TimeRange | null;
-  notes_range: TimeRange | null;
-  voices: ChartVoice[];
-}
-
-export type MediaKind = "audio" | "video" | "cover" | "background" | "vocals" | "instrumental";
-
-export interface MediaInfo {
-  declared: string;
-  available: boolean;
-  url: string | null;
-  missing_reason: "not_found" | "outside_folder" | null;
-}
-
-export interface Diagnostic {
-  line: number | null;
-  severity: "info" | "warning" | "error";
-  kind: string;
-  message: string;
-}
-
-export interface SongDetail extends SongSummary {
-  format_version: string | null;
-  parse_ok: boolean;
-  diagnostics: Diagnostic[];
-  media: Partial<Record<MediaKind, MediaInfo>>;
-  txt_url: string;
-  chart: Chart;
 }
 
 export interface Highscore {
@@ -171,20 +66,6 @@ export interface NewHighscore {
   voice: number | null;
 }
 
-export interface ScanStatus {
-  running: boolean;
-  phase: string;
-  /** Unix seconds when the current (or last) scan started. */
-  started_at?: number | null;
-  /** Song files found so far in the running scan. */
-  files_found?: number;
-  /** The last finished scan. */
-  last?: { duration_ms: number } | null;
-  last_error?: string | null;
-  /** The loudness measurement after a scan (audio files measured of total). */
-  loudness?: { running: boolean; total: number; done: number };
-}
-
 /** `GET /api/v1/library`: the song folder in use (loopback only). */
 export interface LibraryInfo {
   /** not_configured: no folder chosen yet; unavailable: the folder cannot be opened (see problem). */
@@ -197,30 +78,6 @@ export interface LibraryInfo {
   songs: number | null;
   scan: ScanStatus | null;
   can_change: boolean;
-}
-
-export type SortKey = "relevance" | "artist" | "title" | "year" | "added";
-
-export interface SongQuery {
-  q?: string;
-  sort?: SortKey;
-  order?: "asc" | "desc";
-  limit?: number;
-  offset?: number;
-  has_video?: boolean;
-  playable?: boolean;
-  /** Only songs from this origin (folded comparison). */
-  origin?: string;
-  /** true: only duets; false: no duets. */
-  duet?: boolean;
-  /** Only songs with this `#TAGS` keyword (folded comparison). */
-  keyword?: string;
-}
-
-/** An origin (`#ULTRAGECKO-ORIGIN` value) and its number of songs. */
-export interface OriginCount {
-  value: string;
-  count: number;
 }
 
 export class ApiError extends Error {

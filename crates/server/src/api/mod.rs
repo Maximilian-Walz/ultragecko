@@ -7,6 +7,8 @@
 pub mod files;
 pub mod thumbs;
 pub mod types;
+#[cfg(test)]
+mod types_ts;
 
 use std::sync::Arc;
 

@@ -1,7 +1,9 @@
 //! Request and response types of the `/api/v1` library API.
 //!
 //! This module is the source of truth for the JSON shapes; `docs/library-api.md`
-//! describes them for clients. Conventions:
+//! describes them for clients, and the web pages' TypeScript types
+//! (`web/pitch/src/api-types.ts`) are generated from it (`types_ts.rs`; the
+//! `ts(type = …)` attributes narrow string fields there). Conventions:
 //!
 //! - Field names are `snake_case`; enums are `snake_case` strings.
 //! - Times inside a song are milliseconds (`f64`) from the start of the audio
@@ -18,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 /// Body of every non-2xx JSON response.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ErrorBody {
     /// The error.
     pub error: ErrorInfo,
@@ -25,6 +28,7 @@ pub struct ErrorBody {
 
 /// Error details.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ErrorInfo {
     /// Machine-readable code: `not_found`, `bad_request`, `stale`, `internal`.
     pub code: String,
@@ -36,6 +40,7 @@ pub struct ErrorInfo {
 
 /// Sort key for [`SongListQuery::sort`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum SortKey {
     /// Search relevance; the default when `q` is given (falls back to `artist` without `q`).
@@ -53,6 +58,7 @@ pub enum SortKey {
 
 /// Sort direction.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum SortOrder {
     /// Ascending (default; for `relevance`: best first).
@@ -64,6 +70,7 @@ pub enum SortOrder {
 
 /// Query string of `GET /api/v1/songs`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default)]
 pub struct SongListQuery {
     /// Search text. Every word must match (as a prefix) a word of the title,
@@ -106,6 +113,7 @@ pub struct SongListQuery {
 
 /// One page of results.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Page<T> {
     /// Number of matching items over all pages.
     pub total: u64,
@@ -124,6 +132,7 @@ pub struct Page<T> {
 /// one with the fewest missing media, then the first by path) and the song
 /// detail lists the others under `duplicates`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct SongSummary {
     /// Stable id: 24 hex characters derived from the song text (see docs).
     pub id: String,
@@ -210,6 +219,7 @@ pub struct SongSummary {
 /// artist). Order: duet, version(s), "known from", then language or length
 /// when they are needed to tell same-song charts apart.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct SongTag {
     pub kind: TagKind,
     /// Display text in sentence case: `Duet`, `Live`, `Radio edit`,
@@ -219,6 +229,7 @@ pub struct SongTag {
 
 /// What a [`SongTag`] says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum TagKind {
     /// The chart has two or more voices.
@@ -236,6 +247,7 @@ pub enum TagKind {
 
 /// Counts of a song's problems.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ProblemCounts {
     /// Parser diagnostics with severity `error`.
     pub errors: u32,
@@ -249,6 +261,7 @@ pub struct ProblemCounts {
 
 /// `GET /api/v1/songs/{id}`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct SongDetail {
     /// Listing fields.
     #[serde(flatten)]
@@ -266,6 +279,12 @@ pub struct SongDetail {
     pub diagnostics: Vec<DiagnosticJson>,
     /// Media referenced by the headers, keyed by kind (`audio`, `video`,
     /// `cover`, `background`, `vocals`, `instrumental`). Kinds not declared are absent.
+    #[cfg_attr(
+        test,
+        ts(
+            type = r#"Partial<Record<"audio" | "video" | "cover" | "background" | "vocals" | "instrumental", MediaInfo>>"#
+        )
+    )]
     pub media: BTreeMap<String, MediaInfo>,
     /// URL of the raw `.txt` file.
     pub txt_url: String,
@@ -279,6 +298,7 @@ pub struct SongDetail {
 
 /// A file in a library.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct FileRef {
     /// Library id.
     pub library_id: i64,
@@ -288,10 +308,12 @@ pub struct FileRef {
 
 /// One parser diagnostic.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct DiagnosticJson {
     /// 1-based line in the decoded text, if tied to a line.
     pub line: Option<usize>,
     /// `info`, `warning` or `error`.
+    #[cfg_attr(test, ts(type = r#""info" | "warning" | "error""#))]
     pub severity: String,
     /// Category in `snake_case`, e.g. `missing_end_marker` (the core parser's `DiagnosticKind`).
     pub kind: String,
@@ -301,6 +323,7 @@ pub struct DiagnosticJson {
 
 /// A declared media file.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct MediaInfo {
     /// The file name as written in the header.
     pub declared: String,
@@ -310,6 +333,7 @@ pub struct MediaInfo {
     pub url: Option<String>,
     /// Why it is not available: `not_found` or `outside_folder` (the header
     /// points outside the song folder; such files are never served).
+    #[cfg_attr(test, ts(type = r#""not_found" | "outside_folder" | null"#))]
     pub missing_reason: Option<String>,
     /// Audio only: the sniffed format (see [`SongSummary::audio_codec`]).
     pub codec: Option<String>,
@@ -317,6 +341,7 @@ pub struct MediaInfo {
 
 /// All header values, in the units written in the file (see [`Chart`] for ms).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct HeadersJson {
     pub title: Option<String>,
     pub artist: Option<String>,
@@ -361,6 +386,7 @@ pub struct HeadersJson {
 /// start of the audio file and are `null` when the song has no valid `#BPM`
 /// (such a song is not playable).
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Chart {
     /// `legacy` (unversioned and 1.x: `#BPM` counts quarter beats, `#START`,
     /// `#PREVIEWSTART` and `#VIDEOGAP` are seconds) or `v2` (2.x draft).
@@ -390,6 +416,7 @@ pub struct Chart {
 
 /// A time span in ms.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct TimeRangeJson {
     pub start_ms: f64,
     pub end_ms: f64,
@@ -397,6 +424,7 @@ pub struct TimeRangeJson {
 
 /// One singer's part.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct VoiceJson {
     /// 1..=9.
     pub number: u8,
@@ -408,6 +436,7 @@ pub struct VoiceJson {
 
 /// A line (phrase).
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct LineJson {
     /// First note start beat.
     pub start_beat: i64,
@@ -425,8 +454,13 @@ pub struct LineJson {
 
 /// A note.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct NoteJson {
     /// `normal`, `golden`, `freestyle`, `rap` or `rap_golden`.
+    #[cfg_attr(
+        test,
+        ts(type = r#""normal" | "golden" | "freestyle" | "rap" | "rap_golden""#)
+    )]
     pub kind: String,
     pub start_beat: i64,
     /// Beats; may be 0.
@@ -445,6 +479,7 @@ pub struct NoteJson {
 
 /// Query string of `GET /api/v1/problems`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default)]
 pub struct ProblemQuery {
     /// Which songs to list: `all` (default: errors, warnings, missing media,
@@ -463,6 +498,7 @@ pub struct ProblemQuery {
 
 /// `GET /api/v1/problems`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ProblemsResponse {
     /// Problem songs, sorted by severity (unplayable first), then path.
     #[serde(flatten)]
@@ -473,6 +509,7 @@ pub struct ProblemsResponse {
 
 /// A song file with problems.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ProblemEntry {
     pub id: String,
     pub title: String,
@@ -491,6 +528,7 @@ pub struct ProblemEntry {
 
 /// A declared but unavailable media file.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct MissingMedia {
     /// Media kind.
     pub kind: String,
@@ -502,6 +540,7 @@ pub struct MissingMedia {
 
 /// A file the scanner could not read or index.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct UnreadableFile {
     pub library_id: i64,
     /// Relative path (may be lossy if the name is not valid UTF-8).
@@ -513,6 +552,7 @@ pub struct UnreadableFile {
 
 /// `GET /api/v1/stats`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct LibraryStats {
     /// Distinct songs (by id) – what listings show.
     pub songs: u64,
@@ -551,12 +591,14 @@ pub struct LibraryStats {
 /// `GET /api/v1/origins` (and `/guest/v1/origins`): every origin
 /// (`#ULTRAGECKO-ORIGIN` value) with its number of songs, by name.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OriginsResponse {
     pub items: Vec<ValueCount>,
 }
 
 /// A value and how many songs have it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ValueCount {
     pub value: String,
     pub count: u64,
@@ -564,6 +606,7 @@ pub struct ValueCount {
 
 /// A library root. Its local path is not exposed; `name` is the directory name.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct LibraryInfo {
     pub id: i64,
     pub name: String,
@@ -575,6 +618,7 @@ pub struct LibraryInfo {
 
 /// `GET /api/v1/scan`, `POST /api/v1/scan`, and part of the stats.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ScanStatus {
     /// A scan is in progress.
     pub running: bool,
@@ -604,6 +648,7 @@ pub struct ScanStatus {
 /// thumbnails of covers that have none yet (after a scan; one cover at a
 /// time at low priority, pausing while a song is being sung).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ThumbnailPass {
     /// The pass is running.
     pub running: bool,
@@ -617,6 +662,7 @@ pub struct ThumbnailPass {
 /// audio files that are new or changed since they were last measured are
 /// decoded and measured, a couple at a time at low priority.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct LoudnessPass {
     /// The pass is running (it pauses while a song is being sung).
     pub running: bool,
@@ -628,6 +674,7 @@ pub struct LoudnessPass {
 
 /// Result of a finished scan.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ScanReport {
     /// Unix seconds.
     pub started_at: i64,
@@ -662,6 +709,7 @@ pub struct ScanReport {
 
 /// Response of `POST /api/v1/scan`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ScanStarted {
     /// `true` if this request started a scan, `false` if one was already running.
     pub started: bool,

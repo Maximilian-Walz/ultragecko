@@ -1,13 +1,7 @@
 // Client for the guest API on the phone listener (`/guest/v1`, docs/queue-api.md).
+import type { Page } from "@ultragecko/pitch/api-types.ts";
 import type { GuestSong, OriginCount, QueueEntry, QueueView } from "@ultragecko/pitch/queue.ts";
 import { deviceId } from "../identity.ts";
-
-export interface Page<T> {
-  total: number;
-  offset: number;
-  limit: number;
-  items: T[];
-}
 
 export class GuestApiError extends Error {
   readonly status: number;

@@ -50,6 +50,8 @@ libc = "0.2"
 windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
 
 [dev-dependencies]
+# TypeScript form of the API types (src/api/types_ts.rs), test builds only.
+ts-rs = "12"
 http-body-util = "0.1.5"
 tokio-tungstenite = "0.29"
 tempfile = "3.27.0"

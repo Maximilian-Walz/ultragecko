@@ -4,7 +4,7 @@
   "license": "GPL-3.0-or-later",
   "version": "0.2.0",
   "type": "module",
-  "description": "Shared by web/mic (phone page) and web/app (game UI): the pitch-detector AudioWorklet and its wasm (crates/pitch-wasm), clock sync, the mic WebSocket protocol and party queue types, placeholder covers and the automation (test hook) flag. Consumed as TypeScript source through Vite; no build step besides the wasm.",
+  "description": "Shared by web/mic (phone page) and web/app (game UI): the pitch-detector AudioWorklet and its wasm (crates/pitch-wasm), clock sync, the mic WebSocket protocol and party queue types, the library API types (generated from crates/server/src/api/types.rs), placeholder covers and the automation (test hook) flag. Consumed as TypeScript source through Vite; no build step besides the wasm.",
   "exports": {
     "./*": "./src/*"
   },
