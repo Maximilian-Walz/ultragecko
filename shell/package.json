@@ -2,7 +2,7 @@
   "name": "@ultragecko/shell",
   "private": true,
   "license": "GPL-3.0-or-later",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Electron desktop shell hosting web/app",
   "author": "Maximilian Walz",
   "homepage": "https://github.com/Maximilian-Walz/ultragecko",

@@ -2,7 +2,7 @@
   "name": "@ultragecko/mic",
   "private": true,
   "license": "GPL-3.0-or-later",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "build:wasm": "node ../pitch/scripts/build-wasm.ts",
