@@ -484,7 +484,7 @@ loudness measurement ("Loudness measurement" below) added 2.3 MiB to the strippe
 
 - `api.coverUrl(id, cssPx)` asks for `cssPx × devicePixelRatio`. It is used in:
   - `web/app/src/api.ts`;
-  - `web/app/src/screens/song-select.ts` (tiles and detail);
+  - `web/app/src/select/song-grid.ts` (tiles) and `select/detail-panel.ts` (detail);
   - `web/app/src/screens/results.ts`;
   - `web/app/src/queue/indicator.ts`;
   - the phone pages `web/mic/src/guest/api.ts`, `queue-tab.ts` and `songs.ts`.
