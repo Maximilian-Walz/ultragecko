@@ -390,6 +390,41 @@ Linear fit, MiB per song:
 - **The display was 60 Hz here**, not the 59.96 Hz of the earlier runs, so the p50 is
   16.7 ms rather than 17.2.
 
+**Re-run, 2026-12-23** (after 0.2.0: glow cache, mic info, deferred sprites, lyric layouts
+redone on a font change, song select split into modules). Same command, same library and
+seed, 40 songs (10 full), 76 min, an otherwise idle machine, a fresh data dir.
+
+| after song | renderer RSS / PSS / private MiB | GPU RSS | server RSS | JS heap MiB | DOM nodes / listeners |
+| --- | --- | --- | --- | --- | --- |
+| 0 (song select) | 152 / 91 / 66 | 285 | 73 | 1.7 | 640 / – |
+| 1 | 204 / 142 / 115 | 289 | 75 | 3.2 | 284 / 43 |
+| 10 | 196 / 133 / 106 | 291 | 89 | 3.8 | 282 / 43 |
+| 20 | 205 / 142 / 115 | 292 | 95 | 4.1 | 282 / 43 |
+| 30 | 218 / 155 / 128 | 294 | 104 | 4.7 | 282 / 43 |
+| 40 | 231 / 168 / 141 | 293 | 110 | 5.1 | 282 / 43 |
+
+Slope, MiB per song, over songs 21–40 (last 10): renderer RSS 0.51 (1.33), renderer
+private 0.51 (1.43), GPU private 0.01 (0.04), server RSS 0.60 (1.30), JS heap 0.05 (0.04).
+
+- **Renderer: as before.** 231 MiB after 40 songs (224 in the run above). The value
+  depends on the last song: after a full song it was 196–220 MiB (flat at 218–220 over the
+  last three), after an excerpt 213–238, which is what makes the last-10 slope noisy.
+  After every song: 1 AudioBuffer (the results jingle), no video element, 1 audio element,
+  no canvas, 70–76 renderer file descriptors.
+- **Server: 73 → 110 MiB, and it is the allocator.** Replaying a song's requests (details,
+  audio, video, cover thumbnail) against the server alone for 80 songs: 43 → 73 MiB in
+  steps, all anonymous memory. The same with `MALLOC_MMAP_THRESHOLD_=131072` stays at
+  35–41 MiB, and with `MALLOC_ARENA_MAX=1` at 40 MiB: freed buffers that glibc keeps in
+  its per-thread arenas once its dynamic mmap threshold has risen, not a leak. Capping the
+  arenas (or a fixed mmap threshold) in the server would keep it at about 40 MiB.
+- **Playback.** 0 Web Audio underruns, no page errors and no console errors or warnings
+  (a second DevTools client listening from the first song on).
+  Frame times p50 / p95 / p99 per song 17.1–17.2 / 17.7–17.9 / 17.8–18.1 ms (display
+  rate not checked); the worst frame per song 35–280 ms (280: the first song's start), 1–5
+  frames over 25 ms per song. Dropped video frames: 796 of 107,000, in 8 of the 40 songs.
+- **Song start**: median 125 ms over the first 10 songs, 144 ms over the last 10; highest
+  442 ms.
+
 ### Background and covered window
 
 The game plays a song for 20 s in each window state.
