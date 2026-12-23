@@ -69,8 +69,10 @@ deb:
     - ../LICENSE=/usr/share/doc/ultragecko/copyright
   packageCategory: games
   priority: optional
-  # electron-builder's default list plus libasound2: the app does not start without it, and a
-  # minimal Ubuntu install lacks it (on 24.04+ libasound2t64 provides the name).
+  # electron-builder's default list plus the sound library and libgbm: the app does not start
+  # without them, and a minimal install lacks them. The sound library is named libasound2t64
+  # on Ubuntu 24.04+; plain "libasound2" there would let apt pick another package that only
+  # provides the name (liboss4-salsa-asound2), with which the app does not start either.
   depends:
     - libgtk-3-0
     - libnotify4
@@ -81,7 +83,8 @@ deb:
     - libatspi2.0-0
     - libuuid1
     - libsecret-1-0
-    - libasound2
+    - "libasound2t64 | libasound2"
+    - libgbm1
 
 win:
   target:
