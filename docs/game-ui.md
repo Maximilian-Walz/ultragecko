@@ -257,7 +257,8 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   winner and for Neon legend / Ultragecko, asleep when hibernating, idle otherwise; with
   2+ scored players, last place (lowest total; everyone tied for it, unless all players
   are tied: then nobody) stands sheepishly in the disappointed pose instead (hand behind
-  the head; a hibernating player stays asleep; `lastPlace` in theme/ranks.ts). Solo: never.
+  the head; a hibernating player stays asleep, and last place with Neon legend or
+  Ultragecko keeps the triumph pose; `lastPlace` / `resultPose` in theme/ranks.ts). Solo: never.
   End titles and sublines are unchanged by it. Effects off: the final state at once. Enter continues at any time. After
   the race and its chord (1.4 s after the reveal) the song plays again quietly
   (`screens/results-music.ts`): a third of the song's (evened-out) volume, fading in from the song's

@@ -953,13 +953,33 @@ mod tests {
         assert_eq!(count(), 0, "cancelled: no thumbnails");
         lib.resume();
 
+        // While a song is sung the pass waits (like the loudness pass).
+        let busy = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let b = Arc::clone(&busy);
+        lib.set_busy_probe(move || b.load(std::sync::atomic::Ordering::SeqCst));
         assert!(lib.start_scan());
+        let until = Instant::now() + Duration::from_secs(10);
+        while !lib.scan_status().thumbnails.running {
+            assert!(Instant::now() < until, "thumbnail pass not started");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(400));
+        let t = lib.scan_status().thumbnails;
+        assert!(
+            t.running && t.total == 2 && t.done == 0,
+            "paused while busy: {t:?}"
+        );
+        assert_eq!(count(), 0, "paused while busy: no thumbnails");
+        busy.store(false, std::sync::atomic::Ordering::SeqCst);
+
         let until = Instant::now() + Duration::from_secs(30);
         while count() < 2 {
             assert!(Instant::now() < until, "thumbnails not made");
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(lib.wait_idle(Duration::from_secs(10)));
+        let t = lib.scan_status().thumbnails;
+        assert!(!t.running && t.total == 2 && t.done == 2, "{t:?}");
         // Served from the cache from now on: the same files.
         let path = root.join("a/c.png");
         let t = crate::api::thumbs::cover(&path, "image/png", 240, &covers);

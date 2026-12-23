@@ -34,6 +34,52 @@ What is still slow, with recommendations below:
   of it in the first 10 songs (see "Memory over 40 songs"). The 20–30 MiB per song seen
   earlier came from the test harness, not the game.
 
+## v0.2.0 check (2026-12-23, same machine, real library 1,274 songs)
+
+| measure | 0.1.0 | 0.2.0 |
+| --- | --- | --- |
+| grid with songs / covers in view (existing index, empty thumbnail cache) | 324 / 511 ms | 336 / 487 ms |
+| first screen: covers / sprites / fonts | 1.6 MiB / 1.7 MB / – | 1.3 MiB / 2.44 MB (28 files) / 104 KiB incl. italic |
+| PageDown ×20 p99 / max; wheel p95 / max | 33 / 42; 53 / 72 ms | 24 / 35; 36 / 55 ms |
+| search keystroke → grid; filter toggle → grid | 180 ms; – | 181–186 ms; 23–30 ms (also with 5,000 songs) |
+| first scan warm / cold; rescan | 155 / 440; 62 ms | 155 / 424; 61 ms |
+| loudness pass, whole library | 333 s (1,337 files) | 285 s (1,252 files), 3.1 cores at nice 10, pauses while singing |
+| thumbnail pass, empty cover cache (1,252 covers) | – (made on request) | 33 s at half a core, one thread at nice 10, pauses while singing (server CPU during a song 0.0 %; 49 % before the pause) |
+| song start, ~4 min / 16.5 min | 104 / 122 ms | 107 / 126 ms |
+| sing, 4 players 1080p: frame p50 / p99; draw p99 | 17.2 / –; – | 17.1 / 17.8–19.0; 1.1–1.4 ms (pitch dot: no difference) |
+| soak: renderer after 10 songs; slope second half | 199 MiB; 0.7 MiB/song | 205 MiB; 0.05 MiB/song |
+| server RSS over a session | 62 → 90 MiB | 88 → 111 MiB (decode buffers kept after the loudness and thumbnail passes) |
+| list page p50 (120 rows, by artist / newest first); search p50 | 3.1 / 4.3; 1.4 ms | 2.7–2.9 / 1.7–1.8; 1.6–1.8 ms (song tags for a whole page in two queries) |
+| phone connect → welcome; relay p99 | 6.0; 0.41 ms | 5.7; 0.63 ms |
+
+- **Measuring.** `pnpm perf` now starts every "existing index" run from a settled data
+  dir: indexed, then served until the loudness pass and the thumbnail pass after the
+  scan are done (`--seed DIR` keeps it for later runs). Before, it indexed with
+  `ultragecko scan`, which measures no loudness and makes no thumbnails, so each launch
+  ran both passes in the background during the measurement. Start-up is measured both
+  with the settled cache and with an empty thumbnail cache (the 0.1.0 comparison above).
+  With the settled data dir: grid with songs 325 ms, covers in view 398 ms; with an empty
+  thumbnail cache 320 / 469 ms (3 runs each, medians).
+- **Thumbnail pass.** It runs on the scan thread after a scan, one cover at a time,
+  idling as long as each cover took. It now lowers that thread's priority like the
+  loudness pass and waits while a song is sung. Measured with the server alone: a song
+  marked playing (`POST /api/v1/queue/playing`) right after a start with an empty cover
+  cache; over 30 s the server used 0.0 % of a core and made no thumbnail (before: 49 %,
+  724 thumbnails). After the song all 1,252 were made in 33 s.
+- **List and search.** Every row of a page used to need three to four queries of its
+  own for its tags (its version and "known from" values, its featured artists, the
+  other charts of its group and their values). Now the page's other charts and all
+  values are read in two queries (`fill_page` in `crates/server/src/library/query.rs`).
+  Before the change, on the same settled index: list by artist 3.4–3.7 ms, newest first
+  4.2–4.9 ms, search 2.7–3.3 ms (p50; 3 series each, alternating builds). Most of the
+  difference to the 6.0 ms first measured for 0.2.0 came from the background passes. Every list, search and filter
+  response of the library (2,917 requests) is identical before and after.
+- **Server memory after the passes.** On Linux (glibc) the loudness and thumbnail passes
+  now hand freed memory back when they end (`malloc_trim`). Server alone, from an index
+  without loudness and an empty cover cache, until both passes were done: 48.4 → 41.0 MiB
+  RSS (peak 72 MiB either way; one run each, side by side). The session row above was
+  measured before this.
+
 ## Environment
 
 - A desktop with a 6-core / 12-thread x86-64 CPU (2019 class), 32 GiB RAM, a mid-range
@@ -72,7 +118,16 @@ Options:
 - `--runs N` (default 3);
 - `--only build,server,phones,start,select,song,songs,background`;
 - `--cold`, which drops the library's page cache before each first scan;
+- `--seed DIR`, which keeps the settled data dir (below) in DIR and reuses it;
 - `--out DIR`.
+
+Runs on an "existing index" start from a copy of a settled data dir: the library indexed
+with `ultragecko scan`, then served until the loudness pass and the cover thumbnail pass
+that follow the scan are done (the scan status reports both). So no background pass runs
+during a measurement, as in a game that has been running for a while. Preparing it takes
+a full loudness pass, about 5 minutes for the test library; with `--seed` only the first
+run pays for it. Start-up is measured with that data dir, with it and an empty thumbnail
+cache (a first start after an update, or after the cache was deleted), and with no index.
 
 Allow about 25 minutes for a full run. Keep the machine otherwise idle.
 
@@ -443,7 +498,10 @@ song volume (`docs/game-ui.md`, "Song volume"; `docs/library-api.md`, "Loudness"
 
 - **Time, whole test library** (1,361 songs, 1,339 distinct audio files: 1,135 MP3, 192
   AAC in MP4 of which 83 HE-AAC, 10 Opus in WebM, 2 MP3 in WAV; from an existing 0.1.0
-  index, which is upgraded in place without a rescan): **5.6 minutes** (333 s) with 3
+  index, which is upgraded in place: song ids, media and codec sniffs are kept, but the
+  first scan after updating re-reads every chart once, since the upgrade to schema 6 marks
+  every chart as changed for its `#TAGS`; see `docs/library-api.md`, "The index is a
+  cache"): **5.6 minutes** (333 s) with 3
   threads at nice 10 on this 12-thread machine, while the desktop was in normal use. With
   2 threads it took 8.1 minutes (while a build was running). The thread count is a
   quarter of the logical CPUs, 1 to 3. 1,337 files measured, 1 damaged MP3 failed, 1 MP3
@@ -667,7 +725,8 @@ Looked at and not worth changing:
 . ~/.cargo/env
 cargo build --release -p ultragecko-server
 pnpm --dir web/app build && pnpm --dir web/mic build && pnpm --dir shell build
-pnpm perf --library /path/to/songs                    # everything, 3 runs (~25 min)
+pnpm perf --library /path/to/songs                    # everything, 3 runs (~25 min, plus ~5 min preparing the data dir)
+pnpm perf --library /path/to/songs --seed ~/ug-perf-seed   # keep the prepared data dir for later runs
 pnpm perf --library /path/to/songs --only select      # one section
 pnpm perf --library /path/to/songs --only server,start --cold   # cold disk cache (needs no root)
 pnpm soak --library /path/to/songs                    # 40 songs in a row, memory after each (75 min)

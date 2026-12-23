@@ -595,6 +595,22 @@ pub struct ScanStatus {
     /// The loudness measurement after the scan (see [`LoudnessPass`]).
     #[serde(default)]
     pub loudness: LoudnessPass,
+    /// The cover thumbnail pass after the scan (see [`ThumbnailPass`]).
+    #[serde(default)]
+    pub thumbnails: ThumbnailPass,
+}
+
+/// Progress of the background pass that makes the song-select tile
+/// thumbnails of covers that have none yet (after a scan; one cover at a
+/// time at low priority, pausing while a song is being sung).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ThumbnailPass {
+    /// The pass is running.
+    pub running: bool,
+    /// Covers this pass looks at (those with a thumbnail already are quick).
+    pub total: u64,
+    /// Of those, done so far.
+    pub done: u64,
 }
 
 /// Progress of the background loudness measurement that follows a scan:

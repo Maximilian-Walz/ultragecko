@@ -272,6 +272,45 @@ const moved = (base: Layout, now: Layout) =>
   Object.keys({ ...base, ...now }).filter((k) => base[k] !== now[k]).map((k) => `${k}: ${base[k]} → ${now[k]}`).join("; ");
 
 /**
+ * Ctrl+R from the start state (search field focused, no song selected) with a search that has
+ * nothing playable, then one without results: refused, and the search field keeps the focus
+ * (also while the pick is looked for), so ↓ goes onto the first song as usual. Leaves the
+ * start state as it was (search cleared, search field focused).
+ */
+async function randomFromSearch(page: Page, startExpr: string): Promise<void> {
+  type St = { zone: string; i: number; searchFocused: boolean; tiles: number; hint: string };
+  const state = async () => (await page.evaluate(startExpr)) as St;
+  const atSearch = (s: St) => s.zone === "toolbar" && s.i === -1 && s.searchFocused && s.tiles === 0 && /↓ Browse/.test(s.hint) && !/Enter Sing/.test(s.hint);
+  for (const [q, what] of [["unplayabletest", "nothing playable"], ["zzqx no such song", "no results"]] as const) {
+    await page.keyboard.type(q, { delay: 20 });
+    await waitFor(page, `window.ugApp.select.list?.loaded && window.ugApp.select.query === ${JSON.stringify(q)}`, 5000);
+    await sleep(300);
+    const matches = (await page.evaluate(`fetch('/api/v1/songs?q=${encodeURIComponent(q)}&limit=500').then(r => r.json()).then(j => j.items.map(s => s.playable))`)) as boolean[];
+    let mid: St | null = null;
+    const sounds = await soundsOf(page, async () => {
+      await page.keyboard.press("Control+r");
+      mid = await state();
+      await sleep(600);
+    });
+    const after = await state();
+    // Nothing playable: the shuffle sound, then the refusal (the list was searched first);
+    // no results: refused at once.
+    if (!matches.length) checkDenied(sounds, `Ctrl+R from the search field, ${what}`);
+    else if (sounds === null) console.log(`      audio not running: Ctrl+R from the search field, ${what} not checked`);
+    else check(JSON.stringify(sounds) === '["random","deny"]', `Ctrl+R from the search field, ${what}: shuffle sound, then refused`, { sounds });
+    check(!matches.some(Boolean) && atSearch(mid!) && atSearch(after), `Ctrl+R from the search field, ${what}: the search field keeps the focus, no song selected`, { matches, mid, after });
+    await page.keyboard.press("ArrowDown");
+    await sleep(300);
+    const down = await state();
+    check(matches.length ? down.zone === "grid" && down.i === 0 && down.tiles === 1 : atSearch(down), `then ↓ ${matches.length ? "selects the first song" : "is refused (nothing to go to)"}`, down);
+    if (down.zone === "grid") await page.keyboard.press("ArrowUp"); // back to the search field
+    await page.keyboard.press("Escape"); // clears the search
+    await sleep(600);
+  }
+  check(atSearch(await state()), "back at the start state (search field focused, no song selected)", await state());
+}
+
+/**
  * Filters (see the header): the toolbar control, Ctrl+D / Ctrl+T / Ctrl+O, the panel,
  * counts, random picks and search inside them, Esc. Leaves every filter off.
  */
@@ -906,6 +945,7 @@ async function main(): Promise<void> {
     check(mutedAfter.muted === true && mutedAfter.started === 0, "mute is remembered across restarts", mutedAfter);
     // A restart starts on the search field again: nothing to preview until ↓.
     check(((await page.evaluate(START)) as Start).searchFocused, "after a restart the search field is focused again");
+    await randomFromSearch(page, START);
     await page.keyboard.press("Control+m");
     await sleep(1200);
     const quiet = (await page.evaluate(START)) as Start;

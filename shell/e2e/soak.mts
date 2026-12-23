@@ -211,7 +211,9 @@ async function startFromSelect(L: Launched, p: Pick): Promise<{ playingMs: numbe
       await new Promise((r) => setTimeout(r, 50));
       const l = sel.list; if (!l || !l.loaded || l.query.q !== ${JSON.stringify(p.title.trim())}) continue;
       const i = await l.indexOf(${JSON.stringify(p.id)}, 0, 200);
-      if (i >= 0) { sel.setFocus(i); return i; }
+      // Selected in the list: the game starts on the search field, where ↓ goes into the
+      // list (onto the selected song) and Enter only does that.
+      if (i >= 0) { sel.setFocus(i); if (sel.zone !== 'grid') ${KEY("ArrowDown")}; return sel.zone === 'grid' && sel.focusIndex === i ? i : -4; }
       return -1;
     }
     return -3; })()`)) as number;

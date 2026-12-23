@@ -4,16 +4,24 @@
  * prints Markdown tables (also written to --out). See docs/performance.md.
  *
  *   node e2e/perf.mts --library DIR [--runs 3] [--only server,phones,start,select,song,songs,background,build]
- *       [--cold] [--out DIR]
+ *       [--cold] [--seed DIR] [--out DIR]
  *   (pnpm perf --library DIR …)
  *
  * --cold drops the page cache of the library's files before first-scan runs (Linux,
  * posix_fadvise via python3; no root needed). Needs the built server, UI and shell (pnpm build).
+ *
+ * Runs on an "existing index" start from a settled data dir: the library indexed, every audio
+ * file's loudness measured and every cover thumbnail made, as after a game that has been
+ * running for a while, so no background pass competes with what is measured. Preparing it
+ * takes a full loudness pass (minutes for a big library); --seed DIR keeps it in DIR and
+ * reuses it on later runs (it is brought up to date first: a quick check when nothing
+ * changed). Start-up is also measured with that index and an empty thumbnail cache (a
+ * first start after updating, or a cleared cache).
  * Song names never appear in the output: songs are picked by length and video and labelled
  * generically; ids go to the JSON file only.
  */
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
@@ -59,6 +67,7 @@ const RUNS = Number(opt("runs", "3"));
 const ALL = ["build", "server", "phones", "start", "select", "song", "songs", "background"];
 const only = (opt("only") ?? ALL.join(",")).split(",");
 const COLD = flag("cold");
+const SEED = opt("seed");
 const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
 const OUT = path.resolve(opt("out", path.join(ROOT, "testdata/generated/perf", stamp))!);
 const WORK = mkdtempSync(path.join(os.tmpdir(), "ug-perf-"));
@@ -113,6 +122,14 @@ async function startServer(dataDir: string, extra: string[] = []): Promise<Srv> 
   };
 }
 
+interface ScanStatus {
+  running: boolean;
+  last: ScanReport | null;
+  loudness: { running: boolean; total: number; done: number };
+  /** Not in 0.1.0 servers. */
+  thumbnails?: { running: boolean; total: number; done: number };
+}
+
 interface ScanReport {
   duration_ms: number;
   walk_ms: number;
@@ -144,17 +161,45 @@ function evictLibraryCache(): void {
 }
 
 let indexDir = "";
-/** A data dir with a complete index of the library (built once with `ultragecko scan`). */
-function indexedDataDir(): string {
-  if (!indexDir) {
-    indexDir = path.join(WORK, "indexed");
-    execFileSync(BIN, ["scan", "--library", LIB, "--data-dir", indexDir], { stdio: "ignore" });
+/**
+ * A settled data dir (see the header): indexed with `ultragecko scan`, then served until the
+ * scan, the loudness pass and the thumbnail pass that follow it are done. Made once per run,
+ * or kept in --seed.
+ */
+async function indexedDataDir(): Promise<string> {
+  if (indexDir) return indexDir;
+  const dir = SEED ? path.resolve(SEED) : path.join(WORK, "indexed");
+  if (!existsSync(path.join(dir, "index"))) execFileSync(BIN, ["scan", "--library", LIB, "--data-dir", dir], { stdio: "ignore" });
+  const t0 = performance.now();
+  const s = await startServer(dir);
+  try {
+    let shown = t0;
+    for (let idleSince = 0; ; await sleep(250)) {
+      const st = (await (await fetch(`${s.http}/api/v1/scan`)).json()) as ScanStatus;
+      // (Servers before 0.2.0 do not report the thumbnail pass: only the loudness pass is waited for.)
+      const busy = st.running || !st.last || st.loudness.running || !!st.thumbnails?.running;
+      const now = performance.now();
+      if (busy) idleSince = 0;
+      else if (!idleSince) idleSince = now;
+      // Idle for 2 s (the passes start right after the scan; nothing is left to start then).
+      else if (now - idleSince > 2000) break;
+      if (busy && now - shown > 15_000) {
+        console.log(`  preparing the data dir: loudness ${st.loudness.done}/${st.loudness.total}, thumbnails ${st.thumbnails?.done ?? "?"}/${st.thumbnails?.total ?? "?"}`);
+        shown = now;
+      }
+    }
+  } finally {
+    await s.stop();
   }
-  return indexDir;
+  console.log(`  data dir settled in ${((performance.now() - t0) / 1000).toFixed(1)} s${SEED ? ` (kept in ${dir})` : ""}`);
+  indexDir = dir;
+  return dir;
 }
-function copyOfIndexed(): string {
+/** A copy of the settled data dir; `thumbnails: false` empties its cover thumbnail cache. */
+async function copyOfIndexed(opts: { thumbnails?: boolean } = {}): Promise<string> {
   const d = mkdtempSync(path.join(WORK, "data-"));
-  cpSync(indexedDataDir(), d, { recursive: true });
+  cpSync(await indexedDataDir(), d, { recursive: true });
+  if (opts.thumbnails === false) rmSync(path.join(d, "cache", "covers"), { recursive: true, force: true });
   return d;
 }
 
@@ -228,7 +273,7 @@ async function sectionServer(): Promise<void> {
     const peak: number[] = [];
     const idle: number[] = [];
     for (let i = 0; i < RUNS; i++) {
-      const dataDir = mode === "existing index" ? copyOfIndexed() : mkdtempSync(path.join(WORK, "fresh-"));
+      const dataDir = mode === "existing index" ? await copyOfIndexed() : mkdtempSync(path.join(WORK, "fresh-"));
       if (mode !== "existing index" && COLD) evictLibraryCache();
       const s = await startServer(dataDir);
       const { doneAt, last } = await waitScan(s.http);
@@ -254,7 +299,7 @@ async function sectionServer(): Promise<void> {
   );
 
   // API latency on a complete index.
-  const s = await startServer(copyOfIndexed());
+  const s = await startServer(await copyOfIndexed());
   await waitScan(s.http);
   const all: { id: string; has_video: boolean; has_cover: boolean }[] = [];
   for (let off = 0; ; off += 500) {
@@ -386,7 +431,7 @@ async function sectionPhones(): Promise<void> {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // the server's self-signed certificate
   report.h("Phone relay (simulated phones, 100 frames/s each, loopback)");
   report.note(loadNote());
-  const s = await startServer(copyOfIndexed());
+  const s = await startServer(await copyOfIndexed());
   await waitScan(s.http);
   // TLS handshake and connect → welcome.
   const hs: number[] = [];
@@ -514,10 +559,14 @@ async function sectionStart(): Promise<void> {
   report.h("Start-up (Electron, 1920x1080 window, ms since the Electron main process started)");
   report.note(loadNote());
   const rows: (string | number)[][] = [];
-  for (const fresh of [false, true]) {
+  for (const [label, fresh, thumbnails] of [
+    ["existing index", false, true],
+    ["existing index, empty thumbnail cache", false, false],
+    ["no index (first scan)", true, false],
+  ] as const) {
     const all: Startup[] = [];
     for (let i = 0; i < RUNS; i++) {
-      const dataDir = fresh ? mkdtempSync(path.join(WORK, "fresh-")) : copyOfIndexed();
+      const dataDir = fresh ? mkdtempSync(path.join(WORK, "fresh-")) : await copyOfIndexed({ thumbnails });
       if (fresh && COLD) evictLibraryCache();
       const L = await launch({ library: LIB, dataDir });
       try {
@@ -529,7 +578,7 @@ async function sectionStart(): Promise<void> {
     }
     const col = (k: keyof Startup) => runs(all.map((x) => x[k]));
     rows.push([
-      fresh ? "no index (first scan)" : "existing index",
+      label,
       col("launchToMain"),
       col("serverSpawn"),
       col("serverReady"),
@@ -591,7 +640,7 @@ async function sectionSelect(): Promise<void> {
   let imgFirst: { imgs: number; decodedMb: number; tilePx: number; natural: number[]; dom: number } | null = null;
   const memRows: (string | number)[][] = [];
   for (let run = 0; run < RUNS; run++) {
-    const dataDir = copyOfIndexed();
+    const dataDir = await copyOfIndexed();
     const L = await launch({ library: LIB, dataDir });
     try {
       const net = await NetLog.attach(L.cdp);
@@ -856,7 +905,7 @@ function resetPeak(pid: number | null): boolean {
 async function sectionSong(): Promise<void> {
   report.h("Song start (Enter → playing; 1920x1080, 1 player with a fake mic)");
   report.note(loadNote());
-  const dataDir = copyOfIndexed();
+  const dataDir = await copyOfIndexed();
   const L = await launch({ library: LIB, dataDir, fakeMic: true });
   try {
     await waitFor(L.page, "performance.getEntriesByName('ug:grid').length", 60_000);
@@ -981,7 +1030,7 @@ async function setupFourPlayers(L: Launched): Promise<void> {
 async function sectionSongs(): Promise<void> {
   report.h("Five songs in a row (4 players, video, 1920x1080): frame pacing, video, memory");
   report.note(loadNote());
-  const dataDir = copyOfIndexed();
+  const dataDir = await copyOfIndexed();
   const L = await launch({ library: LIB, dataDir, fakeMic: true });
   try {
     await waitFor(L.page, "performance.getEntriesByName('ug:grid').length", 60_000);
@@ -1064,7 +1113,7 @@ async function sectionSongs(): Promise<void> {
 async function sectionBackground(): Promise<void> {
   report.h("Background / occluded window while singing (video, perfect singer + a simulated phone)");
   report.note(loadNote());
-  const dataDir = copyOfIndexed();
+  const dataDir = await copyOfIndexed();
   const L = await launch({ library: LIB, dataDir, fakeMic: true });
   let phone: FakePhone | null = null;
   try {
@@ -1162,7 +1211,7 @@ async function sectionBackground(): Promise<void> {
 
 async function sectionLoad(): Promise<void> {
   report.h("UI load: script parse/compile/evaluate (trace of a reload)");
-  const dataDir = copyOfIndexed();
+  const dataDir = await copyOfIndexed();
   const L = await launch({ library: LIB, dataDir });
   try {
     await waitFor(L.page, "performance.getEntriesByName('ug:grid').length", 60_000);

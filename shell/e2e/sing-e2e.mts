@@ -32,7 +32,7 @@
  *    Medium and Easy;
  *  - the lane gecko: a perfect singer's reaches the streak pose (notes hit in a row), a
  *    semitone sharp one on Hard never does; results with 4 and 2 players show last place
- *    in the disappointed pose;
+ *    in the disappointed pose (unless its title is Neon legend or Ultragecko: triumph);
  *  - singing 300 ms late loses points; calibration (tones delayed by the same 300 ms)
  *    measures it, and with the measured offset the points come back;
  *  - skip intro / skip break, free seeking (practice: no highscores, every beat decided
@@ -983,7 +983,10 @@ async function main(): Promise<void> {
       if (b) {
         b.players.forEach((p) => info(describe(p, shortBeats)));
         const bPoses = (await page.evaluate(resultPoses)) as string[];
-        check(bPoses[1] === "disappointed" && bPoses[0] !== "disappointed", "results (2 players): the late singer (last) is disappointed", bPoses);
+        // Last place keeps the triumph pose when its title is one of the top two (Neon legend+).
+        const lateScore = b.players[1]?.summary?.score.total ?? -1;
+        const lateWant = lateScore >= 8510 ? "triumph" : "disappointed";
+        check(bPoses[1] === lateWant && bPoses[0] !== "disappointed", `results (2 players): the late singer (last, ${lateScore}) is ${lateWant}`, bPoses);
         await sleep(600);
         await shot(page, "results-2-players");
         await backToSelect(page);

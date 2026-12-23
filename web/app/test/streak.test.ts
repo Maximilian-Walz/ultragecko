@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { Note, Track } from "../src/sing/chart.ts";
 import type { SungSegment } from "../src/sing/players.ts";
 import { LanePose, NoteRun, POSE_HOLD_MS, RUN_NOTES } from "../src/sing/streak.ts";
-import { lastPlace } from "../src/theme/ranks.ts";
+import { endRank, lastPlace, resultPose } from "../src/theme/ranks.ts";
 
 // Notes of 400 ms every 500 ms; note 3 is freestyle, note 5 golden.
 const KINDS = ["normal", "normal", "normal", "freestyle", "normal", "golden", "normal", "normal", "normal", "normal"] as const;
@@ -74,4 +74,16 @@ test("last place: lowest total with 2+ scored players; ties share it; everyone t
   assert.deepEqual(lastPlace([3000, null]), [false, false]);
   assert.deepEqual(lastPlace([null, 8000, 2000, null]), [false, false, true, false]);
   assert.deepEqual(lastPlace([0, 6000]), [true, false]);
+});
+
+test("results pose: last place is disappointed unless it is one of the top two titles", () => {
+  // rank, hibernating, winner, last
+  assert.equal(resultPose(endRank(4000), false, false, true), "disappointed");
+  assert.equal(resultPose(endRank(8400), false, false, true), "disappointed"); // Ceiling walker
+  assert.equal(resultPose(endRank(8510), false, false, true), "triumph"); // Neon legend
+  assert.equal(resultPose(endRank(9500), false, false, true), "triumph"); // Ultragecko
+  assert.equal(resultPose(0, true, false, true), "asleep");
+  assert.equal(resultPose(endRank(9500), false, false, false), "triumph");
+  assert.equal(resultPose(endRank(6000), false, true, false), "triumph");
+  assert.equal(resultPose(endRank(6000), false, false, false), "idle");
 });

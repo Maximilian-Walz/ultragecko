@@ -1,7 +1,7 @@
 //! Read queries over the index, returning API types.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     path::{Component, Path, PathBuf},
 };
 
@@ -121,80 +121,117 @@ fn cover_version(stamp: &str) -> String {
     hex::encode(&Sha256::digest(stamp.as_bytes())[..4])
 }
 
-/// Sets `s.tags` (see [`tags::song_tags`]): the song's own tags, and what
-/// tells it apart from the other listed charts of its group. One lookup on
-/// the `songs_group` index per song; the others' values are read only when
-/// there are any. Needs [`fill_values`] first.
-fn fill_tags(conn: &Connection, rowid: i64, s: &mut SongSummary) -> rusqlite::Result<()> {
-    let mut me = TagFacts {
-        duet: s.duet,
-        languages: s.languages.clone(),
-        length_ms: s.notes_end_ms,
-        ..Default::default()
-    };
-    let mut values = conn.prepare_cached(
-        "SELECT field, value FROM song_values WHERE song_rowid = ? AND field IN ('version', 'language', 'from') ORDER BY field, pos",
-    )?;
-    let read =
-        |f: &mut TagFacts, rows: &mut rusqlite::Rows, languages: bool| -> rusqlite::Result<()> {
-            while let Some(r) = rows.next()? {
-                let field: String = r.get(0)?;
-                let value: String = r.get(1)?;
-                match field.as_str() {
-                    "version" => f.versions.push(value),
-                    "from" => f.from = Some(value),
-                    _ if languages => f.languages.push(value),
-                    _ => {}
-                }
-            }
-            Ok(())
-        };
-    read(&mut me, &mut values.query([rowid])?, false)?;
-    me.featuring = conn
-        .prepare_cached("SELECT featuring FROM songs WHERE rowid = ?")?
-        .query_row([rowid], |r| r.get(0))?;
-    let others: Vec<(i64, bool, Option<f64>, String)> = {
-        let mut stmt = conn.prepare_cached(
-            "SELECT o.rowid, o.is_duet, o.notes_end_ms, o.featuring FROM songs s
-             JOIN songs o ON o.is_primary = 1 AND o.group_key = s.group_key
-             WHERE s.rowid = ?1 AND s.group_key != '' AND o.rowid != ?1 AND o.song_id != s.song_id",
-        )?;
-        stmt.query_map([rowid], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-        })?
-        .collect::<Result<_, _>>()?
-    };
-    let mut facts = Vec::with_capacity(others.len());
-    for (other, duet, length_ms, featuring) in others {
-        let mut f = TagFacts {
-            duet,
-            length_ms,
-            featuring,
-            ..Default::default()
-        };
-        read(&mut f, &mut values.query([other])?, true)?;
-        facts.push(f);
-    }
-    s.tags = tags::song_tags(&me, &facts);
-    Ok(())
+/// One song of a listing page: its rowid, featured artists and summary
+/// ([`page_row`]), before [`fill_page`].
+type PageRow = (i64, String, SongSummary);
+
+/// [`summary_from_row`] with the featured artists ([`SUMMARY_COLS`]' last column).
+fn page_row(r: &Row) -> rusqlite::Result<PageRow> {
+    let (rowid, s) = summary_from_row(r)?;
+    Ok((rowid, r.get(SUMMARY_N - 1)?, s))
 }
 
-fn fill_values(conn: &Connection, rowid: i64, s: &mut SongSummary) -> rusqlite::Result<()> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT field, value FROM song_values WHERE song_rowid = ? ORDER BY field, pos",
-    )?;
-    let mut rows = stmt.query([rowid])?;
-    while let Some(r) = rows.next()? {
-        let field: String = r.get(0)?;
-        let value: String = r.get(1)?;
-        match field.as_str() {
-            "language" => s.languages.push(value),
-            "genre" => s.genres.push(value),
-            "edition" => s.editions.push(value),
-            "origin" => s.origins.push(value),
-            "keyword" => s.keywords.push(value),
-            _ => {}
+/// Fills in the multi-valued fields (languages, genres, editions, origins,
+/// keywords) and the tags (see [`tags::song_tags`]: the song's own tags, and
+/// what tells it apart from the other listed charts of its group) of a page
+/// of songs, in two queries for the whole page: the other charts of each
+/// song's group, then the values of all of them.
+fn fill_page(conn: &Connection, rows: &mut [PageRow]) -> rusqlite::Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let ids = |ids: &mut dyn Iterator<Item = i64>| {
+        let list: Vec<String> = ids.map(|i| i.to_string()).collect();
+        format!("[{}]", list.join(","))
+    };
+    let page_ids = ids(&mut rows.iter().map(|r| r.0));
+    // Other listed charts of each song's group (the `songs_group` index),
+    // except charts of the same song id.
+    let mut others: HashMap<i64, Vec<(i64, TagFacts)>> = HashMap::new();
+    {
+        let mut stmt = conn.prepare_cached(
+            "SELECT s.rowid, o.rowid, o.is_duet, o.notes_end_ms, o.featuring FROM songs s
+             JOIN songs o ON o.is_primary = 1 AND o.group_key = s.group_key
+             WHERE s.rowid IN (SELECT value FROM json_each(?1)) AND s.group_key != ''
+               AND o.rowid != s.rowid AND o.song_id != s.song_id",
+        )?;
+        let mut q = stmt.query([&page_ids])?;
+        while let Some(r) = q.next()? {
+            let facts = TagFacts {
+                duet: r.get(2)?,
+                length_ms: r.get(3)?,
+                featuring: r.get(4)?,
+                ..Default::default()
+            };
+            others
+                .entry(r.get(0)?)
+                .or_default()
+                .push((r.get(1)?, facts));
         }
+    }
+    // The values of the page's songs and of those other charts.
+    let mut values: HashMap<i64, Vec<(String, String)>> = HashMap::new();
+    {
+        let all = ids(&mut rows
+            .iter()
+            .map(|r| r.0)
+            .chain(others.values().flatten().map(|o| o.0)));
+        let mut stmt = conn.prepare_cached(
+            "SELECT song_rowid, field, value FROM song_values
+             WHERE song_rowid IN (SELECT value FROM json_each(?1))
+             ORDER BY song_rowid, field, pos, value_key",
+        )?;
+        let mut q = stmt.query([&all])?;
+        while let Some(r) = q.next()? {
+            values
+                .entry(r.get(0)?)
+                .or_default()
+                .push((r.get(1)?, r.get(2)?));
+        }
+    }
+    let none = Vec::new();
+    // What tells charts apart: versions, "known from" and (others only:
+    // the song's own come from its summary) languages.
+    let read = |f: &mut TagFacts, rowid: i64, languages: bool| {
+        for (field, value) in values.get(&rowid).unwrap_or(&none) {
+            match field.as_str() {
+                "version" => f.versions.push(value.clone()),
+                "from" => f.from = Some(value.clone()),
+                "language" if languages => f.languages.push(value.clone()),
+                _ => {}
+            }
+        }
+    };
+    for (rowid, featuring, s) in rows.iter_mut() {
+        for (field, value) in values.get(rowid).unwrap_or(&none) {
+            let to = match field.as_str() {
+                "language" => &mut s.languages,
+                "genre" => &mut s.genres,
+                "edition" => &mut s.editions,
+                "origin" => &mut s.origins,
+                "keyword" => &mut s.keywords,
+                _ => continue,
+            };
+            to.push(value.clone());
+        }
+        let mut me = TagFacts {
+            duet: s.duet,
+            languages: s.languages.clone(),
+            length_ms: s.notes_end_ms,
+            featuring: std::mem::take(featuring),
+            ..Default::default()
+        };
+        read(&mut me, *rowid, false);
+        let facts: Vec<TagFacts> = others
+            .remove(rowid)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(other, mut f)| {
+                read(&mut f, other, true);
+                f
+            })
+            .collect();
+        s.tags = tags::song_tags(&me, &facts);
     }
     Ok(())
 }
@@ -291,15 +328,11 @@ pub fn list_songs(conn: &Connection, q: &SongListQuery) -> QResult<Page<SongSumm
     args.push(Value::Integer(limit.into()));
     args.push(Value::Integer(offset.into()));
     let mut stmt = conn.prepare(&sql)?;
-    let rows: Vec<(i64, SongSummary)> = stmt
-        .query_map(params_from_iter(args.iter()), summary_from_row)?
+    let mut rows: Vec<PageRow> = stmt
+        .query_map(params_from_iter(args.iter()), page_row)?
         .collect::<Result<_, _>>()?;
-    let mut items = Vec::with_capacity(rows.len());
-    for (rowid, mut s) in rows {
-        fill_values(conn, rowid, &mut s)?;
-        fill_tags(conn, rowid, &mut s)?;
-        items.push(s);
-    }
+    fill_page(conn, &mut rows)?;
+    let items = rows.into_iter().map(|r| r.2).collect();
     Ok(Page {
         total: total as u64,
         offset,
@@ -311,6 +344,7 @@ pub fn list_songs(conn: &Connection, q: &SongListQuery) -> QResult<Page<SongSumm
 /// The file chosen to represent a song id.
 struct SongFile {
     rowid: i64,
+    featuring: String,
     summary: SongSummary,
     root: PathBuf,
     encoding: String,
@@ -328,9 +362,10 @@ fn song_file(conn: &Connection, id: &str) -> QResult<SongFile> {
     );
     let found = conn
         .query_row(&sql, [id], |r| {
-            let (rowid, summary) = summary_from_row(r)?;
+            let (rowid, featuring, summary) = page_row(r)?;
             Ok(SongFile {
                 rowid,
+                featuring,
                 summary,
                 root: PathBuf::from(r.get::<_, String>(SUMMARY_N)?),
                 encoding: r.get(SUMMARY_N + 1)?,
@@ -344,9 +379,9 @@ fn song_file(conn: &Connection, id: &str) -> QResult<SongFile> {
 /// The listing entry of one song (no file I/O, unlike [`song_detail`]).
 pub fn song_summary(conn: &Connection, id: &str) -> QResult<SongSummary> {
     let f = song_file(conn, id)?;
-    let mut summary = f.summary;
-    fill_values(conn, f.rowid, &mut summary)?;
-    fill_tags(conn, f.rowid, &mut summary)?;
+    let mut row = [(f.rowid, f.featuring, f.summary)];
+    fill_page(conn, &mut row)?;
+    let [(_, _, summary)] = row;
     Ok(summary)
 }
 
@@ -403,9 +438,9 @@ pub fn song_detail(conn: &Connection, id: &str) -> QResult<SongDetail> {
         ));
     }
     let parsed = song::parse(&bytes);
-    let mut summary = f.summary;
-    fill_values(conn, f.rowid, &mut summary)?;
-    fill_tags(conn, f.rowid, &mut summary)?;
+    let mut row = [(f.rowid, f.featuring, f.summary)];
+    fill_page(conn, &mut row)?;
+    let [(_, _, summary)] = row;
 
     let mut media = BTreeMap::new();
     {
@@ -911,9 +946,244 @@ impl Library {
     }
 }
 
+/// The per-song lookups [`fill_page`] replaced (one to four queries per
+/// song), kept to check that it gives the same results.
+#[cfg(test)]
+pub(crate) mod per_row {
+    use rusqlite::Connection;
+
+    use super::{SongSummary, TagFacts, tags};
+
+    /// Sets `s.tags` (see [`tags::song_tags`]): the song's own tags, and what
+    /// tells it apart from the other listed charts of its group. One lookup on
+    /// the `songs_group` index per song; the others' values are read only when
+    /// there are any. Needs [`fill_values`] first.
+    pub(super) fn fill_tags(
+        conn: &Connection,
+        rowid: i64,
+        s: &mut SongSummary,
+    ) -> rusqlite::Result<()> {
+        let mut me = TagFacts {
+            duet: s.duet,
+            languages: s.languages.clone(),
+            length_ms: s.notes_end_ms,
+            ..Default::default()
+        };
+        let mut values = conn.prepare_cached(
+        "SELECT field, value FROM song_values WHERE song_rowid = ? AND field IN ('version', 'language', 'from') ORDER BY field, pos",
+    )?;
+        let read = |f: &mut TagFacts,
+                    rows: &mut rusqlite::Rows,
+                    languages: bool|
+         -> rusqlite::Result<()> {
+            while let Some(r) = rows.next()? {
+                let field: String = r.get(0)?;
+                let value: String = r.get(1)?;
+                match field.as_str() {
+                    "version" => f.versions.push(value),
+                    "from" => f.from = Some(value),
+                    _ if languages => f.languages.push(value),
+                    _ => {}
+                }
+            }
+            Ok(())
+        };
+        read(&mut me, &mut values.query([rowid])?, false)?;
+        me.featuring = conn
+            .prepare_cached("SELECT featuring FROM songs WHERE rowid = ?")?
+            .query_row([rowid], |r| r.get(0))?;
+        let others: Vec<(i64, bool, Option<f64>, String)> = {
+            let mut stmt = conn.prepare_cached(
+                "SELECT o.rowid, o.is_duet, o.notes_end_ms, o.featuring FROM songs s
+             JOIN songs o ON o.is_primary = 1 AND o.group_key = s.group_key
+             WHERE s.rowid = ?1 AND s.group_key != '' AND o.rowid != ?1 AND o.song_id != s.song_id",
+            )?;
+            stmt.query_map([rowid], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<Result<_, _>>()?
+        };
+        let mut facts = Vec::with_capacity(others.len());
+        for (other, duet, length_ms, featuring) in others {
+            let mut f = TagFacts {
+                duet,
+                length_ms,
+                featuring,
+                ..Default::default()
+            };
+            read(&mut f, &mut values.query([other])?, true)?;
+            facts.push(f);
+        }
+        s.tags = tags::song_tags(&me, &facts);
+        Ok(())
+    }
+
+    pub(super) fn fill_values(
+        conn: &Connection,
+        rowid: i64,
+        s: &mut SongSummary,
+    ) -> rusqlite::Result<()> {
+        let mut stmt = conn.prepare_cached(
+            "SELECT field, value FROM song_values WHERE song_rowid = ? ORDER BY field, pos",
+        )?;
+        let mut rows = stmt.query([rowid])?;
+        while let Some(r) = rows.next()? {
+            let field: String = r.get(0)?;
+            let value: String = r.get(1)?;
+            match field.as_str() {
+                "language" => s.languages.push(value),
+                "genre" => s.genres.push(value),
+                "edition" => s.editions.push(value),
+                "origin" => s.origins.push(value),
+                "keyword" => s.keywords.push(value),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`fill_page`] (two queries per page) gives the same listings, byte
+    /// for byte, as the per-song lookups it replaced ([`per_row`]): on a small
+    /// library of same-song charts (languages, a duet, featured artists,
+    /// versions, "known from") and on the demo library when it was generated
+    /// (`testdata/generated/demo-library`, by `scripts/gen-demo-library.py`).
+    #[test]
+    fn fill_page_matches_per_row_lookups() {
+        use std::fs;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Songs");
+        let charts = [
+            (
+                "en",
+                "#TITLE:Glow\n#ARTIST:Fern\n#LANGUAGE:English\n#GENRE:Pop\n#TAGS:Party, Summer",
+            ),
+            (
+                "es",
+                "#TITLE:Glow\n#ARTIST:Fern\n#LANGUAGE:Spanish, English",
+            ),
+            ("unknown", "#TITLE:Glow\n#ARTIST:Fern"),
+            (
+                "feat",
+                "#TITLE:Glow\n#ARTIST:Fern feat. Moss\n#LANGUAGE:English",
+            ),
+            (
+                "acoustic",
+                "#TITLE:Glow (Acoustic)\n#ARTIST:Fern\n#LANGUAGE:English",
+            ),
+            (
+                "from",
+                "#TITLE:Glow\n#ARTIST:Fern\n#ULTRAGECKO-FROM:Some Film\n#ULTRAGECKO-ORIGIN:Film",
+            ),
+            (
+                "long",
+                "#TITLE:Glow\n#ARTIST:Fern\n#LANGUAGE:English\n#EDITION:Party Pack",
+            ),
+            ("other", "#TITLE:Moss Song\n#ARTIST:Fern\n#LANGUAGE:German"),
+        ];
+        for (i, (dir, head)) in charts.iter().enumerate() {
+            let d = root.join(dir);
+            fs::create_dir_all(&d).unwrap();
+            let notes = if *dir == "long" {
+                ": 0 4 0 la\n: 900 4 0 la\n"
+            } else {
+                ": 0 4 0 la\n"
+            };
+            fs::write(
+                d.join("song.txt"),
+                format!(
+                    "{head}\n#MP3:a.ogg\n#BPM:100\n#YEAR:{}\n{notes}E\n",
+                    2000 + i
+                ),
+            )
+            .unwrap();
+            fs::write(d.join("a.ogg"), b"OggS").unwrap();
+        }
+        let d = root.join("duet");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(
+            d.join("song.txt"),
+            "#TITLE:Glow\n#ARTIST:Fern\n#LANGUAGE:English\n#MP3:a.ogg\n#BPM:100\n#P1:A\n#P2:B\nP1\n: 0 4 0 la\nP2\n: 8 4 0 la\nE\n",
+        )
+        .unwrap();
+        fs::write(d.join("a.ogg"), b"OggS").unwrap();
+        let mut roots = vec![root];
+        let demo =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/generated/demo-library");
+        if demo.is_dir() {
+            roots.push(demo);
+        } else {
+            eprintln!("demo library not generated: compared on the small library only");
+        }
+        let lib = Library::open(&tmp.path().join("i.sqlite"), &roots).unwrap();
+        lib.scan_blocking().unwrap();
+
+        let queries: Vec<SongListQuery> = [
+            ("", None, None),
+            ("", Some(SortKey::Title), None),
+            ("glow", None, None),
+            ("", Some(SortKey::Year), Some(5)),
+            ("", Some(SortKey::Added), Some(500)),
+        ]
+        .into_iter()
+        .map(|(q, sort, limit)| SongListQuery {
+            q: (!q.is_empty()).then(|| q.to_string()),
+            sort,
+            limit,
+            ..Default::default()
+        })
+        .collect();
+        lib.with_conn(|conn| -> QResult<()> {
+            let mut compared = 0;
+            let mut tagged = 0;
+            for q in &queries {
+                let mut offset = 0;
+                loop {
+                    let page = list_songs(
+                        conn,
+                        &SongListQuery {
+                            offset: Some(offset),
+                            ..q.clone()
+                        },
+                    )?;
+                    for new in &page.items {
+                        let f = song_file(conn, &new.id)?;
+                        let mut old = f.summary;
+                        per_row::fill_values(conn, f.rowid, &mut old)?;
+                        per_row::fill_tags(conn, f.rowid, &mut old)?;
+                        let old = serde_json::to_string(&old).unwrap();
+                        assert_eq!(serde_json::to_string(new).unwrap(), old);
+                        assert_eq!(
+                            serde_json::to_string(&song_summary(conn, &new.id)?).unwrap(),
+                            old
+                        );
+                        compared += 1;
+                        tagged += usize::from(new.tags.iter().any(|t| {
+                            matches!(
+                                t.kind,
+                                crate::api::types::TagKind::Language
+                                    | crate::api::types::TagKind::Length
+                            )
+                        }));
+                    }
+                    offset += page.limit;
+                    if u64::from(offset) >= page.total {
+                        break;
+                    }
+                }
+            }
+            assert!(
+                compared > 0 && tagged >= 2,
+                "{compared} compared, {tagged} told apart"
+            );
+            Ok(())
+        })
+        .unwrap();
+    }
 
     #[test]
     fn fts_query_quotes_terms() {

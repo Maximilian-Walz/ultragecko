@@ -409,7 +409,11 @@ or `txt`.
   images and PNG for images with transparency, with the EXIF orientation applied and
   the ICC profile kept. Thumbnails are made on the first request and cached in
   `<data-dir>/cache/covers/` (keyed by the source's path, size and mtime; never
-  written into the library). `w` above 1024, covers already that small and images
+  written into the library). After each scan a background pass makes the tile
+  size of every cover that has none yet: one cover at a time on one thread at
+  low priority (like the loudness pass: nice 10 on Linux, lowest thread
+  priority on Windows), idling as long as each cover took, and waiting while a
+  song is being sung; progress is in the scan status (`thumbnails`, below). `w` above 1024, covers already that small and images
   that cannot be decoded (only PNG and JPEG are) get the original file. The game and
   the phone page request covers this way (`docs/performance.md`: the originals
   averaged ~800 KiB and up to 6 MB for tiles 240 px wide). Thumbnail responses carry
@@ -470,7 +474,8 @@ is empty when no song has the header (the game then hides the filter).
 {"running": true, "phase": "parsing", "started_at": 1797593328,
  "files_found": 5000, "to_parse": 5000, "parsed": 1234,
  "last": null, "last_error": null,
- "loudness": {"running": false, "total": 0, "done": 0}}
+ "loudness": {"running": false, "total": 0, "done": 0},
+ "thumbnails": {"running": false, "total": 0, "done": 0}}
 ```
 
 - `phase` is `idle`, `walking`, `parsing`, `writing` or `finishing`.
@@ -479,6 +484,10 @@ is empty when no song has the header (the game then hides the filter).
   `total` (audio files this pass measures; one per file, so songs sharing an
   audio file count once) and `done` (measured or found unmeasurable). The
   game shows "Measuring loudness: 312 of 1,339" in Settings while it runs.
+- `thumbnails` is the cover thumbnail pass that follows a scan (it makes the
+  song-select tile size of every listed song's cover that has none yet):
+  `running`, `total` (covers it looks at) and `done`. Like the loudness pass
+  it runs at low priority and waits while a song is being sung.
 
 `ScanReport` has these fields:
 

@@ -38,7 +38,7 @@ use rusqlite::Connection;
 pub use media::MediaKind;
 pub use query::{DiagnosticGroup, MediaFile, QueryError, ScanSummary};
 
-use crate::api::types::{LoudnessPass, ScanReport, ScanStatus};
+use crate::api::types::{LoudnessPass, ScanReport, ScanStatus, ThumbnailPass};
 
 /// Threads of the loudness pass: a quarter of the logical CPUs, 1 to 3. Each
 /// decodes one file at a time at low priority (`docs/performance.md`: the
@@ -101,6 +101,10 @@ pub struct Library {
     cancelled: AtomicBool,
     /// A background thumbnail pass is running.
     thumbs_running: AtomicBool,
+    /// Covers the running (or last) thumbnail pass looks at, and of those
+    /// done so far.
+    thumbs_total: AtomicU64,
+    thumbs_done: AtomicU64,
     /// Cover thumbnail cache; set by the library host. Without it no
     /// thumbnails are made after scans.
     covers_dir: OnceLock<PathBuf>,
@@ -112,8 +116,8 @@ pub struct Library {
     loudness_again: AtomicBool,
     loudness_total: AtomicU64,
     loudness_done: AtomicU64,
-    /// Whether the game is busy (a song is being sung); the loudness pass
-    /// waits meanwhile. Set by the library host.
+    /// Whether the game is busy (a song is being sung); the loudness and
+    /// thumbnail passes wait meanwhile. Set by the library host.
     busy: OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
 }
 
@@ -165,6 +169,8 @@ impl Library {
             running: AtomicBool::new(false),
             cancelled: AtomicBool::new(false),
             thumbs_running: AtomicBool::new(false),
+            thumbs_total: AtomicU64::new(0),
+            thumbs_done: AtomicU64::new(0),
             covers_dir: OnceLock::new(),
             progress: Progress::default(),
             status: Mutex::new(StatusInner {
@@ -289,6 +295,8 @@ impl Library {
                 if !lib.is_cancelled() {
                     then(&lib);
                     lib.start_loudness_pass();
+                    // Like the loudness pass: low priority. This thread ends after it.
+                    loudness::lower_thread_priority();
                     lib.make_thumbnails();
                 }
             });
@@ -350,9 +358,11 @@ impl Library {
 
     /// Makes the song-select tile thumbnail of every cover that has none yet,
     /// at low priority: one cover at a time, idling as long as each one took,
+    /// waiting while the game is busy (see [`Library::set_busy_probe`]) and
     /// stopping on [`Library::cancel`]. Requests never wait for it (they make
     /// a missing thumbnail themselves). Blocking; no-op without a cover cache
-    /// or while another pass runs.
+    /// or while another pass runs. After a background scan it runs on the
+    /// scan thread at lowered priority ([`loudness::lower_thread_priority`]).
     pub fn make_thumbnails(&self) {
         let Some(dir) = self.covers_dir.get().cloned() else {
             return;
@@ -368,10 +378,14 @@ impl Library {
                 return;
             }
         };
+        self.thumbs_total
+            .store(covers.len() as u64, Ordering::Relaxed);
+        self.thumbs_done.store(0, Ordering::Relaxed);
         let started = Instant::now();
         let mut made = 0usize;
         for (path, content_type) in covers {
-            if self.is_cancelled() {
+            // Pauses while a song is sung (decoding covers would compete with it).
+            if !self.keep_measuring() {
                 tracing::debug!(made, "thumbnail pass cancelled");
                 return;
             }
@@ -384,8 +398,10 @@ impl Library {
                 // Low priority: at most half of one core.
                 std::thread::sleep(t.elapsed().min(Duration::from_millis(200)));
             }
+            self.thumbs_done.fetch_add(1, Ordering::Relaxed);
         }
         if made > 0 {
+            loudness::release_free_memory();
             tracing::info!(
                 made,
                 ms = started.elapsed().as_millis() as u64,
@@ -411,11 +427,16 @@ impl Library {
                 total: self.loudness_total.load(Ordering::Relaxed),
                 done: self.loudness_done.load(Ordering::Relaxed),
             },
+            thumbnails: ThumbnailPass {
+                running: self.thumbs_running.load(Ordering::SeqCst),
+                total: self.thumbs_total.load(Ordering::Relaxed),
+                done: self.thumbs_done.load(Ordering::Relaxed),
+            },
         }
     }
 
-    /// Tells the loudness pass when the game is busy (a song is being
-    /// sung): it then waits. Only the first call has an effect.
+    /// Tells the loudness and thumbnail passes when the game is busy (a song
+    /// is being sung): they then wait. Only the first call has an effect.
     pub fn set_busy_probe(&self, busy: impl Fn() -> bool + Send + Sync + 'static) {
         let _ = self.busy.set(Box::new(busy));
     }
@@ -498,6 +519,7 @@ impl Library {
                 });
             }
         });
+        loudness::release_free_memory();
         tracing::info!(
             files = jobs.len(),
             outcomes = ?counts.into_inner().unwrap_or_else(|e| e.into_inner()),
@@ -553,7 +575,8 @@ impl Library {
         outcome
     }
 
-    /// Waits while the game is busy; `false` once the pass should stop.
+    /// Waits while the game is busy; `false` once the pass should stop. Used
+    /// by the loudness and thumbnail passes.
     fn keep_measuring(&self) -> bool {
         while !self.is_cancelled() && self.busy.get().is_some_and(|busy| busy()) {
             std::thread::sleep(BUSY_POLL);

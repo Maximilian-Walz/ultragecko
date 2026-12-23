@@ -4,6 +4,8 @@
  * optional sublines under every title (positive, at most suspiciously so; never negative).
  */
 
+import type { Pose } from "./geckos";
+
 /** Line popups, level 1 (worst) to 8 (best). */
 export const LINE_WORDS = [
   "Points for courage",
@@ -63,6 +65,20 @@ export const HIBERNATE_MAX_VOICED = 0.05;
 
 export function isHibernating(score: number, voicedShare: number | null): boolean {
   return score < HIBERNATE_MAX_SCORE && (voicedShare ?? 0) < HIBERNATE_MAX_VOICED;
+}
+
+/** Ranks from here up (Neon legend, Ultragecko: the top two) get the triumph pose on the results. */
+export const TRIUMPH_RANK = 7;
+
+/**
+ * A scored player's pose on the results: asleep when hibernating; triumph for the winner and
+ * the top two titles; last place (see `lastPlace`) is disappointed unless its title is one of
+ * the top two; idle otherwise.
+ */
+export function resultPose(rank: number, hibernating: boolean, winner: boolean, last: boolean): Pose {
+  if (hibernating) return "asleep";
+  if (last && rank < TRIUMPH_RANK) return "disappointed";
+  return winner || rank >= TRIUMPH_RANK ? "triumph" : "idle";
 }
 
 /**

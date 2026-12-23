@@ -25,7 +25,7 @@ import { api, type Highscore, type NewHighscore } from "../api";
 import type { InputEvent } from "../input";
 import { settings } from "../settings";
 import { playerLook, shapeSvg, type Pose } from "../theme/geckos";
-import { END_TITLES, endRank, endTitle, HIBERNATING, isHibernating, lastPlace, subline } from "../theme/ranks";
+import { END_TITLES, endRank, endTitle, HIBERNATING, isHibernating, lastPlace, resultPose, subline } from "../theme/ranks";
 import { sfx } from "../theme/sfx";
 import { lineInks, qualityStep, STEP_FILL } from "../sing/overview";
 import { ResultsMusic } from "./results-music";
@@ -251,7 +251,7 @@ export class ResultsScreen implements Screen {
     const total = s.score.total;
     const hibernating = isHibernating(total, p.voicedShare);
     const rank = hibernating ? 0 : endRank(total);
-    const pose: Pose = hibernating ? "asleep" : last ? "disappointed" : winner || rank >= 7 ? "triumph" : "idle";
+    const pose: Pose = resultPose(rank, hibernating, winner, last);
     const title = hibernating ? HIBERNATING : endTitle(total);
     const sign = h("p", { class: `result-title sign sign-r${rank}`, "data-rank": rank });
     // One span per letter: a broken sign flickers letter by letter.

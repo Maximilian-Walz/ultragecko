@@ -1129,8 +1129,8 @@ export class SongSelectScreen implements Screen {
     }
     const token = ++this.shuffleToken;
     this.endHold();
-    this.zone = "grid";
-    this.renderToolbar();
+    // The zone stays as it is while the pages load: the grid is only entered once the
+    // shuffle has a song to land on (from the search field, focusIndex is -1 until then).
     let pick: number | undefined;
     for (let tries = 0; tries < 16 && pick === undefined; tries++) {
       const i = Math.floor(Math.random() * list.total);
@@ -1149,6 +1149,8 @@ export class SongSelectScreen implements Screen {
       return;
     }
     this.endShuffle(false);
+    this.zone = "grid";
+    this.renderToolbar();
     this.preview.focus(null);
     this.shuffle = { target: pick, t0: performance.now(), nextHop: 0, hop: null, from: null, to: 0 };
     this.startTicking();
@@ -1197,7 +1199,15 @@ export class SongSelectScreen implements Screen {
     if (!sh) return;
     this.shuffle = null;
     sh.hop?.classList.remove("shuffle-hop");
-    if (!land || !this.list) return;
+    if (!land || !this.list) {
+      // A shuffle started from the search field (nothing selected) that does not land:
+      // back to the toolbar rather than a grid without a selected song.
+      if (this.focusIndex < 0 && this.zone === "grid") {
+        this.zone = "toolbar";
+        this.renderToolbar();
+      }
+      return;
+    }
     this.focusIndex = Math.min(sh.target, this.list.total - 1);
     this.scrollAnim = null;
     this.render();
@@ -1512,6 +1522,21 @@ export class SongSelectScreen implements Screen {
         return this.openUpdate();
     }
     if (this.zone === "toolbar") return this.toolbarInput(e);
+    if (this.focusIndex < 0) {
+      // The grid without a selected song (should not happen; a guard): ↓ and Enter go onto
+      // the first song as from the search field, ↑ back to the toolbar.
+      switch (e.action) {
+        case "down":
+        case "confirm":
+          this.enterGrid();
+          if (this.focusIndex < 0) this.focusTool("search"); // nothing to go to (refused)
+          else this.renderToolbar();
+          return true;
+        case "up":
+          this.focusTool(this.toolbar()[this.toolIndex] ?? "search");
+          return true;
+      }
+    }
     const c = this.cols;
     switch (e.action) {
       case "left":

@@ -346,6 +346,19 @@ pub(crate) fn lower_thread_priority() {
     }
 }
 
+/// Hands memory freed by a background pass (decode buffers, images) back to
+/// the system (glibc: `malloc_trim`; elsewhere nothing). Called when a
+/// loudness or thumbnail pass ends, so the server's resident memory does
+/// not stay at the passes' peak for the rest of the session.
+pub(crate) fn release_free_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim only returns free heap pages to the kernel; it is
+    // thread-safe and has no preconditions.
+    unsafe {
+        let _ = libc::malloc_trim(0);
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
