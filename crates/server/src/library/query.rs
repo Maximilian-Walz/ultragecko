@@ -317,6 +317,7 @@ pub fn list_songs(conn: &Connection, q: &SongListQuery) -> QResult<Page<SongSumm
         }
         SortKey::Artist => format!("s.artist_key {dir}, s.title_key {dir}, s.rowid"),
         SortKey::Title => format!("s.title_key {dir}, s.artist_key {dir}, s.rowid"),
+        // Read in this order from songs_year_asc / songs_year_desc (schema.rs).
         SortKey::Year => {
             format!("s.year IS NULL, s.year {dir}, s.artist_key, s.title_key, s.rowid")
         }
@@ -1180,6 +1181,70 @@ mod tests {
                 compared > 0 && tagged >= 2,
                 "{compared} compared, {tagged} told apart"
             );
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    /// The list by year: songs without a year last in both directions, ties by
+    /// artist and title, read from the year indexes (no sort of every song).
+    #[test]
+    fn year_sort_uses_index_and_puts_no_year_last() {
+        use std::fs;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Songs");
+        let songs = [
+            ("a", "Ada", Some(1999)),
+            ("b", "Bo", None),
+            ("c", "Cy", Some(2005)),
+            ("d", "Ab", Some(1999)),
+            ("e", "Ax", None),
+            ("f", "Fe", Some(1980)),
+        ];
+        for (dir, artist, year) in songs {
+            let d = root.join(dir);
+            fs::create_dir_all(&d).unwrap();
+            let year = year.map(|y| format!("#YEAR:{y}\n")).unwrap_or_default();
+            fs::write(
+                d.join("song.txt"),
+                format!("#TITLE:T\n#ARTIST:{artist}\n{year}#MP3:a.ogg\n#BPM:100\n: 0 4 0 la\nE\n"),
+            )
+            .unwrap();
+            fs::write(d.join("a.ogg"), b"OggS").unwrap();
+        }
+        let lib = Library::open(&tmp.path().join("i.sqlite"), &[root]).unwrap();
+        lib.scan_blocking().unwrap();
+        lib.with_conn(|conn| -> QResult<()> {
+            for (order, want) in [
+                (SortOrder::Asc, ["Fe", "Ab", "Ada", "Cy", "Ax", "Bo"]),
+                (SortOrder::Desc, ["Cy", "Ab", "Ada", "Fe", "Ax", "Bo"]),
+            ] {
+                let mut got = Vec::new();
+                for offset in [0, 4] {
+                    let page = list_songs(
+                        conn,
+                        &SongListQuery {
+                            sort: Some(SortKey::Year),
+                            order,
+                            limit: Some(4),
+                            offset: Some(offset),
+                            ..Default::default()
+                        },
+                    )?;
+                    got.extend(page.items.into_iter().map(|s| s.artist));
+                }
+                assert_eq!(got, want, "{order:?}");
+                let dir = if order == SortOrder::Asc { "ASC" } else { "DESC" };
+                let plan: Vec<String> = conn
+                    .prepare(&format!(
+                        "EXPLAIN QUERY PLAN SELECT {SUMMARY_COLS} FROM songs s WHERE s.is_primary = 1
+                         ORDER BY s.year IS NULL, s.year {dir}, s.artist_key, s.title_key, s.rowid LIMIT 4"
+                    ))?
+                    .query_map([], |r| r.get::<_, String>(3))?
+                    .collect::<Result<_, _>>()?;
+                let plan = plan.join("; ");
+                assert!(plan.contains("songs_year_") && !plan.contains("TEMP B-TREE"), "{plan}");
+            }
             Ok(())
         })
         .unwrap();

@@ -8,7 +8,7 @@ use anyhow::Context;
 use rusqlite::Connection;
 
 /// Bump when the schema or the meaning of stored values changes.
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 
 /// An in-place upgrade step: SQL, then an optional Rust step.
 type Upgrade = (
@@ -52,6 +52,15 @@ const UPGRADES: &[Upgrade] = &[
          ALTER TABLE songs ADD COLUMN featuring TEXT NOT NULL DEFAULT '';
          UPDATE songs SET file_size = -1;",
         Some(derive_tags_v7),
+    ),
+    // The list by year (query.rs) sorts songs without a year last: these
+    // indexes have that order, one per direction, so a page is read from an
+    // index instead of sorting every song. Nothing else changes.
+    (
+        7,
+        "CREATE INDEX songs_year_asc ON songs(is_primary, year IS NULL, year, artist_key, title_key);
+         CREATE INDEX songs_year_desc ON songs(is_primary, year IS NULL, year DESC, artist_key, title_key);",
+        None,
     ),
 ];
 
@@ -152,6 +161,9 @@ CREATE INDEX songs_song_id ON songs(song_id);
 CREATE INDEX songs_artist ON songs(is_primary, artist_key, title_key);
 CREATE INDEX songs_title ON songs(is_primary, title_key, artist_key);
 CREATE INDEX songs_year ON songs(is_primary, year);
+-- The list by year: songs without a year last, one index per direction (query.rs).
+CREATE INDEX songs_year_asc ON songs(is_primary, year IS NULL, year, artist_key, title_key);
+CREATE INDEX songs_year_desc ON songs(is_primary, year IS NULL, year DESC, artist_key, title_key);
 CREATE INDEX songs_added ON songs(is_primary, added_at);
 CREATE INDEX songs_group ON songs(is_primary, group_key);
 CREATE INDEX songs_duet ON songs(is_primary, is_duet, artist_key, title_key);
@@ -273,6 +285,7 @@ mod tests {
     fn make_v5(conn: &Connection) {
         conn.execute_batch(
             "DROP INDEX songs_group; DROP INDEX songs_duet;
+             DROP INDEX songs_year_asc; DROP INDEX songs_year_desc;
              ALTER TABLE songs DROP COLUMN display_title;
              ALTER TABLE songs DROP COLUMN group_key;
              ALTER TABLE songs DROP COLUMN display_artist;
@@ -379,7 +392,12 @@ mod tests {
             )
             .unwrap();
         assert_eq!(version, "Live");
-        for index in ["songs_group", "songs_duet"] {
+        for index in [
+            "songs_group",
+            "songs_duet",
+            "songs_year_asc",
+            "songs_year_desc",
+        ] {
             let n: i64 = conn
                 .query_row(
                     "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?",
@@ -402,6 +420,7 @@ mod tests {
             conn.execute_batch(
                 "ALTER TABLE songs DROP COLUMN display_artist;
                  ALTER TABLE songs DROP COLUMN featuring;
+                 DROP INDEX songs_year_asc; DROP INDEX songs_year_desc;
                  PRAGMA user_version = 6;",
             )
             .unwrap();
@@ -416,5 +435,41 @@ mod tests {
             )
             .unwrap();
         assert_eq!(row, ("The A feat. B".into(), "B".into(), -1));
+    }
+
+    /// A version 7 index (the 0.2.0 release) gains the year-sort indexes and
+    /// keeps everything else: no reparse.
+    #[test]
+    fn upgrades_version_7_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("i.sqlite");
+        {
+            let conn = open(&path).unwrap();
+            conn.execute_batch(
+                "DROP INDEX songs_year_asc; DROP INDEX songs_year_desc;
+                 PRAGMA user_version = 7;",
+            )
+            .unwrap();
+            conn.execute_batch(OLD_SONG).unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let v: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, SCHEMA_VERSION);
+        let size: i64 = conn
+            .query_row("SELECT file_size FROM songs", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(size, 1);
+        for index in ["songs_year_asc", "songs_year_desc"] {
+            let n: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?",
+                    [index],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(n, 1, "{index}");
+        }
     }
 }
