@@ -8,6 +8,8 @@ import { askName, closeSheet, openSheet, toast } from "./sheet.ts";
 import { store } from "./store.ts";
 
 const PAGE = 30;
+/** The next page is fetched when the end of the list is this close to the viewport. */
+const MARGIN_PX = 800;
 
 export class SongsTab {
   private readonly input = document.getElementById("search") as HTMLInputElement;
@@ -38,9 +40,11 @@ export class SongsTab {
     this.input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") this.input.blur(); // hide the keyboard to see results
     });
-    // Load the next page well before the end of the list comes into view.
-    new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && this.loadMore(), {
-      rootMargin: "800px 0px",
+    // Load the next page well before the end of the list comes into view. An entry may be
+    // stale: one computed while the list was still empty can arrive after the first page
+    // was added and moved the end far down, so where the end is now decides.
+    new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && this.nearEnd() && this.loadMore(), {
+      rootMargin: `${MARGIN_PX}px 0px`,
     }).observe(this.more);
     this.more.addEventListener("click", () => {
       if (this.error) this.loadMore();
@@ -151,6 +155,12 @@ export class SongsTab {
     this.loadMore();
   }
 
+  /** The end of the list is within MARGIN_PX of the viewport (and the tab is shown). */
+  private nearEnd(): boolean {
+    if (this.more.getClientRects().length === 0) return false;
+    return this.more.getBoundingClientRect().top < innerHeight + MARGIN_PX;
+  }
+
   private loadMore(): void {
     if (this.loading || (this.total >= 0 && this.items.length >= this.total)) return;
     this.loading = true;
@@ -169,8 +179,7 @@ export class SongsTab {
         this.renderMeta();
         // Short pages may leave the sentinel in view: keep going.
         requestAnimationFrame(() => {
-          const r = this.more.getBoundingClientRect();
-          if (r.top < innerHeight + 800) this.loadMore();
+          if (this.nearEnd()) this.loadMore();
         });
       })
       .catch((e: unknown) => {
