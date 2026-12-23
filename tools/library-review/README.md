@@ -40,5 +40,7 @@ apply.py works in this order:
    header order, and change only the touched lines.
 5. Renames folders, only if chosen.
 
-Before changing anything, it tries every step in memory and refuses on any conflict. A stopped
-run can simply be started again.
+Before changing anything, it tries every step in memory and refuses on any conflict. Every path
+taken from proposals.json or the decisions must, resolved (`..`, symlinks), stay inside the
+library, the staging folder or the backups; staged songs and their files must be plain names.
+Otherwise the run refuses and changes nothing. A stopped run can simply be started again.

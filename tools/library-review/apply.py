@@ -17,7 +17,8 @@ chosen on the page.
 
 Before changing anything, every step is planned and every edit is tried in memory: a missing
 file, an occupied target, a value that is no longer what the page showed, a move across file
-systems, open conflicts or changed inputs make the run refuse and change nothing. A run that
+systems, open conflicts, changed inputs or a path in the proposals or decisions that leads out
+of the library / staging folder make the run refuse and change nothing. A run that
 was interrupted can simply be started again: finished steps are recognised and skipped.
 """
 from __future__ import annotations
@@ -73,6 +74,18 @@ def write_atomic(path: str, text: str, bom: bool) -> None:
     os.replace(tmp, path)
 
 
+def inside(path: str, root: str) -> bool:
+    """True if `path`, resolved (symlinks, ".."), is strictly inside `root` (also resolved)."""
+    rp, rr = os.path.realpath(path), os.path.realpath(root)
+    return rp != rr and rp.startswith(rr.rstrip(os.sep) + os.sep)
+
+
+def plain_name(name) -> bool:
+    """A single folder or file name: no separator, not "." or "..", not empty."""
+    return (isinstance(name, str) and name not in ("", ".", "..") and "/" not in name
+            and os.sep not in name and (os.altsep is None or os.altsep not in name) and "\x00" not in name)
+
+
 def media_files(path: str) -> set[str]:
     """Names of the files a chart refers to (that exist next to it)."""
     folder = os.path.dirname(path)
@@ -117,6 +130,10 @@ class Run:
     def plan(self, P: dict, dec: dict) -> dict:
         a = self.a
         pl = rv.compile_plan(P, dec)
+        # proposals.json and the decisions are files on disk: every path in them must stay
+        # inside the library / staging folder before anything is looked at or changed.
+        if not self.check_paths(pl):
+            return pl
         for c in pl["conflicts"]:
             self.block.append("conflict: " + c)
         self.check_inputs(P)
@@ -306,6 +323,56 @@ class Run:
         if pl["rename_folders"]:
             self.steps.append(("rename_folders",))
         return pl
+
+    def check_paths(self, pl: dict) -> bool:
+        """Refuses (adds to self.block) every path of the plan that would leave its root."""
+        a = self.a
+        lib = self.lib
+        bad = []
+
+        def rel_in(rel, root: str, what: str) -> None:
+            if not isinstance(rel, str) or not rel or os.path.isabs(rel) or "\x00" in rel \
+                    or not inside(os.path.join(root, rel), root):
+                bad.append(f"{what} is not inside {root}: {rel!r}")
+
+        if pl["installs"] and not a.staging:
+            bad.append("staged songs are to be installed, but no --staging folder was given")
+        staging = os.path.realpath(a.staging) if a.staging else None
+        tmp_root = os.path.join(a.backups, "install-tmp")
+        for ins in pl["installs"]:
+            name = ins.get("staged")
+            if not plain_name(name):
+                bad.append(f"staged song is not a folder name: {name!r}")
+                continue
+            if staging:
+                rel_in(name, staging, "staged song")
+            rel_in(name, lib, "install target")
+            rel_in(name, tmp_root, "install copy")
+            files = ins.get("files") or []
+            for f in list(files) + list(ins.get("skip") or []) + list((ins.get("header") or {}).keys()):
+                if not plain_name(f):
+                    bad.append(f"{name}: file is not a file name: {f!r}")
+            for dst_name, lib_rel in (ins.get("media") or {}).items():
+                if not plain_name(dst_name):
+                    bad.append(f"{name}: media target is not a file name: {dst_name!r}")
+                rel_in(lib_rel, lib, f"{name}: media taken from the library")
+            for c in ins.get("charts", []):
+                if not plain_name(c.get("file")):
+                    bad.append(f"{name}: chart is not a file name: {c.get('file')!r}")
+        for e in pl["retire"]:
+            rel_in(e.get("chart"), lib, "chart to move away")
+            if isinstance(e.get("chart"), str) and os.path.dirname(e["chart"]):
+                rel_in(os.path.dirname(e["chart"]), lib, "song folder to move away")
+        for rel0 in pl["charts"]:
+            rel_in(rel0, lib, "chart to edit")
+            if isinstance(rel0, str):
+                d0 = os.path.dirname(rel0)
+                if d0 in self.state["renamed"]:
+                    rel_in(os.path.join(self.state["renamed"][d0], os.path.basename(rel0)), lib, "renamed chart to edit")
+                rel_in(rel0, os.path.join(a.backups, "charts"), "chart backup")
+        for b in dict.fromkeys(bad):
+            self.block.append(b)
+        return not bad
 
     def apply_overrides(self, text: str, hv: dict, P: dict) -> str:
         if not hv:
