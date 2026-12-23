@@ -79,7 +79,13 @@ export class MicManager {
   /** Leaving the mic setup: closes the local inputs no player uses, opens the assigned ones. */
   async closeUnassigned(): Promise<void> {
     this.showingAll = false;
-    await this.local.closeExcept(this.assignedKeys());
+    // Opens in flight settle first, so a device the mic setup was still opening does not
+    // stay open behind it.
+    await this.local.settled();
+    // The mic setup was entered again meanwhile (left and re-entered while its inputs were
+    // still opening): it shows every input, so nothing is closed; leaving it again does that.
+    if (this.showingAll) return;
+    this.local.closeExcept(this.assignedKeys());
     await this.openAssigned();
   }
 

@@ -268,12 +268,16 @@ export class LocalMics {
     release(dev);
   }
 
+  /** Resolves once no device is being opened (including opens started while waiting). */
+  async settled(): Promise<void> {
+    while (this.opening.size) await Promise.all(this.opening.values());
+  }
+
   /**
-   * Closes every open device that none of these mic keys uses (after opens in flight have
-   * settled, so a device the mic setup was still opening does not stay open behind it).
+   * Closes every open device that none of these mic keys uses. Devices still being opened
+   * are not affected: wait for settled() first.
    */
-  async closeExcept(keys: Iterable<string>): Promise<void> {
-    await Promise.all(this.opening.values());
+  closeExcept(keys: Iterable<string>): void {
     const keep = new Set<string>();
     for (const k of keys) {
       const id = this.deviceFor(k);
