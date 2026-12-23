@@ -767,4 +767,53 @@ mod tests {
         lib.cancel();
         assert!(lib.wait_idle(Duration::from_secs(5)), "the pass stopped");
     }
+
+    /// A rescan while another connection keeps writing (the loudness pass records each file
+    /// as it is measured, right after a scan) succeeds and indexes the new songs: its
+    /// transactions take the write lock when they begin, so the busy timeout applies,
+    /// instead of failing at once with "database is locked" when a read snapshot goes stale.
+    #[test]
+    fn rescan_while_another_connection_writes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, lib) = library(tmp.path(), &[-20.0; 4]);
+        lib.scan_blocking().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let writer = {
+            let stop = Arc::clone(&stop);
+            let db = tmp.path().join("i.sqlite");
+            std::thread::spawn(move || {
+                let conn = schema::open(&db).unwrap();
+                while !stop.load(Ordering::SeqCst) {
+                    conn.execute(
+                        "UPDATE media SET loudness_note = 'x' WHERE kind = 'audio'",
+                        [],
+                    )
+                    .unwrap();
+                }
+            })
+        };
+        for i in 0..20 {
+            let song = root.join(format!("new{i}"));
+            fs::create_dir_all(&song).unwrap();
+            fs::write(
+                song.join("song.txt"),
+                format!("#TITLE:N{i}\n#ARTIST:A\n#MP3:a.wav\n#BPM:100\n: 0 4 0 la\nE\n"),
+            )
+            .unwrap();
+            fs::copy(root.join("s0/a.wav"), song.join("a.wav")).unwrap();
+            let report = lib.scan_blocking();
+            assert!(
+                matches!(report, Ok(Some(_))),
+                "rescan {i}: {:?}",
+                report.map_err(|e| format!("{e:#}"))
+            );
+            let total = lib
+                .with_conn(|c| query::list_songs(c, &Default::default()))
+                .unwrap()
+                .total;
+            assert_eq!(total, 5 + i as u64, "rescan {i}: the new song is listed");
+        }
+        stop.store(true, Ordering::SeqCst);
+        writer.join().unwrap();
+    }
 }

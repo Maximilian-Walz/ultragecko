@@ -287,14 +287,27 @@ async function scanInProgress(): Promise<void> {
     ...gameLaunch(["--automation", "--data-dir", dir, "--inactive", "--window-size=1280x720"]),
     timeout: 60_000,
   });
-  await app.context().route("**/api/v1/scan", (route) => {
+  const page = await gameWindow(app);
+  // On the page, not the context: a context route set up while the Electron window comes up
+  // sometimes never applies to it (measured: no request intercepted in 2 of 30 runs).
+  await page.route("**/api/v1/scan", (route) => {
     if (!fakeScan || route.request().method() !== "GET") return route.continue();
     return route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({ running: true, phase: "writing", started_at: startedAt, files_found: 0, to_parse: 0, parsed: 0, last: null, last_error: null }),
     });
   });
-  const page = await gameWindow(app);
+  // The page has loaded (and asked for the scan status) before the route was in place: the
+  // real, finished scan ends song select's polling. Load it again, so that every status it
+  // sees is the faked one. Not before the shell's own load has finished: a reload aborts
+  // that, and the shell gives up.
+  await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => !w.webContents.isLoading())), "the game window loaded");
+  await page.reload();
+  const faked = (await page.evaluate("fetch('/api/v1/scan').then((r) => r.json()).then((s) => s.running)")) as boolean;
+  if (!check(faked, "the game sees a scan running (faked)")) {
+    await closeApp(app);
+    return;
+  }
   page.on("pageerror", (e) => check(false, "no page exception", e.message));
   const sel = "window.ugApp.select";
   const origin = new URL(page.url()).origin;

@@ -14,7 +14,7 @@ use std::{
 
 use anyhow::{Context, bail};
 use rayon::prelude::*;
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use ultragecko_core::song;
 
 use super::{
@@ -32,6 +32,11 @@ pub(crate) const MAX_SONG_FILE: u64 = 4 * 1024 * 1024;
 /// Deepest folder level scanned below a library root.
 const MAX_DEPTH: usize = 32;
 /// Files parsed and written per transaction; songs become visible batch by batch.
+///
+/// The scan's transactions are IMMEDIATE: they take the write lock when they begin and wait
+/// for it (busy timeout). A deferred one that reads first fails at once with "database is
+/// locked" when another connection (the loudness pass, recording each file) committed
+/// since its read: SQLite cannot upgrade a stale read snapshot.
 const BATCH: usize = 1000;
 
 struct Candidate {
@@ -165,7 +170,7 @@ pub(super) fn run(
             check_cancel(lib)?;
             lib.set_phase(Phase::Writing);
             let t = Instant::now();
-            let tx = conn.transaction()?;
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             for (c, outcome) in chunk.iter().zip(outcomes) {
                 let old = existing.get(&c.rel).map(|e| e.rowid);
                 match outcome {
@@ -194,7 +199,7 @@ pub(super) fn run(
         }
 
         lib.set_phase(Phase::Finishing);
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let seen: HashSet<&str> = walk.candidates.iter().map(|c| c.rel.as_str()).collect();
         for (rel, e) in &existing {
             if !seen.contains(rel.as_str()) {
@@ -317,7 +322,7 @@ fn sync_roots(conn: &mut Connection, roots: &[PathBuf]) -> anyhow::Result<Vec<(i
         };
         paths.push(p.to_string());
     }
-    let tx = conn.transaction()?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let stale: Vec<i64> = {
         let mut stmt = tx.prepare("SELECT id, path FROM libraries")?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
