@@ -23,16 +23,12 @@ const { defaults, migrate, sanitize, settings, RETIRED_KEYS } = await import("..
 
 test("sanitize: defaults for missing or invalid values, clamps ranges", () => {
   assert.deepEqual(sanitize({}), defaults);
-  const s = sanitize({ avOffsetMs: 9999, players: 7.4, previewVolume: -1, effects: "loud", queueMaxPerGuest: 0, slots: [{ name: "A very long name indeed!!", mic: "", difficulty: "insane" }] });
+  const s = sanitize({ avOffsetMs: 9999, previewVolume: -1, effects: "loud", queueMaxPerGuest: 0, mics: { a: { player: true, place: 2 }, b: { player: true, place: 2 }, c: { player: false, place: 0 }, d: { player: true, place: 4 } } });
   assert.equal(s.avOffsetMs, 500);
-  assert.equal(s.players, 4);
   assert.equal(s.previewVolume, 0);
   assert.equal(s.effects, defaults.effects);
   assert.equal(s.queueMaxPerGuest, 1);
-  assert.equal(s.slots.length, 4);
-  assert.equal(s.slots[0].name.length, 16);
-  assert.equal(s.slots[0].mic, null);
-  assert.equal(s.slots[0].difficulty, "medium");
+  assert.deepEqual(Object.values(s.mics).map((m) => m.place), [2, null, null, null], "one player per gecko, players only");
 });
 
 test("sanitize: update check on by default, off only when switched off", () => {
@@ -59,12 +55,77 @@ test("sanitize: mic settings and channels", () => {
   assert.deepEqual(s.micChannels, { X: "both" });
 });
 
+test("sanitize: phones are players unless switched off, inputs only when switched on", () => {
+  const s = sanitize({
+    mics: {
+      "phone:abcdefgh": { label: "Anna" },
+      "phone:12345678": { label: "Ben", player: false },
+      "local:X#L": { label: "X", name: "A very long name indeed!!", difficulty: "insane" },
+      "local:X#R": { label: "X", player: true, name: "Bo", difficulty: "hard" },
+    },
+  });
+  assert.deepEqual(Object.values(s.mics).map((m) => m.player), [true, false, false, true]);
+  assert.equal(s.mics["local:X#L"].name.length, 16);
+  assert.equal(s.mics["local:X#L"].difficulty, "medium");
+  assert.equal(s.mics["local:X#R"].difficulty, "hard");
+});
+
+test("migrate: player slots become players of their mics, keeping name, difficulty and latency", () => {
+  const raw = {
+    version: 1,
+    players: 3,
+    slots: [
+      { name: "Ann", mic: "local:X#L", difficulty: "hard" },
+      { name: "Bo", mic: "local:X#L", difficulty: "easy" },
+      { name: "Cleo", mic: null, difficulty: "easy" },
+      { name: "Dan", mic: "local:Y#mono", difficulty: "easy" },
+    ],
+    mics: { "local:X#L": { label: "X · Left", offsetMs: 42, calibration: null }, "local:Z#mono": { label: "Z", offsetMs: 7 } },
+  };
+  const m = migrate(raw);
+  assert.ok(!("slots" in m) && !("players" in m));
+  const s = sanitize(m);
+  assert.deepEqual(s.mics["local:X#L"], { label: "X · Left", offsetMs: 42, calibration: null, player: true, place: null, name: "Ann", difficulty: "hard" }, "the first slot wins on a shared mic");
+  assert.equal(s.mics["local:Z#mono"].player, false);
+  assert.equal(s.mics["local:Z#mono"].offsetMs, 7);
+  assert.equal(s.mics["local:Y#mono"], undefined, "a slot beyond the number of players was not in the game");
+  assert.deepEqual(migrate(m), m, "migrating again changes nothing");
+});
+
 test("migrate: retired keys are dropped, unknown keys kept", () => {
   const raw: Record<string, unknown> = { future: 1, avOffsetMs: 20 };
   for (const k of RETIRED_KEYS) raw[k] = true;
   const m = migrate(raw);
   assert.deepEqual(m, { future: 1, avOffsetMs: 20 });
   assert.ok(RETIRED_KEYS.every((k) => k in raw), "the input is not changed");
+});
+
+test("setPlayer: names new local players, a phone keeps its own name", () => {
+  settings.setPlayer("local:X#L", "X · Left", true);
+  settings.setPlayer("local:X#R", "X · Right", true);
+  settings.setPlayer("phone:abcdefgh", "Anna", true);
+  assert.equal(settings.mic("local:X#L").name, "Player 1");
+  assert.equal(settings.mic("local:X#R").name, "Player 2");
+  assert.equal(settings.mic("phone:abcdefgh").name, "");
+  settings.setPlayer("local:X#L", "X · Left", false);
+  assert.equal(settings.mic("local:X#L").name, "Player 1", "the name is kept for next time");
+});
+
+test("setAlways: the first gecko nobody has, given back when switched off, four at most", () => {
+  assert.equal(settings.mic("local:new#L").player, false, "inputs are inactive until chosen");
+  assert.equal(settings.mic("phone:new").player, true, "phones are active");
+  const keys = ["a", "b", "c", "d", "e"].map((k) => `local:${k}#mono`);
+  for (const k of keys) settings.setPlayer(k, k, true);
+  assert.deepEqual(keys.map((k) => settings.setAlways(k, k, true)), [true, true, true, true, false]);
+  assert.deepEqual(keys.map((k) => settings.mic(k).place), [0, 1, 2, 3, null]);
+  assert.ok(settings.setAlways(keys[2], keys[2], true));
+  assert.equal(settings.mic(keys[2]).place, 2, "again: keeps its gecko");
+  settings.setPlayer(keys[1], keys[1], false);
+  assert.equal(settings.mic(keys[1]).place, null);
+  settings.setAlways(keys[4], keys[4], true);
+  assert.equal(settings.mic(keys[4]).place, 1);
+  settings.setAlways(keys[0], keys[0], false);
+  assert.ok(settings.mic(keys[0]).player && settings.mic(keys[0]).place === null);
 });
 
 test("store: a failed load blocks saving and reports a problem; a retry that works allows it", async () => {

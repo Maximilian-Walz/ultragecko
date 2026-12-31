@@ -34,7 +34,7 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { gameWindow } from "./lib.mts";
+import { gameWindow, seedPlayer, setSingers } from "./lib.mts";
 
 const require = createRequire(import.meta.url);
 const SHELL_DIR = path.resolve(import.meta.dirname, "..");
@@ -247,20 +247,10 @@ const SINGER = `(() => {
 
 type Slot = [name: string, mic: string | null, difficulty: string, skill: number];
 async function setPlayers(page: Page, players: Slot[]): Promise<void> {
-  await page.evaluate((players) => {
-    const w = window as unknown as {
-      ugSettings: { update(p: object): void; updateSlot(i: number, p: object): void };
-      ugMics(): { openAssigned(): Promise<void> };
-      __skill: Record<number, number>;
-    };
-    w.ugSettings.update({ players: players.length, micsConfigured: true });
-    w.__skill = {};
-    players.forEach(([name, mic, difficulty, skill], i) => {
-      w.ugSettings.updateSlot(i, { name, mic, difficulty });
-      w.__skill[i] = skill;
-    });
-    return w.ugMics().openAssigned();
-  }, players);
+  await setSingers(page, players.map(([name, mic, difficulty]) => [name, mic, difficulty]));
+  await page.evaluate((skills) => {
+    (window as unknown as { __skill: Record<number, number> }).__skill = skills;
+  }, players.map((p) => p[3]));
 }
 
 interface Song {
@@ -415,6 +405,7 @@ async function main(): Promise<void> {
     execFileSync("python3", [path.join(ROOT, "scripts/gen-demo-library.py")], { stdio: "inherit" });
   }
   const work = mkdtempSync(path.join(tmpdir(), "ug-shots-work-"));
+  seedPlayer(path.join(work, "data"));
   const wav = path.join(work, "hum.wav");
   humWav(wav);
   const { info, child } = await startServer(work);

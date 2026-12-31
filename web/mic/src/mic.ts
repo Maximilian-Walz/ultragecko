@@ -27,6 +27,7 @@ const ui = {
   rtt: $("rtt"),
   rate: $("rate"),
   error: $("error"),
+  active: $<HTMLButtonElement>("active"),
 };
 
 /** The connection state, for styling (lit when connected). */
@@ -105,8 +106,10 @@ class MicSocket {
   });
 
   private readonly hello: () => MicToServer;
-  constructor(hello: () => MicToServer) {
+  private readonly onOpen: () => void;
+  constructor(hello: () => MicToServer, onOpen: () => void) {
     this.hello = hello;
+    this.onOpen = onOpen;
   }
 
   /** Test hook: drops the connection as if the network went away (it reconnects). */
@@ -128,6 +131,7 @@ class MicSocket {
       flickerOn();
       this.send(this.hello());
       this.clock.start();
+      this.onOpen();
     };
     ws.onmessage = (ev) => {
       const msg = JSON.parse(ev.data as string) as ServerToMic;
@@ -169,6 +173,109 @@ async function requestWakeLock(): Promise<void> {
   }
 }
 
+/** What switching the microphone on and off needs, once it was started. */
+interface Capture {
+  open(): Promise<void>;
+  close(): void;
+  send(msg: MicToServer): boolean;
+}
+let capture: Capture | null = null;
+
+/** The microphone is on: this phone is a player. Off: it records and sends nothing. */
+let active = false;
+/** What the game said last (its setting, also changed there); null: nothing yet. */
+let gameSays: boolean | null = null;
+/** Switched here, and the game has not confirmed it yet. */
+let asked: boolean | null = null;
+let askTimer = 0;
+/** How long the game may take to confirm; then its setting counts again. */
+const CONFIRM_MS = 3000;
+const activeListeners = new Set<() => void>();
+
+/** Switches the capture. Off always works; on can fail (permission): then it stays off. */
+async function apply(on: boolean): Promise<void> {
+  if (!capture || on === active) return;
+  active = on;
+  showActive();
+  if (!on) {
+    capture.close();
+    return;
+  }
+  try {
+    await capture.open();
+  } catch (e) {
+    active = false;
+    showActive();
+    ask(false);
+    throw e;
+  }
+}
+
+/** Tells the game what was switched here; without a connection it hears it on reconnecting. */
+function ask(on: boolean): void {
+  asked = on;
+  tell();
+}
+
+function tell(): void {
+  if (asked === null || !capture?.send({ type: "active", active: asked })) return;
+  clearTimeout(askTimer);
+  askTimer = window.setTimeout(() => {
+    asked = null;
+    follow();
+  }, CONFIRM_MS);
+}
+
+function follow(): void {
+  if (asked !== null || gameSays === null) return;
+  apply(gameSays).catch((e: unknown) => showError(startError(e)));
+}
+
+/** The game's setting for this phone (`you.active` of the queue view); undefined: not known. */
+export function gameActive(on: boolean | null | undefined): void {
+  if (on === null || on === undefined) return;
+  gameSays = on;
+  if (asked === on) {
+    asked = null;
+    clearTimeout(askTimer);
+  }
+  follow();
+}
+
+export function micActive(): boolean {
+  return active;
+}
+
+/** Calls back whenever the microphone was started, or switched on or off. */
+export function onMicActive(fn: () => void): void {
+  activeListeners.add(fn);
+}
+
+/** The switch: turns this phone's microphone on or off, here and in the game. Call it inside a tap handler. */
+export async function setMicActive(on: boolean): Promise<void> {
+  ui.error.hidden = true;
+  const done = apply(on);
+  ask(on);
+  try {
+    await done;
+  } catch (e) {
+    const text = startError(e);
+    showError(text);
+    throw new Error(text);
+  }
+}
+
+function showActive(): void {
+  ui.active.hidden = !capture;
+  ui.active.setAttribute("aria-checked", String(active));
+  ui.live.hidden = !capture || !active;
+  for (const fn of activeListeners) fn();
+}
+
+ui.active.onclick = () => {
+  setMicActive(!active).catch(() => {}); // shown already
+};
+
 async function start(): Promise<void> {
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     throw new Error("Microphone access needs a secure page. Open this page via the https:// link or QR code.");
@@ -176,14 +283,30 @@ async function start(): Promise<void> {
   // Create and resume the context inside the tap handler, before any await:
   // iOS Safari only lets a user gesture unlock audio synchronously.
   const ctx = new AudioContext({ latencyHint: "interactive" });
-  const resumed = ctx.resume();
+  void ctx.resume().catch(() => {});
 
-  // A failed start (permission denied, no detector) must release what it opened: each retry
-  // tap would otherwise keep another capture and AudioContext (Android limits them).
-  let stream: MediaStream | null = null;
-  let node: AudioWorkletNode;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
+  let node: AudioWorkletNode | null = null;
+  let ctxClock = new CtxClock();
+  let pending: PitchFrame[] = [];
+  let latest: { midi: number | null; level: number } | null = null;
+  let input: { stream: MediaStream; source: MediaStreamAudioSourceNode } | null = null;
+  /** Bumped by every open and close: an open that was overtaken gives its stream back. */
+  let turn = 0;
+
+  const close = () => {
+    turn++;
+    input?.source.disconnect();
+    // The phone's "microphone in use" sign goes off.
+    input?.stream.getTracks().forEach((t) => t.stop());
+    input = null;
+    pending = [];
+    latest = null;
+    void ctx.suspend().catch(() => {});
+  };
+  const open = async () => {
+    const mine = ++turn;
+    const running = ctx.resume();
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: false,
         noiseSuppression: false,
@@ -192,15 +315,33 @@ async function start(): Promise<void> {
       },
       video: false,
     });
-    await resumed.catch(() => {});
-    ui.rate.textContent = `${ctx.sampleRate} Hz`;
-    node = await createPitchNode(ctx);
-    ctx.createMediaStreamSource(stream).connect(node);
+    try {
+      await running.catch(() => {});
+      node ??= await createPitchNode(ctx);
+    } catch (e) {
+      stream.getTracks().forEach((t) => t.stop());
+      throw e;
+    }
+    if (mine !== turn) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    // The context's time stood still while it was suspended: its offset is measured anew.
+    ctxClock = new CtxClock();
+    const source = ctx.createMediaStreamSource(stream);
+    source.connect(node);
+    input = { stream, source };
+  };
+
+  // A failed start (permission denied, no detector) must release what it opened: each retry
+  // tap would otherwise keep another capture and AudioContext (Android limits them).
+  try {
+    await open();
   } catch (e) {
-    stream?.getTracks().forEach((t) => t.stop());
     void ctx.close().catch(() => {});
     throw e;
   }
+  ui.rate.textContent = `${(ctx.sampleRate / 1000).toFixed(1)} kHz`;
 
   const name = ui.name.value.trim() || guestName() || "Singer";
   setGuestName(name);
@@ -211,19 +352,15 @@ async function start(): Promise<void> {
     user_agent: navigator.userAgent,
     sample_rate: ctx.sampleRate,
     device_id: deviceId(),
-  }));
+  }), tell);
   socket.connect();
   exposeForAutomation("ugMic", { drop: () => socket.drop() });
 
-  const ctxClock = new CtxClock();
-  let pending: PitchFrame[] = [];
-  let latest: { midi: number | null; level: number } | null = null;
-
-  node.port.onmessage = (ev: MessageEvent<WorkletMessage>) => {
+  node!.port.onmessage = (ev: MessageEvent<WorkletMessage>) => {
     const msg = ev.data;
     if (msg.type === "error") {
       showError(`Pitch detector failed: ${msg.message}`);
-    } else if (msg.type === "frames") {
+    } else if (msg.type === "frames" && input) {
       ctxClock.observe(msg.ctxNow);
       const f = msg.frames;
       for (let i = 0; i < f.length; i += FRAME_STRIDE) {
@@ -244,7 +381,7 @@ async function start(): Promise<void> {
   }, SEND_INTERVAL_MS);
 
   const showResume = () => {
-    ui.resume.hidden = ctx.state === "running";
+    ui.resume.hidden = !active || ctx.state === "running";
   };
   ctx.onstatechange = showResume;
   showResume();
@@ -252,14 +389,19 @@ async function start(): Promise<void> {
 
   void requestWakeLock();
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
+    if (document.visibilityState === "visible" && active) {
       void requestWakeLock();
       if (ctx.state !== "running") void ctx.resume().catch(() => {});
     }
   });
 
   ui.setup.hidden = true;
-  ui.live.hidden = false;
+  capture = { open, close, send: (msg) => socket.send(msg) };
+  active = true;
+  // Starting it means singing: a phone switched off earlier is on again.
+  ask(true);
+  showActive();
+  showResume();
 
   const render = () => {
     if (latest) {
@@ -279,16 +421,38 @@ async function start(): Promise<void> {
   requestAnimationFrame(render);
 }
 
-ui.start.onclick = () => {
+let started: Promise<void> | null = null;
+
+/** The microphone was started (then `micActive` says whether it is on; the connection may come and go). */
+export function micStarted(): boolean {
+  return started !== null;
+}
+
+function startError(e: unknown): string {
+  const err = e as { name?: string; message?: string };
+  return err.name === "NotAllowedError"
+    ? "Microphone permission was denied. Allow it in the browser's site settings and try again."
+    : `Could not start: ${err.message ?? String(e)}`;
+}
+
+/**
+ * Starts the microphone unless it is on; call it inside a tap handler (see `start`). A
+ * failure is shown on the Microphone tab and rejects with the same text.
+ */
+export function startMic(): Promise<void> {
+  if (started) return started;
   ui.start.disabled = true;
   ui.error.hidden = true;
-  start().catch((e: unknown) => {
+  started = start().catch((e: unknown) => {
+    started = null;
     ui.start.disabled = false;
-    const err = e as { name?: string; message?: string };
-    showError(
-      err.name === "NotAllowedError"
-        ? "Microphone permission was denied. Allow it in the browser's site settings and try again."
-        : `Could not start: ${err.message ?? String(e)}`,
-    );
+    const text = startError(e);
+    showError(text);
+    throw new Error(text);
   });
+  return started;
+}
+
+ui.start.onclick = () => {
+  startMic().catch(() => {}); // shown already
 };

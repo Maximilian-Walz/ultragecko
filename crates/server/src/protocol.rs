@@ -62,6 +62,11 @@ pub enum MicToServer {
     },
     /// Batch of frames (the phone sends one batch every ~50 ms).
     Frames { frames: Vec<PitchFrame> },
+    /// The singer switched the phone's microphone on or off. It stays connected
+    /// while off, but records and sends nothing. Hosts keep the setting (and
+    /// may change it too); the phone reads it back from the queue view
+    /// (`you.active`, see `docs/queue-api.md`).
+    Active { active: bool },
 }
 
 /// Server -> phone on `/ws/mic`.
@@ -131,6 +136,11 @@ pub enum ServerToHost {
         mic_id: u32,
         server_rx_ms: HostMs,
         frames: Vec<PitchFrame>,
+    },
+    /// The singer switched the phone's microphone on or off.
+    MicActive {
+        mic_id: u32,
+        active: bool,
     },
     MicDisconnected {
         mic_id: u32,

@@ -596,6 +596,209 @@ async fn seats_tell_phones_their_player() {
     assert!(s.is_client_error(), "{s}");
 }
 
+fn lineup_player(key: &str, name: &str, connected: bool) -> Value {
+    json!({"mic_key": key, "name": name, "connected": connected})
+}
+
+/// Names of the four places ("-": free).
+fn places(view: &Value) -> Vec<String> {
+    view["lineup"]["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap_or("-").to_string())
+        .collect()
+}
+
+async fn host_join(host: &Router, id: &Value, key: &str, join: bool) -> (StatusCode, Value) {
+    call("POST", "/api/v1/queue/lineup/singers")
+        .json(json!({"lineup_id": id, "mic_key": key, "join": join}))
+        .send(host)
+        .await
+}
+
+async fn guest_join(guest: &Router, dev: &str, id: &Value, join: bool) -> (StatusCode, Value) {
+    call("POST", "/guest/v1/lineup")
+        .device(dev)
+        // A phone can only ever be itself: the named mic is ignored.
+        .json(json!({"lineup_id": id, "join": join, "mic_key": "local:Mic#L"}))
+        .send(guest)
+        .await
+}
+
+#[tokio::test]
+async fn lineup_phones_and_the_game_join_a_song() {
+    let f = fixture();
+    let (_, host, guest) = f.apps(RELAXED);
+    let (a, b) = (format!("phone:{DEV_A}"), format!("phone:{DEV_B}"));
+    let players = json!([
+        lineup_player("local:Mic#L", "Lou", true),
+        lineup_player(&a, "Anna", true),
+        lineup_player(&b, "Ben", false),
+    ]);
+
+    // Works without the queue: a song picked in the game.
+    call("PUT", "/api/v1/queue/config")
+        .json(json!({"enabled": false}))
+        .send(&host)
+        .await;
+    let (s, v) = call("PUT", "/api/v1/queue/lineup")
+        .json(json!({"song_id": f.id("Song 1"), "players": players}))
+        .send(&host)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(places(&v), ["-", "-", "-", "-"]);
+    assert_eq!(v["lineup"]["song"]["title"], "Song 1");
+    let id = v["lineup"]["id"].clone();
+
+    // A phone joins as itself, and only a connected player can.
+    let (s, v) = guest_join(&guest, DEV_A, &id, true).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(places(&v), ["Anna", "-", "-", "-"]);
+    assert_eq!(v["lineup"]["places"][0]["mine"], true);
+    assert_eq!(v["lineup"]["can_join"], true);
+    assert_eq!(v["lineup"]["full"], false);
+    assert!(!v.to_string().contains("mic_key"), "{v}");
+    let (s, v) = guest_join(&guest, DEV_B, &id, true).await;
+    assert_eq!(
+        (s, v["error"]["code"].as_str()),
+        (StatusCode::CONFLICT, Some("not_a_player"))
+    );
+    let (s, _) = call("POST", "/guest/v1/lineup")
+        .json(json!({"lineup_id": id, "join": true}))
+        .send(&guest)
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "no device id");
+
+    // Everyone connected joined: full. Then Ben's microphone connects.
+    let (_, v) = host_join(&host, &id, "local:Mic#L", true).await;
+    assert_eq!(places(&v), ["Anna", "Lou", "-", "-"]);
+    assert_eq!(v["lineup"]["places"][1]["mic_key"], "local:Mic#L");
+    assert_eq!(v["lineup"]["full"], true);
+    let (_, v) = call("PUT", "/api/v1/queue/lineup/players")
+        .json(json!({"players": [
+            lineup_player("local:Mic#L", "Lou", true),
+            lineup_player(&a, "Anna", true),
+            lineup_player(&b, "Ben", true),
+        ]}))
+        .send(&host)
+        .await;
+    assert_eq!(v["lineup"]["full"], false);
+
+    // The game may take a phone out; the others keep their places.
+    let (_, v) = host_join(&host, &id, &a, false).await;
+    assert_eq!(places(&v), ["-", "Lou", "-", "-"]);
+    let (_, v) = guest_join(&guest, DEV_B, &id, true).await;
+    assert_eq!(places(&v), ["Ben", "Lou", "-", "-"]);
+    // Leaving as Anna does not touch Ben.
+    let (_, v) = guest_join(&guest, DEV_A, &id, false).await;
+    assert_eq!(places(&v), ["Ben", "Lou", "-", "-"]);
+
+    // The song starts: closed, and a late tap is refused.
+    call("POST", "/api/v1/queue/playing")
+        .json(json!({"song_id": f.id("Song 1")}))
+        .send(&host)
+        .await;
+    let (_, v) = call("GET", "/guest/v1/queue")
+        .device(DEV_A)
+        .send(&guest)
+        .await;
+    assert!(v.get("lineup").is_none(), "{v}");
+    let (s, v) = guest_join(&guest, DEV_A, &id, true).await;
+    assert_eq!(
+        (s, v["error"]["code"].as_str()),
+        (StatusCode::CONFLICT, Some("lineup_closed"))
+    );
+}
+
+#[tokio::test]
+async fn lineup_of_a_queued_song_is_kept_until_another_song_opens() {
+    let f = fixture();
+    let (q, host, guest) = f.apps(RELAXED);
+    guest_add(&guest, DEV_A, "Anna", f.id("Song 1")).await;
+    guest_add(&guest, DEV_A, "Anna", f.id("Song 2")).await;
+    let (_, v) = call("GET", "/api/v1/queue").send(&host).await;
+    let (one, two) = (entry_id(&v, "Song 1"), entry_id(&v, "Song 2"));
+    let open = |song: &str, entry: Option<u64>| {
+        call("PUT", "/api/v1/queue/lineup")
+            .json(json!({"song_id": f.id(song), "entry_id": entry, "players": [lineup_player("local:M#L", "Lou", true)]}))
+    };
+    let (_, v) = open("Song 1", Some(one)).send(&host).await;
+    let id = v["lineup"]["id"].clone();
+    host_join(&host, &id, "local:M#L", true).await;
+    // The song's own screen opens the same line-up again: who joined stays in,
+    // and the song stays in the queue until it starts.
+    let (_, v) = open("Song 1", Some(one)).send(&host).await;
+    assert_eq!(v["lineup"]["id"], id);
+    assert_eq!(places(&v), ["Lou", "-", "-", "-"]);
+    assert_eq!(titles(&v), ["Song 1", "Song 2"]);
+    // Another song: empty, under a new id.
+    let (_, v) = open("Song 2", Some(two)).send(&host).await;
+    assert_ne!(v["lineup"]["id"], id);
+    assert_eq!(places(&v), ["-", "-", "-", "-"]);
+    assert_eq!(
+        host_join(&host, &id, "local:M#L", true).await.0,
+        StatusCode::CONFLICT
+    );
+    // An entry that is not in the queue (any more).
+    assert_eq!(
+        open("Song 2", Some(999)).send(&host).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (_, v) = call("DELETE", "/api/v1/queue/lineup").send(&host).await;
+    assert!(v.get("lineup").is_none());
+    // Another library without the song.
+    let (_, v) = open("Song 3", None).send(&host).await;
+    assert_eq!(v["lineup"]["song"]["title"], "Song 3");
+    q.retain_songs(|id| id != f.id("Song 3"));
+    let (_, v) = call("GET", "/api/v1/queue").send(&host).await;
+    assert!(v.get("lineup").is_none(), "{v}");
+    assert_eq!(titles(&v), ["Song 1", "Song 2"]);
+    // The game UI (re)starting ends the song and closes the line-up.
+    open("Song 2", Some(two)).send(&host).await;
+    let (_, v) = call("DELETE", "/api/v1/queue/playing").send(&host).await;
+    assert!(v.get("lineup").is_none(), "{v}");
+}
+
+/// Twelve players tap "Join" at the same moment: exactly four get in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lineup_never_takes_more_than_four() {
+    let f = fixture();
+    let (_, host, guest) = f.apps(RELAXED);
+    let devices: Vec<String> = (0..12).map(|i| format!("{i:024}")).collect();
+    let players: Vec<Value> = devices
+        .iter()
+        .map(|d| lineup_player(&format!("phone:{d}"), &d[20..], true))
+        .collect();
+    let (_, v) = call("PUT", "/api/v1/queue/lineup")
+        .json(json!({"song_id": f.id("Song 1"), "players": players}))
+        .send(&host)
+        .await;
+    let id = v["lineup"]["id"].clone();
+    let tasks: Vec<_> = devices
+        .into_iter()
+        .map(|d| {
+            let (guest, id) = (guest.clone(), id.clone());
+            tokio::spawn(async move { guest_join(&guest, &d, &id, true).await })
+        })
+        .collect();
+    let mut joined = 0;
+    for t in tasks {
+        let (s, v) = t.await.unwrap();
+        if s == StatusCode::OK {
+            joined += 1;
+        } else {
+            assert_eq!(v["error"]["code"], "lineup_full", "{v}");
+        }
+    }
+    assert_eq!(joined, 4);
+    let (_, v) = call("GET", "/api/v1/queue").send(&host).await;
+    let mut names = places(&v);
+    names.sort();
+    names.dedup();
+    assert!(names.len() == 4 && !names.contains(&"-".to_string()), "{v}");
+}
+
 #[tokio::test]
 async fn guest_input_is_validated() {
     let f = fixture();

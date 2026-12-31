@@ -6,7 +6,8 @@
  * is saved.
  */
 import type { InputEvent } from "../input";
-import { NAME_MAX, settings } from "../settings";
+import { mics } from "../mics/manager";
+import { NAME_MAX } from "../settings";
 import { avatarFromName, COLORS, contrast, MIN_CONTRAST, PATTERN_COLORS, PATTERNS, randomAvatar } from "../theme/gecko-avatar";
 import { GECKO_ART } from "../theme/gecko-paths";
 import { geckoSprite } from "../theme/gecko-sprite";
@@ -63,7 +64,7 @@ interface Row {
 
 export class GeckoPreviewScreen implements Screen {
   readonly el: HTMLElement;
-  private name = settings.value.slots[0].name || "Player 1";
+  private name = (mics().players()[0]?.name ?? "Player 1").slice(0, NAME_MAX);
   private avatar: GeckoAvatar = avatarFromName(this.name);
   private stage: Stage = "sing";
   private index = 0;

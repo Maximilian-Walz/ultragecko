@@ -15,7 +15,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { gameWindow } from "./lib.mts";
+import { gameWindow, seedPlayer, setSingers } from "./lib.mts";
 
 const require = createRequire(import.meta.url);
 const SHELL_DIR = path.resolve(import.meta.dirname, "..");
@@ -45,6 +45,7 @@ function pct(xs: number[]): string {
 
 async function main(): Promise<void> {
   const dataDir = mkdtempSync(path.join(tmpdir(), "ug-perf-data-"));
+  seedPlayer(dataDir);
   const app = await electron.launch({
     executablePath: require("electron") as unknown as string,
     args: [SHELL_DIR, "--automation", "--library", path.resolve(library!), "--data-dir", dataDir, "--inactive", `--window-size=${size}`, "--use-fake-device-for-media-stream", "--mute-audio"],
@@ -68,17 +69,14 @@ async function main(): Promise<void> {
     const L = "local:Fake Default Audio Input#L";
     const R = "local:Fake Default Audio Input#R";
     await page.evaluate(
-      async ([L, R, effects, pitchDot]) => {
+      async ([effects, pitchDot]) => {
         const w = window as any;
         await w.ugMics().openAll();
-        w.ugSettings.update({ players: 4, micsConfigured: true, effects, pitchDot });
-        [["Ann", L], ["Ben", R], ["Cleo", L], ["Dan", R]].forEach(([name, mic], i) =>
-          w.ugSettings.updateSlot(i, { name, mic, difficulty: "medium" }),
-        );
-        await w.ugMics().openAssigned();
+        w.ugSettings.update({ effects, pitchDot });
       },
-      [L, R, effects, pitchDot] as const,
+      [effects, pitchDot] as const,
     );
+    await setSingers(page, [["Ann", L, "medium"], ["Ben", R, "medium"], ["Cleo", L, "medium"], ["Dan", R, "medium"]]);
     await page.evaluate(`window.ugApp.sing(${JSON.stringify(song.id)})`);
     const ok = await (async () => {
       const e = Date.now() + 60_000;

@@ -13,7 +13,9 @@
 //!   `/api/v1/queue`) may do anything; the guest one (LAN listener, under
 //!   `/guest/v1`) is limited to read-only library access and the guest's own
 //!   entries, with per-guest caps and rate limits.
+//! - [`lineup`] is who joined to sing the next song.
 
+pub mod lineup;
 pub mod routes;
 
 use std::{
@@ -32,6 +34,7 @@ use crate::{
     api::types::{SongSummary, SongTag},
     library::tags,
 };
+use lineup::{Lineup, LineupPlayer, LineupView};
 
 /// Default number of songs one guest may have waiting in the queue.
 pub const DEFAULT_MAX_PER_GUEST: u32 = 3;
@@ -49,6 +52,8 @@ pub const MAX_STREAMS_PER_IP: usize = 4;
 pub const MAX_LANES: usize = 8;
 /// Seats (player number + microphone) the host may report.
 pub const MAX_SEATS: usize = 8;
+/// Switched-off phones the host may report.
+pub const MAX_INACTIVE: usize = 256;
 /// Longest mic key the host may report (lanes and seats).
 pub const MIC_KEY_MAX_LEN: usize = 96;
 
@@ -166,6 +171,9 @@ struct Playing {
 /// A player lane of the song playing now, as reported by the game UI.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Lane {
+    /// 1-based player number (the gecko); missing: the lane's position.
+    #[serde(default)]
+    pub player: Option<u8>,
     pub name: String,
     pub color: Option<String>,
     pub score: Option<u32>,
@@ -194,6 +202,13 @@ struct State {
     /// Live, not persisted.
     #[serde(skip)]
     seats: Vec<Seat>,
+    /// Phones (mic keys) that are switched off; `None` until the game UI said.
+    /// Live, not persisted.
+    #[serde(skip)]
+    inactive: Option<Vec<String>>,
+    /// Who sings the next song; live, not persisted.
+    #[serde(skip)]
+    lineup: Option<Lineup>,
 }
 
 /// Who is looking at or changing the queue.
@@ -225,6 +240,9 @@ pub struct QueueView {
     pub revision: u64,
     pub config: QueueConfig,
     pub now_playing: Option<PlayingView>,
+    /// Players can join this song now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lineup: Option<LineupView>,
     /// Waiting songs, next first.
     pub entries: Vec<EntryView>,
     /// For guests: their own numbers.
@@ -278,6 +296,10 @@ pub struct GuestInfo {
     /// several), whether or not a song is playing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player: Option<u8>,
+    /// Their phone's microphone is on in the game; absent until the game has
+    /// said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<bool>,
 }
 
 // ---------------------------------------------------------------- errors
@@ -592,7 +614,7 @@ impl Queue {
                 .iter()
                 .enumerate()
                 .map(|(i, l)| LaneView {
-                    player: i + 1,
+                    player: l.player.map_or(i + 1, usize::from),
                     name: l.name.clone(),
                     color: l.color.clone(),
                     score: l.score,
@@ -614,11 +636,20 @@ impl Queue {
                     .map(|s| s.player)
                     .min()
             }),
+            active: st
+                .inactive
+                .as_ref()
+                .zip(my_mic.as_ref())
+                .map(|(off, k)| !off.contains(k)),
         });
         QueueView {
             revision,
             config: st.config.clone(),
             now_playing,
+            lineup: st
+                .lineup
+                .as_ref()
+                .map(|l| l.view(my_mic.as_deref(), matches!(viewer, Viewer::Host))),
             entries,
             you,
         }
@@ -825,6 +856,13 @@ impl Queue {
     /// e.g. after the library was switched. Returns how many were dropped.
     pub fn retain_songs(&self, keep: impl Fn(&str) -> bool) -> usize {
         let mut removed = 0;
+        let _ = self.change_live(|st| {
+            let gone = st.lineup.as_ref().is_some_and(|l| !keep(&l.song.id));
+            if gone {
+                st.lineup = None;
+            }
+            Ok(gone)
+        });
         {
             let st = self.state.lock().unwrap();
             let gone = st.entries.iter().filter(|e| !keep(&e.song.id)).count()
@@ -897,6 +935,7 @@ impl Queue {
                 },
             };
             st.playing = Some(playing);
+            st.lineup = None;
             Ok(())
         })?;
         Ok(self.view(&Viewer::Host).now_playing.expect("just set"))
@@ -907,6 +946,8 @@ impl Queue {
     /// UI restarts while a song was playing).
     pub fn stop(&self, requeue: bool) -> QResult<()> {
         self.mutate(|st| {
+            // The game UI opens the next line-up after this (or restarted).
+            st.lineup = None;
             if let Some(p) = st.playing.take()
                 && requeue
                 && let (Some(id), Some(added_by)) = (p.entry_id, p.added_by)
@@ -936,6 +977,7 @@ impl Queue {
         let lanes: Vec<Lane> = lanes
             .into_iter()
             .map(|l| Lane {
+                player: l.player.filter(|p| (1..=MAX_LANES as u8).contains(p)),
                 name: l.name.chars().take(32).collect(),
                 color: l.color.filter(|c| valid_color(c)),
                 score: l.score.map(|s| s.min(10_000)),
@@ -956,8 +998,9 @@ impl Queue {
     }
 
     /// The players and their microphones (not persisted). Lets a phone know
-    /// which player it is before a song starts. Returns whether it changed.
-    pub fn set_seats(&self, seats: Vec<Seat>) -> QResult<bool> {
+    /// which player it is before a song starts, and whether it is switched
+    /// off (`inactive`). Returns whether anything changed.
+    pub fn set_seats(&self, seats: Vec<Seat>, inactive: Vec<String>) -> QResult<bool> {
         if seats.len() > MAX_SEATS {
             return Err(QueueError::bad_request("too many seats"));
         }
@@ -970,17 +1013,110 @@ impl Queue {
                 s.player
             )));
         }
-        if seats.iter().any(|s| s.mic_key.len() > MIC_KEY_MAX_LEN) {
+        if inactive.len() > MAX_INACTIVE {
+            return Err(QueueError::bad_request("too many inactive phones"));
+        }
+        if seats
+            .iter()
+            .map(|s| &s.mic_key)
+            .chain(&inactive)
+            .any(|k| k.len() > MIC_KEY_MAX_LEN)
+        {
             return Err(QueueError::bad_request("mic_key too long"));
         }
         let mut st = self.state.lock().unwrap();
-        if st.seats == seats {
+        let inactive = Some(inactive);
+        if st.seats == seats && st.inactive == inactive {
             return Ok(false);
         }
         st.seats = seats;
+        st.inactive = inactive;
         drop(st);
         self.revision.send_modify(|r| *r += 1);
         Ok(true)
+    }
+
+    /// Changes live state that is not persisted; subscribers are notified when
+    /// `f` says it changed.
+    fn change_live(&self, f: impl FnOnce(&mut State) -> QResult<bool>) -> QResult<()> {
+        let changed = f(&mut self.state.lock().unwrap())?;
+        if changed {
+            self.revision.send_modify(|r| *r += 1);
+        }
+        Ok(())
+    }
+
+    /// Lets `players` join `song`. For the song that already has a line-up
+    /// (same queue entry) everyone who joined stays in: the results screen
+    /// opens it, and the song's own screen takes it over.
+    pub fn open_lineup(
+        &self,
+        song: QueueSong,
+        entry_id: Option<u64>,
+        mut players: Vec<LineupPlayer>,
+    ) -> QResult<()> {
+        lineup::check_players(&mut players)?;
+        self.change_live(|st| {
+            if let Some(l) = &mut st.lineup
+                && l.is_for(&song.id, entry_id)
+            {
+                return Ok(l.set_players(players));
+            }
+            if let Some(id) = entry_id
+                && !st
+                    .entries
+                    .iter()
+                    .any(|e| e.id == id && e.song.id == song.id)
+            {
+                return Err(QueueError::not_found());
+            }
+            let id = st.next_id;
+            st.next_id += 1;
+            st.lineup = Some(Lineup::new(id, song, entry_id, players));
+            Ok(true)
+        })
+    }
+
+    /// The players changed (a phone connected, a name). Ignored without a line-up.
+    pub fn set_lineup_players(&self, mut players: Vec<LineupPlayer>) -> QResult<()> {
+        lineup::check_players(&mut players)?;
+        self.change_live(|st| Ok(st.lineup.as_mut().is_some_and(|l| l.set_players(players))))
+    }
+
+    pub fn close_lineup(&self) -> QResult<()> {
+        self.change_live(|st| Ok(st.lineup.take().is_some()))
+    }
+
+    /// Joins or leaves line-up `id`. The host names the player's microphone; a
+    /// guest can only be their own phone.
+    pub fn set_joined(
+        &self,
+        viewer: &Viewer,
+        id: u64,
+        mic_key: Option<&str>,
+        join: bool,
+    ) -> QResult<()> {
+        let key = match (viewer, mic_key) {
+            (Viewer::Host, Some(k)) => k.to_string(),
+            (Viewer::Host, None) => return Err(QueueError::bad_request("missing mic_key")),
+            (Viewer::Guest(d), _) => format!("phone:{d}"),
+            (Viewer::Anonymous, _) => return Err(QueueError::bad_request("missing device id")),
+        };
+        self.change_live(|st| {
+            let l = st.lineup.as_mut().filter(|l| l.id == id).ok_or_else(|| {
+                QueueError::new(
+                    StatusCode::CONFLICT,
+                    "lineup_closed",
+                    "this song is not open for singers any more",
+                )
+            })?;
+            if join {
+                l.join(&key)?;
+            } else {
+                l.leave(&key);
+            }
+            Ok(true)
+        })
     }
 
     pub fn set_config(&self, cfg: QueueConfig) -> QResult<QueueConfig> {
@@ -1092,7 +1228,7 @@ mod tests {
             seat(3, &format!("phone:{DEV}")),
             seat(2, &format!("phone:{DEV}")),
         ];
-        assert_eq!(q.set_seats(seats.clone()), Ok(true));
+        assert_eq!(q.set_seats(seats.clone(), Vec::new()), Ok(true));
         let rev2 = *q.subscribe().borrow();
         assert!(rev2 > rev);
         // Lowest player number wins; other phones and the host see none.
@@ -1100,17 +1236,35 @@ mod tests {
         assert_eq!(player_of(&q, "bbbbbbbbbbbbbbbbbbbbbbbb"), None);
         assert!(q.view(&Viewer::Host).you.is_none());
         // Unchanged seats do not bump the revision.
-        assert_eq!(q.set_seats(seats), Ok(false));
+        assert_eq!(q.set_seats(seats, Vec::new()), Ok(false));
         assert_eq!(*q.subscribe().borrow(), rev2);
         // Clearing them unassigns the phone.
-        assert_eq!(q.set_seats(Vec::new()), Ok(true));
+        assert_eq!(q.set_seats(Vec::new(), Vec::new()), Ok(true));
         assert_eq!(player_of(&q, DEV), None);
+    }
+
+    #[test]
+    fn a_phone_learns_whether_it_is_switched_off() {
+        let (_tmp, q) = queue();
+        let active = |q: &Queue| q.view(&Viewer::Guest(DEV.into())).you.unwrap().active;
+        assert_eq!(active(&q), None, "the game has not said yet");
+        assert_eq!(q.set_seats(Vec::new(), Vec::new()), Ok(true));
+        assert_eq!(active(&q), Some(true));
+        let off = vec![format!("phone:{DEV}")];
+        assert_eq!(q.set_seats(Vec::new(), off.clone()), Ok(true));
+        assert_eq!(q.set_seats(Vec::new(), off), Ok(false));
+        assert_eq!(active(&q), Some(false));
+        let many = vec!["phone:x".to_string(); MAX_INACTIVE + 1];
+        assert_eq!(
+            q.set_seats(Vec::new(), many).unwrap_err().code,
+            "bad_request"
+        );
     }
 
     #[test]
     fn seats_are_validated_and_not_persisted() {
         let (tmp, q) = queue();
-        let err = |seats: Vec<Seat>| q.set_seats(seats).unwrap_err().code;
+        let err = |seats: Vec<Seat>| q.set_seats(seats, Vec::new()).unwrap_err().code;
         assert_eq!(err(vec![seat(0, "phone:x")]), "bad_request");
         assert_eq!(err(vec![seat(9, "phone:x")]), "bad_request");
         assert_eq!(err(vec![seat(1, &"x".repeat(97))]), "bad_request");
@@ -1119,7 +1273,7 @@ mod tests {
             "bad_request"
         );
         let key = format!("phone:{DEV}");
-        q.set_seats(vec![seat(4, &key)]).unwrap();
+        q.set_seats(vec![seat(4, &key)], Vec::new()).unwrap();
         // The JSON shape: `player` only when known.
         let you = serde_json::to_value(q.view(&Viewer::Guest(DEV.into())).you).unwrap();
         assert_eq!(you["player"], 4);

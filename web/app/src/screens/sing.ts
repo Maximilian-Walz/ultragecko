@@ -21,7 +21,8 @@ import { Background } from "../sing/background";
 import { buildTimeline, type SongTimeline } from "../sing/chart";
 import { loadGameSong } from "../sing/game";
 import { HOLD_LOCAL_MS, HOLD_PHONE_MS, LivePitch } from "../sing/pitch-dot";
-import { createPlayers, type PlayerState } from "../sing/players";
+import { createPlayers, type PlayerState, type Singer } from "../sing/players";
+import { defaultSingers } from "../sing/singers";
 import { SingRenderer } from "../sing/renderer";
 import { micIndicator, MicPitchSource, PlayerScoring } from "../sing/scoring";
 import { skipOffer, type SkipOffer } from "../sing/skip";
@@ -87,12 +88,26 @@ export interface SingResult {
   finishedEarly: boolean;
 }
 
+/** Asks who sings, on top of the loading song (queue/join-panel.ts). */
+export interface SingerPrompt {
+  readonly el: HTMLElement;
+  /** Settles when the song may start; never when it is given up. */
+  readonly singers: Promise<Singer[]>;
+  /** The sound for the input just handled (undefined: the usual one). */
+  readonly sound: SoundName | null | undefined;
+  /** False: not used (Esc then goes back). */
+  handleInput(e: InputEvent): boolean;
+  dispose(): void;
+}
+
 export interface SingCallbacks {
+  /** The singers are known (after `askSingers`), or the song can not be played after all. */
+  onSingers?(): void;
   onFinished(result: SingResult): void;
   onQuit(): void;
 }
 
-/** Options for automation (tests) and tools; the game itself passes none. */
+/** Options for automation (tests) and tools; the game itself passes only `askSingers`. */
 export interface SingOptions {
   /** Start position (ms) instead of #START. */
   fromMs?: number;
@@ -100,13 +115,16 @@ export interface SingOptions {
   toMs?: number;
   /** Called before playback starts; returns the context time to start at (aligned start). */
   startAt?: (screen: SingScreen) => Promise<number | undefined>;
+  /** Who sings (default: `askSingers`, else `defaultSingers`). */
+  singers?: Singer[];
+  askSingers?: () => SingerPrompt;
   /** Voice per player (duets); skips the parts panel. */
   tracks?: number[];
   /** false: decode the whole audio file before starting (the perf harness compares). */
   quickStart?: boolean;
 }
 
-type State = "loading" | "parts" | "error" | "playing" | "paused" | "finished";
+type State = "joining" | "loading" | "parts" | "error" | "playing" | "paused" | "finished";
 
 /** Rolling timing statistics, shown in the HUD and read by the sync check. */
 export class PlaybackStats {
@@ -160,6 +178,7 @@ export class SingScreen implements Screen {
   /** Small "paused" chip of a quick pause (Space), when no menu is open. */
   private pauseChip: HTMLElement | null = null;
   private pauseIndex = 0;
+  private prompt: SingerPrompt | null = null;
   private partsPanel: HTMLElement | null = null;
   private partsIndex = 0;
   private partsResolve: (() => void) | null = null;
@@ -219,7 +238,7 @@ export class SingScreen implements Screen {
 
   mount(): void {
     // Interface sounds would reach the live microphones as pitch: none while the song
-    // plays. Menus before it starts (duet parts) and while paused do sound.
+    // plays. Menus before it starts (singers, duet parts) and while paused do sound.
     sfx.gate("sing", () => (this.state === "playing" ? performance.now() > this.soundGraceUntil : this.holdSounds));
     this.hud.hidden = !syncHudShown;
     this.hudTimer = window.setInterval(() => this.updateHud(), 250);
@@ -235,6 +254,7 @@ export class SingScreen implements Screen {
     clearInterval(this.watchdogTimer);
     clearInterval(this.hudTimer);
     this.abort.abort();
+    this.closePrompt();
     this.resizeObs.disconnect();
     // Drops the decoded song (and ignores a decode still running).
     this.engine.release();
@@ -247,26 +267,20 @@ export class SingScreen implements Screen {
   }
 
   private async load(): Promise<void> {
-    this.showCard(h("div", "sing-loading", h("div", "spinner"), h("p", {}, "Loading song…")));
     const t0 = performance.now();
     const lt = this.loadTimes;
     try {
+      // The song loads while players join; the lanes follow once the singers are known.
+      const singers = this.chooseSingers();
+      // Local devices of the players' mics (no-op when already open).
+      void this.mics.openAssigned();
       const song = await api.song(this.songId, this.abort.signal);
       lt.detailMs = performance.now() - t0;
       this.song = song;
       if (!song.playable || !song.media.audio?.url) throw new Error("This song cannot be played.");
       const timeline = buildTimeline(song.chart);
       this.timeline = timeline;
-      const s = settings.value;
-      this.players = createPlayers(s.slots, s.players, timeline.tracks.length, this.opts.tracks);
-      this.followLivePitch();
-      // The lanes' sprites are decoded before the lanes are drawn; the results' poses load
-      // meanwhile (start-up leaves the sprites until song select is up, theme/geckos.ts).
-      const slots = this.players.map((p) => p.slot);
-      const sprites = loadGeckos(slots, ["listening", "singing", "streak", "asleep"]);
-      void loadGeckos(slots, ["idle", "triumph", "disappointed"]);
-      // Local devices of the players' mics (no-op when already open).
-      void this.mics.openAssigned();
+      const lanes = singers.then((s) => this.setSingers(s, timeline));
       const gameSong = loadGameSong(song.txt_url, this.abort.signal);
       gameSong.then(() => (lt.chartMs = performance.now() - t0)).catch(() => {});
       // Background first so the video can buffer while the audio decodes.
@@ -279,7 +293,7 @@ export class SingScreen implements Screen {
           this.displayLeadMs = this.displayLeadMs * 0.9 + f.displayLeadMs * 0.1;
         };
       }
-      this.showCard(this.buildTitleCard(song, true));
+      if (this.state !== "joining") this.showCard(this.buildTitleCard(song, true));
       // Starts from the audio's head while the rest decodes (AudioEngine.load); the
       // song's length is known once the whole file is decoded (audioComplete).
       const fromMs = this.opts.fromMs ?? timeline.startMs;
@@ -295,9 +309,14 @@ export class SingScreen implements Screen {
       this.audioStart = audio;
       lt.audioFetchMs = audio.fetchMs;
       lt.audioDecodeMs = audio.decodeMs;
+      // From here on: players may still be joining for a while.
+      this.engine.complete.then(
+        () => this.audioComplete(t0),
+        (e) => this.fail(e),
+      );
       this.gameSong = await gameSong;
       await loadFonts();
-      await sprites;
+      await lanes;
       if (this.abort.signal.aborted) return;
       const audioEnd = this.engine.durationMs;
       this.startMs = Math.max(0, Math.min(fromMs, audioEnd - 1000));
@@ -306,10 +325,6 @@ export class SingScreen implements Screen {
       this.renderer = new SingRenderer(this.canvas, timeline, this.players, this.startMs, this.shownEndMs());
       this.resizeObs.observe(this.canvas);
       this.renderer.resize();
-      this.engine.complete.then(
-        () => this.audioComplete(t0),
-        (e) => this.fail(e),
-      );
       if (timeline.tracks.length > 1 && !this.opts.tracks) {
         this.showCard(null);
         await this.chooseParts();
@@ -323,6 +338,47 @@ export class SingScreen implements Screen {
     } catch (e) {
       this.fail(e);
     }
+  }
+
+  /** Who sings: given, else asked for (the prompt covers the screen until then), else the default. */
+  private async chooseSingers(): Promise<Singer[]> {
+    const prompt = this.opts.singers ? undefined : this.opts.askSingers?.();
+    if (prompt) {
+      this.state = "joining";
+      this.prompt = prompt;
+      this.overlay.append(prompt.el);
+      const singers = await prompt.singers;
+      this.closePrompt();
+      if (this.state === "joining") this.state = "loading";
+      this.cb.onSingers?.();
+      // Still loading: the title card, as without the prompt.
+      this.showCard(this.song && this.background ? this.buildTitleCard(this.song, true) : this.loadingCard());
+      return singers;
+    }
+    this.showCard(this.loadingCard());
+    return this.opts.singers ?? defaultSingers(this.mics);
+  }
+
+  private closePrompt(): void {
+    this.prompt?.dispose();
+    this.prompt?.el.remove();
+    this.prompt = null;
+  }
+
+  private loadingCard(): HTMLElement {
+    return h("div", "sing-loading", h("div", "spinner"), h("p", {}, "Loading song…"));
+  }
+
+  /** The singers' lanes: their pitch, and sprites decoded before the lanes are drawn. */
+  private async setSingers(singers: Singer[], timeline: SongTimeline): Promise<void> {
+    if (this.abort.signal.aborted) return;
+    this.players = createPlayers(singers, timeline.tracks.length, this.opts.tracks);
+    this.followLivePitch();
+    const slots = this.players.map((p) => p.slot);
+    // The results' poses load meanwhile (start-up leaves the sprites until song select is
+    // up, theme/geckos.ts).
+    void loadGeckos(slots, ["idle", "triumph", "disappointed"]);
+    await loadGeckos(slots, ["listening", "singing", "streak", "asleep"]);
   }
 
   /** The whole audio file is decoded: the song's real end is known now. */
@@ -347,6 +403,10 @@ export class SingScreen implements Screen {
   /** Loading or decoding failed: the error card (Esc goes back). */
   private fail(e: unknown): void {
     if (this.abort.signal.aborted || this.state === "error" || this.state === "finished") return;
+    if (this.state === "joining") {
+      this.closePrompt();
+      this.cb.onSingers?.();
+    }
     this.state = "error";
     this.engine.stop();
     this.background?.dispose();
@@ -900,6 +960,16 @@ export class SingScreen implements Screen {
     }
     const items = SingScreen.PAUSE_ITEMS.length;
     switch (this.state) {
+      case "joining":
+        if (this.prompt?.handleInput(e)) {
+          this.sound = this.prompt?.sound;
+          return true;
+        }
+        if (e.action !== "back") return false;
+        this.state = "finished";
+        this.abort.abort();
+        this.cb.onQuit();
+        return true;
       case "loading":
       case "error":
         if (e.action === "back") {

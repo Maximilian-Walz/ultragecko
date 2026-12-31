@@ -19,6 +19,7 @@
     "e2e": "tsc -p . && node e2e/smoke.mts",
     "sing-e2e": "tsc -p . && node e2e/sing-e2e.mts",
     "queue-e2e": "tsc -p . && node e2e/queue-e2e.mts",
+    "join-e2e": "tsc -p . && node e2e/join-e2e.mts",
     "library-e2e": "tsc -p . && node e2e/library-e2e.mts",
     "audio-head-e2e": "tsc -p . && node e2e/audio-head-e2e.mts",
     "package-check": "node e2e/package-check.mts",

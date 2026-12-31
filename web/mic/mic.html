@@ -17,26 +17,33 @@
       <span class="now-brand" aria-label="ultragecko"><span class="wm-ultra">ultra</span><span class="wm-gecko">gecko</span></span>
     </header>
 
+    <!-- "Sing this song?" while the game lets players join one (guest/join.ts). -->
+    <section id="join" class="join" aria-label="Sing the next song" hidden></section>
+
     <main>
       <!-- Microphone: keeps running while another tab is shown (tabs only hide sections). -->
       <section id="tab-mic" class="tab" data-tab="mic">
-        <h1>Microphone</h1>
+        <h1 class="visually-hidden">Microphone</h1>
 
-        <!-- Which player this phone is (the game's seats, via the queue view's you.player). -->
+        <!-- Which player this phone is (guest/main.ts renderSeat). -->
         <div id="seat" class="seat glass unassigned" aria-live="polite">
-          <img id="seat-gecko" class="seat-gecko" alt="" />
+          <div id="seat-geckos" class="seat-geckos"></div>
           <div class="seat-text">
             <p id="seat-player" class="seat-player" hidden></p>
-            <p id="seat-title" class="seat-title">Not assigned to a player yet.</p>
-            <p id="seat-sub" class="seat-sub">The host picks microphones under Microphones.</p>
+            <p id="seat-title" class="seat-title">You're not singing right now.</p>
+            <p id="seat-sub" class="seat-sub">Before each song this page asks who wants to sing.</p>
           </div>
+          <!-- On: a player. Off: this phone records and sends nothing (mic.ts setMicActive). -->
+          <button id="active" class="active-switch" type="button" role="switch" aria-checked="true" hidden>
+            <span id="active-label">Active</span><span class="switch" aria-hidden="true"><span class="switch-knob"></span></span>
+          </button>
         </div>
 
         <section id="setup" class="glass setup">
           <label for="name">Your name</label>
           <input id="name" maxlength="24" autocomplete="nickname" placeholder="Singer" />
           <button id="start" type="button">Start microphone</button>
-          <p class="hint">Keep this page open and the screen on while singing. You can browse songs in the other tabs meanwhile.</p>
+          <p class="hint">Keep this page open and the screen on while singing.</p>
         </section>
 
         <section id="live" class="live" hidden>
@@ -47,11 +54,11 @@
           <button id="resume" type="button" hidden>Tap to resume audio</button>
         </section>
 
-        <dl class="status glass">
-          <dt>Connection</dt><dd id="conn">not connected</dd>
-          <dt>Mic id</dt><dd id="micid">–</dd>
-          <dt>RTT</dt><dd id="rtt">–</dd>
-          <dt>Sample rate</dt><dd id="rate">–</dd>
+        <dl class="status">
+          <div><dt class="visually-hidden">Connection</dt><dd id="conn">not connected</dd></div>
+          <div><dt>Mic id</dt><dd id="micid">–</dd></div>
+          <div><dt>RTT</dt><dd id="rtt">–</dd></div>
+          <div><dt>Rate</dt><dd id="rate">–</dd></div>
         </dl>
         <p id="error" class="error" hidden></p>
       </section>

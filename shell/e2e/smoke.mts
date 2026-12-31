@@ -45,7 +45,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync,
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { holdKey } from "./hold-scroll.mts";
-import { check, closeApp, failureCount, gameLaunch, gameWindow, library as chooseLibrary, opt, ROOT, sleep, waitFor, waitOrFail } from "./lib.mts";
+import { check, closeApp, failureCount, gameLaunch, gameWindow, library as chooseLibrary, opt, ROOT, setSingers, sleep, waitFor, waitOrFail } from "./lib.mts";
 
 const { dir: library, demo } = chooseLibrary();
 const shots = path.resolve(opt("shots", path.join(ROOT, "testdata/generated/e2e-shots"))!);
@@ -672,6 +672,14 @@ const LEAK_PROBE = `(() => {
   w.__leaks = () => ({ tracks: tracks.filter((t) => t.readyState === 'live').length, contexts: ctxs.filter((c) => c.state !== 'closed').length,
     pitchNodes: w.ugPitch ? w.ugPitch.liveNodes() : -1 });
 })()`;
+/** Exactly this mic is a player, and sings every song (nobody is asked before one). */
+async function onlySinger(page: Page, key: string): Promise<void> {
+  await page.evaluate(`(() => { const s = window.ugSettings; const key = ${JSON.stringify(key)};
+    for (const [k, m] of Object.entries(s.value.mics)) if (m.player && k !== key) s.setPlayer(k, m.label, false);
+    s.setPlayer(key, window.ugMics().info(key)?.label ?? key, true);
+    s.setAlways(key, s.mic(key).label, true); })()`);
+}
+
 type Leaks = { tracks: number; contexts: number; pitchNodes: number };
 
 /**
@@ -698,7 +706,7 @@ async function leakChecks(page: Page): Promise<void> {
   // One player, on the first input.
   await visit();
   if (!check(!!key, "an input to assign", key)) return;
-  await page.evaluate(`(() => { window.ugSettings.update({ players: 1 }); [0, 1, 2, 3].forEach((i) => window.ugSettings.updateSlot(i, { mic: i === 0 ? ${JSON.stringify(key)} : null })); })()`);
+  await onlySinger(page, key!);
   const during = await visit();
   // Settled: only the assigned input is open, with its worklets.
   const base = await waitOrFail<Leaks>(page, "(() => { const l = window.__leaks(); return l.tracks === 1 && l.pitchNodes >= 1 && l.pitchNodes <= 2 ? l : null; })()",
@@ -779,9 +787,8 @@ async function longDeviceList(appHandle: ElectronApplication, page: Page): Promi
   await page.evaluate("location.reload()").catch(() => {});
   await sleep(1000);
   await waitOrFail(page, `(${countText} || '').match(/songs?$/)`, "the song list after a reload", 30_000);
-  // No warning on any card ("shared", "not connected"): an unwarned card's mic line is
-  // empty until the first meter frame, the case that once cut off the list's last row.
-  await page.evaluate("[0, 1, 2, 3].forEach((i) => window.ugSettings.updateSlot(i, { mic: null }))");
+  // No players: nothing keeps a hidden input in the list.
+  await page.evaluate("for (const [k, m] of Object.entries(window.ugSettings.value.mics)) window.ugSettings.setPlayer(k, m.label, false)");
   await page.evaluate("window.ugApp.micSetup(() => window.ugApp.show(window.ugApp.select))");
   await waitOrFail(page, `${screenName} === 'mics' && document.querySelectorAll('.mic-row').length > 3`, "the mic setup with the mocked devices", 10_000);
   await sleep(2500);
@@ -817,13 +824,6 @@ async function longDeviceList(appHandle: ElectronApplication, page: Page): Promi
   const v2 = (await page.evaluate(MIC_ROW_VISIBLE)) as RowVisible;
   check(v2.ok && v2.last, "expanded: ↓ to the end shows the last input row completely", v2);
   await shot(page, "03i-mics-long-list");
-  // Four players (taller cards, a shorter list): the end is still completely visible.
-  for (let k = 0; k < 80; k++) await page.keyboard.press("ArrowUp");
-  for (let k = 0; k < 3; k++) await page.keyboard.press("ArrowRight");
-  for (let k = 0; k < 80; k++) await page.keyboard.press("ArrowDown");
-  await sleep(1000);
-  const v3 = (await page.evaluate(MIC_ROW_VISIBLE)) as RowVisible;
-  check(v3.ok && v3.last, "4 players, expanded: the last input row is completely visible", v3);
   // Mouse wheel to the end: the list ends with the last row clear of the fade.
   await page.mouse.move(...(await page.evaluate("(() => { const r = document.querySelector('.mics-list').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")) as [number, number]);
   await page.mouse.wheel(0, -4000);
@@ -861,6 +861,15 @@ async function main(): Promise<void> {
       if (m.type() === "error") console.log(`      [page error] ${m.text()}`);
     });
     page.on("pageerror", (e) => check(false, "no page exception", e.message));
+
+    // First start: every input is inactive, so the game opens on the microphones.
+    await waitOrFail(page, `${screenName} === 'mics'`, "the microphones at the first start", 20_000);
+    const firstMic = await waitFor<string>(page, "window.ugMics().list().find((m) => m.connected && m.kind === 'local')?.key", 15_000);
+    check((await page.evaluate("window.ugMics().players().length")) === 0, "first start: opens Microphones & players, no input is active", firstMic);
+    await shot(page, "00-first-start-mics");
+    await page.keyboard.press("Escape");
+    await waitOrFail(page, `${screenName} === 'select'`, "song select after the microphones", 5000);
+    await onlySinger(page, firstMic!);
 
     // Song select.
     // The scan runs in the background: wait until the list shows every indexed song.
@@ -1035,75 +1044,82 @@ async function main(): Promise<void> {
     // Keyboard-only walk through the mic setup: every control reachable with ↑↓, operable
     // with ←→ / typing, focus always visible, no wrapping.
     const focusInfo = `(() => { const els = [...document.querySelectorAll('.mics .focused')]; const f = els[0]; if (!f) return { n: 0 };
-      const r = f.getBoundingClientRect(); const card = f.closest('.player-card');
+      const r = f.getBoundingClientRect();
       return { n: els.length, cls: f.className.split(' ')[0], label: (f.querySelector('.mic-field-label')?.textContent ?? f.querySelector('strong')?.textContent ?? '').trim(),
-        card: card ? [...document.querySelectorAll('.player-card')].indexOf(card) : -1, key: window.ugApp.current.focusKey,
-        visible: r.top >= 0 && r.bottom <= innerHeight && r.width > 0, hint: document.querySelector('.mics .key-hint')?.textContent }; })()`;
-    type Focus = { n: number; cls: string; label: string; card: number; key: string | null; visible: boolean; hint: string };
-    const slot = (i: number) => page.evaluate(`window.ugSettings.value.slots[${i}]`) as Promise<{ name: string; mic: string | null; difficulty: string }>;
-    const steps: [string, Focus, boolean][] = [];
+        key: window.ugApp.current.focusKey, visible: r.top >= 0 && r.bottom <= innerHeight && r.width > 0, hint: document.querySelector('.mics .key-hint')?.textContent }; })()`;
+    type Focus = { n: number; cls: string; label: string; key: string | null; visible: boolean; hint: string };
+    type Mic = { player: boolean; place: number | null; name: string; difficulty: string; offsetMs: number };
+    const mic = (key: string) => page.evaluate(`window.ugSettings.mic(${JSON.stringify(key)})`) as Promise<Mic>;
     const step = async (keys: string[], expect: (f: Focus) => boolean, what: string, shotName?: string) => {
       for (const k of keys) await page.keyboard.press(k);
       await sleep(250);
       const f = (await page.evaluate(focusInfo)) as Focus;
-      const ok = f.n === 1 && f.visible && expect(f);
-      steps.push([what, f, ok]);
-      check(ok, `mic setup by keyboard: ${what}`, f);
+      check(f.n === 1 && f.visible && expect(f), `mic setup by keyboard: ${what}`, f);
       if (shotName) await shot(page, shotName);
       return f;
     };
-    await step([], (f) => f.label === "Players" && /Number of players/.test(f.hint), "starts on Players, hint names the keys", "03c-mics-nav-players");
-    await step(["ArrowRight"], (f) => f.label === "Players", "→ adds a player");
-    check((await page.evaluate("window.ugSettings.value.players")) === 2, "→ on Players sets 2 players");
-    await step(["ArrowDown"], (f) => f.label === "Name" && f.card === 0 && /Type the name/.test(f.hint), "↓ goes to player 1's name", "03d-mics-nav-name");
+    const keyOf = (f: Focus) => (JSON.parse(f.key!) as { key: string }).key;
+    await step([], (f) => f.cls === "mic-action" && /Start calibration/.test(f.hint), "starts on Calibrate latency", "03d-mics-nav-calibrate");
+    const f0 = await step(["ArrowDown"], (f) => f.label === "Active" && /Active on \/ off/.test(f.hint), "↓ goes to the first mic's Active switch");
+    const m0 = keyOf(f0);
+    check((await mic(m0)).player, "players' inputs come first in the list", m0);
+    await step(["Tab"], (f) => f.label === "Name" && keyOf(f) === m0 && /Type the name/.test(f.hint) && /Tab/.test(f.hint), "Tab goes to its name", "03e-mics-nav-name");
     for (let k = 0; k < 10; k++) await page.keyboard.press("Backspace");
     await page.keyboard.type("Ann", { delay: 20 });
-    await step(["ArrowRight"], (f) => f.label === "Name" && f.card === 0, "→ on a name does nothing (no value to change)");
-    await step(["Tab"], (f) => f.label === "Name" && f.card === 1 && /Tab/.test(f.hint), "Tab goes to player 2's name; the hint names Tab");
-    for (let k = 0; k < 10; k++) await page.keyboard.press("Backspace");
-    await page.keyboard.type("Bo", { delay: 20 });
-    check((await slot(0)).name === "Ann" && (await slot(1)).name === "Bo", "typing edits the focused player's name", [(await slot(0)).name, (await slot(1)).name]);
-    const mic0 = (await slot(1)).mic;
-    await step(["ArrowDown"], (f) => f.label === "Microphone" && f.card === 1 && /Choose microphone/.test(f.hint), "↓ goes to player 2's microphone", "03e-mics-nav-mic");
-    await step(["Shift+Tab"], (f) => f.label === "Microphone" && f.card === 0, "Shift+Tab: player 1's microphone (same field)");
-    await step(["Shift+Tab"], (f) => f.label === "Microphone" && f.card === 1, "Shift+Tab wraps to player 2");
-    await step(["ArrowRight"], (f) => f.label === "Microphone" && f.card === 1, "→ chooses another microphone");
-    check((await slot(1)).mic !== mic0, "→ on Microphone changes player 2's mic", { before: mic0, after: (await slot(1)).mic });
-    await step(["ArrowDown"], (f) => f.label === "Difficulty" && f.card === 1, "↓ goes to player 2's difficulty");
-    const diffNote = (await page.evaluate("document.querySelector('.mics .mic-field.focused .mic-field-note')?.textContent")) as string;
-    check(diffNote === "Up to 1 semitone off still counts", "Difficulty says what it means (Medium: up to 1 semitone off)", diffNote);
-    await step(["ArrowLeft"], (f) => f.label === "Difficulty" && f.card === 1, "← changes the difficulty");
-    check((await slot(1)).difficulty === "easy", "← on Difficulty: Medium -> Easy", (await slot(1)).difficulty);
-    await step(["ArrowUp", "ArrowUp"], (f) => f.label === "Name" && f.card === 1, "↑↑ back to the same player's name (column kept)");
-    await step(["ArrowDown", "ArrowDown", "ArrowDown"], (f) => f.cls === "mic-action" && /Start calibration/.test(f.hint), "↓ past the cards reaches Calibrate latency", "03f-mics-nav-calibrate");
-    // From anywhere, Tab goes back into the player cards.
-    await step(["Tab"], (f) => f.label === "Difficulty" && f.card === 0, "Tab from Calibrate goes to the next player's card (same field as last time)");
-    await step(["ArrowDown"], (f) => f.cls === "mic-action", "back down to Calibrate latency");
-    const firstIn = await step(["ArrowDown"], (f) => f.cls === "mic-value" && /^(Channel|Latency)$/.test(f.label), "↓ reaches the first input (one row per device)");
-    if (firstIn.label === "Channel") {
-      const dev = JSON.parse(firstIn.key!).device as string;
-      await step(["ArrowRight"], (f) => f.label === "Channel", "→ on Channel: Right");
-      check((await page.evaluate(`window.ugSettings.value.micChannels[${JSON.stringify(dev)}]`)) === "R", "the input's channel is now Right");
-      await step(["ArrowLeft"], (f) => f.label === "Channel", "← back to Left");
-      await step(["ArrowDown"], (f) => f.label === "Latency", "↓ from Channel to the same input's Latency");
-    }
-    const k0 = JSON.parse((await page.evaluate("window.ugApp.current.focusKey")) as string).key as string;
+    await step(["ArrowRight"], (f) => f.label === "Name", "→ on a name does nothing (no value to change)");
+    check((await mic(m0)).name === "Ann", "typing edits the player's name", (await mic(m0)).name);
+    await step(["Enter"], (f) => f.label === "Difficulty" && keyOf(f) === m0, "Enter finishes the name: on to the difficulty");
+    await step(["ArrowLeft"], (f) => f.label === "Difficulty", "← changes the difficulty");
+    check((await mic(m0)).difficulty === "easy", "← on Difficulty: Medium -> Easy", (await mic(m0)).difficulty);
+    checkDenied(
+      await soundsOf(page, async () => {
+        await page.keyboard.press("ArrowLeft");
+        await sleep(250);
+      }),
+      "← on Difficulty at Easy",
+    );
+    const helpText = (await page.evaluate("document.querySelector('.mics-help-card')?.textContent")) as string;
+    check(/Up to 2 semitones off still counts/.test(helpText), "the help says what the difficulty means", helpText);
+    await step(["Shift+Tab", "Shift+Tab"], (f) => f.label === "Active" && keyOf(f) === m0, "Shift+Tab goes back field by field");
+    await step(["ArrowDown"], (f) => f.label === "Channel", "↓ goes to the input's own values");
+    const dev = (JSON.parse((await page.evaluate("window.ugApp.current.focusKey")) as string) as { device: string }).device;
+    await step(["ArrowRight"], (f) => f.label === "Channel", "→ on Channel: Right");
+    const right = m0.replace(/#L$/, "#R");
+    check(
+      (await page.evaluate(`window.ugSettings.value.micChannels[${JSON.stringify(dev)}]`)) === "R" && (await mic(right)).player && (await mic(right)).name === "Ann" && !(await mic(m0)).player,
+      "the input's channel is now Right, and its player moved along",
+    );
+    await step(["ArrowLeft"], (f) => f.label === "Channel", "← back to Left");
+    check((await mic(m0)).player && (await mic(m0)).name === "Ann" && !(await mic(right)).player, "the player is back on the left channel");
+    await step(["Tab"], (f) => f.label === "Latency", "Tab goes to the input's latency");
     await step(["ArrowRight"], (f) => f.label === "Latency", "→ on Latency changes it", "03g-mics-nav-latency");
-    check((await page.evaluate(`window.ugSettings.mic(${JSON.stringify(k0)}).offsetMs`)) === 5, "→ adds 5 ms latency to the focused input");
+    check((await mic(m0)).offsetMs === 5, "→ adds 5 ms latency to the focused input");
+    const f1 = await step(["ArrowDown"], (f) => f.label === "Active", "↓ goes to the next input's mic");
+    const m1 = keyOf(f1);
+    check(!(await mic(m1)).player, "an input is inactive until it is switched on", m1);
+    await step(["Space"], (f) => f.label === "Active" && keyOf(f) === m1, "Space switches it on (it stays focused)");
+    check((await mic(m1)).player && (await mic(m1)).name === "Player 1", "the new player has a name", await mic(m1));
+    checkDenied(
+      await soundsOf(page, async () => {
+        await page.keyboard.press("ArrowRight");
+        await sleep(250);
+      }),
+      "→ on a switch that is on",
+    );
+    await step(["Tab", "Tab", "Tab"], (f) => f.label === "Always sings" && keyOf(f) === m1, "Tab to Always sings");
+    await step(["Enter"], (f) => f.label === "Always sings", "Enter switches it on");
+    check((await mic(m0)).place === 0 && (await mic(m1)).place === 1, "it sings every song as the next free gecko", [(await mic(m0)).place, (await mic(m1)).place]);
+    await shot(page, "03f-mics-always-sings");
+    await page.click(`.mic-line[data-mic=${JSON.stringify(m1)}] .toggle.always`);
+    check((await mic(m1)).place === null && (await mic(m1)).player, "one click switches it off again");
     const last = await step(Array(20).fill("ArrowDown"), (f) => f.cls === "mic-value" || f.cls === "mic-showall", "↓ to the last input (scrolled into view)", "03h-mics-nav-last");
     await sleep(800);
     const lastVis = (await page.evaluate(MIC_ROW_VISIBLE)) as RowVisible;
     check(lastVis.ok && lastVis.last, "the last input row is completely visible (list at its end, clear of the fade)", lastVis);
     await step(["ArrowDown"], (f) => f.key === last.key, "↓ on the last input stays there (no wrap)");
-    await step(Array(30).fill("ArrowUp"), (f) => f.label === "Players", "↑ all the way back to Players (no wrap)");
-    await step(["ArrowUp"], (f) => f.label === "Players", "↑ on Players stays there");
-    await step(["ArrowLeft"], (f) => f.label === "Players", "← back to 1 player");
-    check((await page.evaluate("window.ugSettings.value.players")) === 1, "← on Players sets 1 player");
-    const minPlayers = await soundsOf(page, async () => {
-      await page.keyboard.press("ArrowLeft");
-      await sleep(250);
-    });
-    checkDenied(minPlayers, "← on Players at 1", { players: await page.evaluate("window.ugSettings.value.players") });
+    await step(Array(30).fill("ArrowUp"), (f) => f.cls === "mic-action", "↑ all the way back to Calibrate (no wrap)");
+    await step(["ArrowUp"], (f) => f.cls === "mic-action", "↑ on Calibrate stays there");
+    await onlySinger(page, m0);
     await page.keyboard.press("Escape");
     await sleep(500);
     check((await page.evaluate(screenName)) === "select", "back to song select");
@@ -1330,10 +1346,11 @@ async function main(): Promise<void> {
 
     // Multi-lane layouts (no microphones: lanes only show the target notes).
     for (const [players, song] of [[2, DUET], [4, SONG]] as const) {
-      await page.evaluate(`fetch('/api/v1/settings').then(r => r.json()).then(s => fetch('/api/v1/settings', {method: 'PUT', body: JSON.stringify({...s, players: ${players}, avOffsetMs: 0})}))`);
+      await page.evaluate("fetch('/api/v1/settings').then(r => r.json()).then(s => fetch('/api/v1/settings', {method: 'PUT', body: JSON.stringify({...s, avOffsetMs: 0})}))");
       await page.evaluate("location.reload()").catch(() => {});
       await sleep(1000);
       await waitFor<string>(page, `(${countText} || '').match(/songs?$/) && ${countText}`, 30_000);
+      await setSingers(page, Array.from({ length: players }, (_, i) => [`Player ${i + 1}`, null, "medium"] as const));
       await search(page, song);
       await page.keyboard.press("Enter");
       // Duets first ask who sings which part (default: alternating); Enter starts.

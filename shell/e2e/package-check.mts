@@ -20,7 +20,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:f
 import https from "node:https";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { check, closeApp, failureCount, gameLaunch, gameWindow, library, opt, SHELL_DIR, sleep, waitFor } from "./lib.mts";
+import { check, closeApp, failureCount, gameLaunch, gameWindow, library, opt, seedPlayer, SHELL_DIR, sleep, waitFor } from "./lib.mts";
 
 const appPath = opt("app");
 if (!appPath) {
@@ -60,6 +60,7 @@ if (size) console.log(`${path.basename(app)}: ${(size / 1024 / 1024).toFixed(1)}
 const nextToApp = path.dirname(app);
 const before = listing(nextToApp);
 const dataDir = mkdtempSync(path.join(tmpdir(), "ug-package-check-"));
+seedPlayer(dataDir);
 
 const t0 = performance.now();
 const handle = await electron.launch({

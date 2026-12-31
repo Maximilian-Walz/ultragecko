@@ -3,7 +3,7 @@
  * Server-Sent Events plus the host's commands. The server owns the queue (it survives a
  * reload of this UI and a server restart); this keeps the latest view.
  */
-import type { LaneReport, QueueConfig, QueueEntry, QueueView, SeatReport } from "@ultragecko/pitch/queue.ts";
+import type { LaneReport, LineupPlayer, QueueConfig, QueueEntry, QueueView, SeatReport } from "@ultragecko/pitch/queue.ts";
 
 export class QueueApiError extends Error {
   constructor(
@@ -129,8 +129,22 @@ export class QueueClient {
     return call("PUT", "/playing/lanes", { lanes }).then(() => {});
   }
   /** The players and their microphones, so phones know which player they are. */
-  seats(seats: SeatReport[]): Promise<void> {
-    return call("PUT", "/seats", { seats }).then(() => {});
+  /** `inactive`: mic keys of the phones that are switched off. */
+  seats(seats: SeatReport[], inactive: string[]): Promise<void> {
+    return call("PUT", "/seats", { seats, inactive }).then(() => {});
+  }
+  /** Lets `players` join the song; who joined it already (on the results screen) stays in. */
+  openLineup(songId: string, entryId: number | undefined, players: LineupPlayer[]): Promise<void> {
+    return this.apply("PUT", "/lineup", { song_id: songId, entry_id: entryId ?? null, players });
+  }
+  lineupPlayers(players: LineupPlayer[]): Promise<void> {
+    return this.apply("PUT", "/lineup/players", { players });
+  }
+  closeLineup(): Promise<void> {
+    return this.apply("DELETE", "/lineup");
+  }
+  join(lineupId: number, micKey: string, join: boolean): Promise<void> {
+    return this.apply("POST", "/lineup/singers", { lineup_id: lineupId, mic_key: micKey, join });
   }
   config(cfg: QueueConfig): Promise<void> {
     return call("PUT", "/config", cfg).then(() => {});

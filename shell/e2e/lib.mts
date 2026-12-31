@@ -7,7 +7,7 @@
  */
 import type { BrowserContext, ElectronApplication, Page } from "playwright-core";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -171,6 +171,62 @@ export async function gameWindow(app: ElectronApplication, timeoutMs = 60_000): 
   }
   await page.waitForLoadState("domcontentloaded");
   return page;
+}
+
+/** The first input of Chromium's fake microphones (`--use-fake-device-for-media-stream`). */
+export const FAKE_MIC = "local:Fake Default Audio Input#L";
+
+/**
+ * Settings with one player in a fresh data dir: without any the game starts on the
+ * microphones (smoke.mts checks that), the suites start on song select. Existing settings
+ * are left alone.
+ */
+export function seedPlayer(dataDir: string): void {
+  mkdirSync(dataDir, { recursive: true });
+  const file = path.join(dataDir, "settings.json");
+  if (existsSync(file)) return;
+  const mic = { player: true, place: null, name: "Player 1", difficulty: "medium", label: "Fake Default Audio Input · Left", offsetMs: 0, calibration: null };
+  writeFileSync(file, JSON.stringify({ version: 2, mics: { [FAKE_MIC]: mic } }));
+}
+
+/** [name, mic key (null: an unscored lane), difficulty] */
+export type TestSinger = readonly [name: string, mic: string | null, difficulty: string];
+
+/**
+ * Every song started from now on (until a reload) is sung by exactly these singers and
+ * nobody is asked. Unlike the game's own singers, several may share a mic or have none.
+ * (Evaluated as text: soak.mts has no Playwright page, only something that takes that.)
+ */
+export async function setSingers(page: { evaluate(js: string): Promise<unknown> }, singers: readonly TestSinger[]): Promise<void> {
+  const inPage = async (list: readonly TestSinger[]) => {
+    type Sing = (id: string, opts?: object, ...rest: unknown[]) => unknown;
+    const w = window as unknown as {
+      ugSettings: {
+        value: { mics: Record<string, { player: boolean; label: string }> };
+        setPlayer(key: string, label: string, player: boolean): void;
+        updateMic(key: string, label: string, patch: object): void;
+      };
+      ugMics(): { info(key: string): { label: string } | undefined; openAssigned(): Promise<void> };
+      ugApp: { sing: Sing };
+      __sing?: Sing;
+    };
+    // Only their inputs are open, as in the game (without any mic, the players stay as they
+    // are: with none the game would start on the microphones after a reload).
+    for (const [key, m] of Object.entries(w.ugSettings.value.mics)) {
+      if (list.some((s) => s[1]) && m.player && !list.some((s) => s[1] === key)) w.ugSettings.setPlayer(key, m.label, false);
+    }
+    for (const [name, key, difficulty] of list) {
+      if (!key) continue;
+      const label = w.ugMics().info(key)?.label ?? key;
+      w.ugSettings.setPlayer(key, label, true);
+      w.ugSettings.updateMic(key, label, { name, difficulty });
+    }
+    const singers = list.map(([name, key, difficulty], slot) => ({ slot, key, name, difficulty }));
+    const sing = (w.__sing ??= w.ugApp.sing.bind(w.ugApp));
+    w.ugApp.sing = (id, opts = {}, ...rest) => sing(id, { singers, ...opts }, ...rest);
+    await w.ugMics().openAssigned();
+  };
+  await page.evaluate(`(${inPage})(${JSON.stringify(singers)})`);
 }
 
 /**

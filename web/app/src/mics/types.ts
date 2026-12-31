@@ -4,6 +4,8 @@
  * phones connected through the server. See docs/mic-timing.md for the clock model.
  */
 
+import type { Difficulty } from "../settings";
+
 export type MicKind = "local" | "phone";
 
 /**
@@ -38,6 +40,19 @@ export interface MicInfo {
   channel?: "mono" | "L" | "R";
   /** Local inputs that are not microphones (PulseAudio/PipeWire "Monitor of …" loopbacks). */
   monitor?: boolean;
+}
+
+/** A player: a microphone somebody sings with (settings.ts `MicSettings.player`). */
+export interface Player {
+  /** The mic's key. */
+  key: string;
+  kind: MicKind;
+  /** The name given in the mic setup, or the phone's. */
+  name: string;
+  difficulty: Difficulty;
+  connected: boolean;
+  /** Sings every song, as this gecko (0-based); null: joins songs. */
+  place: number | null;
 }
 
 /** Live state for meters and indicators. */

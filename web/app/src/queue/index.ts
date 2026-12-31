@@ -2,8 +2,7 @@
  * The party song queue in the game UI. Self-contained: main.ts installs it and calls the
  * three song hooks; everything else (song select card and keys, queue manager, results
  * hand-off, live lane scores for the phones, pushing the queue settings and the seats
- * (which phone is which player) to the server)
- * happens here.
+ * (which phone is which player, which are switched off) to the server) happens here.
  *
  * Keys (Ctrl+letter, see input.ts): Ctrl+A adds the focused song, Ctrl+N sings the next
  * queued song (song select and results), Ctrl+L opens the queue list.
@@ -13,24 +12,29 @@ import { shownTitle, type LaneReport, type QueueConfig, type QueueEntry, type Se
 import type { SongSummary } from "../api";
 import type { InputEvent } from "../input";
 import { addInputLayer, type Screen } from "../screens/screen";
-import { SingScreen } from "../screens/sing";
+import { SingScreen, type SingerPrompt } from "../screens/sing";
+import { mics } from "../mics/manager";
 import { settings } from "../settings";
+import { knownSingers } from "../sing/singers";
 import { refuse } from "../theme/ui-sounds";
 import { QueueApiError, QueueClient } from "./client";
 import { Handoff } from "./handoff";
 import { QueueIndicator, QueueManager } from "./indicator";
+import { JoinPanel } from "./join-panel";
 import "./queue.css";
 
 /** What the queue needs from the app. */
 export interface QueueApp {
   readonly current: Screen | null;
   readonly select: Screen & { focused(): SongSummary | null };
-  /** Starts singing a queued song. */
-  singQueued(entry: QueueEntry): void;
+  /** Starts singing a queued song (`auto`: after the results screen's countdown). */
+  singQueued(entry: QueueEntry, auto?: boolean): void;
 }
 
 export const queue = new QueueClient();
 let installed: QueueApp | null = null;
+/** Switched-off phones the server takes (crates/server/src/queue/mod.rs `MAX_INACTIVE`). */
+const MAX_INACTIVE = 256;
 let lastLanes = "";
 let lastSeats: string | null = null;
 let seatsTimer: number | undefined;
@@ -104,6 +108,7 @@ export function installQueue(app: QueueApp): void {
     const cur = app.current;
     if (!(cur instanceof SingScreen) || !queue.view?.now_playing) return;
     const lanes: LaneReport[] = cur.players.map((p) => ({
+      player: p.slot + 1,
       name: p.name,
       color: p.color,
       score: p.score === null ? null : Math.round(p.score),
@@ -132,18 +137,21 @@ function syncConfig(): void {
   void queue.config(want).catch((e: unknown) => console.error("queue config", e));
 }
 
-/** Tells the server which player sings with which phone ("You are the blue gecko"). */
+/**
+ * Tells the phones, through the server, which player they are ("You are the blue gecko") and
+ * whether they are switched on. From the settings, not from who is connected: a phone that
+ * comes back must not hear that it is on when it was switched off.
+ */
 function pushSeats(): void {
-  const s = settings.value;
-  const seats: SeatReport[] = [];
-  s.slots.slice(0, s.players).forEach((slot, i) => {
-    if (slot.mic?.startsWith("phone:")) seats.push({ player: i + 1, mic_key: slot.mic });
-  });
-  const key = JSON.stringify(seats);
+  const phones = Object.entries(settings.value.mics).filter(([key]) => key.startsWith("phone:"));
+  // Only who sings every song has a gecko before a song: the others get one when they join.
+  const seats: SeatReport[] = phones.flatMap(([key, m]) => (m.place !== null ? [{ player: m.place + 1, mic_key: key }] : []));
+  const inactive = phones.flatMap(([key, m]) => (m.player ? [] : [key])).slice(-MAX_INACTIVE);
+  const key = JSON.stringify([seats, inactive]);
   if (key === lastSeats) return;
   lastSeats = key;
   // On failure, forget it so the next settings change (or reload) tries again.
-  void queue.seats(seats).catch(() => {
+  void queue.seats(seats, inactive).catch(() => {
     if (lastSeats === key) lastSeats = null;
   });
 }
@@ -176,6 +184,15 @@ async function addFocused(song: SongSummary | null, indicator: QueueIndicator): 
 // --- hooks called by main.ts -------------------------------------------------------------
 
 /**
+ * The opt-in overlay for a song; undefined when nobody is asked: only players who sing every song could, or no
+ * player is connected (or the queue is not in use, as in tools).
+ */
+export function queueSingerPrompt(songId: string, entryId: number | undefined, auto: boolean): (() => SingerPrompt) | undefined {
+  if (!installed || knownSingers(mics())) return undefined;
+  return () => new JoinPanel(queue, mics(), songId, entryId, auto);
+}
+
+/**
  * A song starts singing (`entryId`: it was started from the queue). The client sends its
  * commands one at a time, in order, so a quick quit (Esc while loading) can never reach the
  * server before this start and leave a stale "now playing" on the phones.
@@ -183,7 +200,11 @@ async function addFocused(song: SongSummary | null, indicator: QueueIndicator): 
 export function queueSongStarted(songId: string, entryId?: number): void {
   if (!installed) return;
   lastLanes = "";
-  void queue.playing(songId, entryId).catch((e: unknown) => console.error("queue", e));
+  void queue
+    .playing(songId, entryId)
+    // Its guest took it out of the queue while the singers were joining.
+    .catch((e: unknown) => (e instanceof QueueApiError && e.status === 404 && entryId !== undefined ? queue.playing(songId) : Promise.reject(e)))
+    .catch((e: unknown) => console.error("queue", e));
 }
 
 /** The song ended: finished, finished early or quit (sent after the start, see above). */
@@ -196,5 +217,5 @@ export function queueSongEnded(): void {
 export function queueHandoff(results: Screen): void {
   const app = installed;
   if (!app || !enabled()) return;
-  new Handoff(queue, settings.value.queueAutoAdvance, (e) => app.singQueued(e)).attach(results);
+  new Handoff(queue, settings.value.queueAutoAdvance, (e, auto) => app.singQueued(e, auto)).attach(results);
 }

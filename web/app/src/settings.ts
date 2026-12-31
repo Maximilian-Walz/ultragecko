@@ -34,13 +34,8 @@ const SOUNDS: SoundLevel[] = ["off", "subtle", "normal"];
 export type MicChannels = "L" | "R" | "both";
 const CHANNELS: MicChannels[] = ["L", "R", "both"];
 
-/** One of the four player slots: who sings with which microphone. */
-export interface PlayerSlot {
-  name: string;
-  /** Mic key (see mics/types.ts), or null: this player is not scored. */
-  mic: string | null;
-  difficulty: Difficulty;
-}
+/** Singers of one song at most (the four geckos). */
+export const MAX_SINGERS = 4;
 
 /** Result of the last automatic latency calibration of a mic. */
 export interface CalibrationRecord {
@@ -54,9 +49,20 @@ export interface CalibrationRecord {
 
 /**
  * Remembered per microphone (keyed by its stable mic key: a local device's name and
- * channel, or a phone's device id), so a returning device gets its latency back.
+ * channel, or a phone's device id), so a returning device gets its latency back. A player
+ * is a microphone: there is no other list of players.
  */
 export interface MicSettings {
+  /** "Active": this mic is a player. Phones are unless switched off, inputs once switched on. */
+  player: boolean;
+  /**
+   * "Always sings": this player sings every song, as this gecko (0–3), without being asked;
+   * null: joins songs. Only players have one, and never the same.
+   */
+  place: number | null;
+  /** The player's name (local inputs; a phone's player has the name entered on the phone). */
+  name: string;
+  difficulty: Difficulty;
   /** Last seen name, for display while the mic is absent. */
   label: string;
   /** Latency offset (ms) subtracted from this mic's frame times before scoring. */
@@ -65,14 +71,12 @@ export interface MicSettings {
 }
 
 export interface Settings {
-  version: 1;
+  version: 2;
   /**
    * Display latency compensation (ms). Visuals (notes, lyrics, video) are drawn for
    * `audio time + avOffsetMs`, so a TV that shows pictures late needs a positive value.
    */
   avOffsetMs: number;
-  /** Player lanes on the sing screen (1–4); set on the Microphones & players screen. */
-  players: number;
   /** Song preview volume in song select (0–1). */
   previewVolume: number;
   /** Song select preview muted (Ctrl+M / toolbar); nothing is fetched while muted. */
@@ -84,13 +88,9 @@ export interface Settings {
   evenVolume: boolean;
   /** A small dot on each lane's playhead at the pitch sung right now (sing/pitch-dot.ts). */
   pitchDot: boolean;
-  /** Always four slots; the first `players` are in the game. */
-  slots: PlayerSlot[];
   mics: Record<string, MicSettings>;
   /** Per stereo input device (by its display name): which channels are mics (mic setup). */
   micChannels: Record<string, MicChannels>;
-  /** Set once the mic setup was saved (or a default mic was picked automatically). */
-  micsConfigured: boolean;
   /** Party song queue (guests add songs from their phones; see queue/). */
   queueEnabled: boolean;
   /** After the results screen, start the next queued song after a short countdown. */
@@ -109,17 +109,14 @@ export interface Settings {
 }
 
 export const defaults: Settings = {
-  version: 1,
+  version: 2,
   avOffsetMs: 0,
-  players: 1,
   previewVolume: 0.7,
   previewMuted: false,
   evenVolume: true,
   pitchDot: true,
-  slots: [1, 2, 3, 4].map((n) => ({ name: `Player ${n}`, mic: null, difficulty: "medium" as Difficulty })),
   mics: {},
   micChannels: {},
-  micsConfigured: false,
   queueEnabled: true,
   queueAutoAdvance: true,
   queueMaxPerGuest: 3,
@@ -138,28 +135,33 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const oneOf = <T extends string>(v: unknown, list: T[], d: T): T => (list.includes(v as T) ? (v as T) : d);
 const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : d);
 
-function sanitizeSlots(raw: unknown): PlayerSlot[] {
-  const list = Array.isArray(raw) ? raw : [];
-  return defaults.slots.map((d, i) => {
-    const r = (list[i] ?? {}) as Record<string, unknown>;
-    // Empty names are allowed while typing; screens show "Player N" for them.
-    const name = typeof r.name === "string" ? r.name.slice(0, NAME_MAX) : d.name;
-    return {
-      name,
-      mic: typeof r.mic === "string" && r.mic ? r.mic : null,
-      difficulty: DIFFICULTIES.includes(r.difficulty as Difficulty) ? (r.difficulty as Difficulty) : d.difficulty,
-    };
-  });
+/** Phones are players as soon as they connect; inputs of this computer are chosen. */
+export function isPhoneKey(key: string): boolean {
+  return key.startsWith("phone:") || key.startsWith("phone-name:");
+}
+
+function defaultMic(key: string, label = key): MicSettings {
+  return { player: isPhoneKey(key), place: null, name: "", difficulty: "medium", label, offsetMs: 0, calibration: null };
 }
 
 function sanitizeMics(raw: unknown): Record<string, MicSettings> {
   const out: Record<string, MicSettings> = {};
   if (!raw || typeof raw !== "object") return out;
+  const places = new Set<unknown>();
   for (const [key, v] of Object.entries(raw as Record<string, unknown>)) {
     if (!v || typeof v !== "object") continue;
     const r = v as Record<string, unknown>;
     const c = r.calibration as Record<string, unknown> | null | undefined;
+    const d = defaultMic(key);
+    const player = typeof r.player === "boolean" ? r.player : d.player;
+    const place = player && Number.isInteger(r.place) && (r.place as number) >= 0 && (r.place as number) < MAX_SINGERS && !places.has(r.place) ? (r.place as number) : null;
+    if (place !== null) places.add(place);
     out[key] = {
+      player,
+      place,
+      // Empty names are allowed while typing; screens show "Player" for them.
+      name: typeof r.name === "string" ? r.name.slice(0, NAME_MAX) : d.name,
+      difficulty: oneOf(r.difficulty, DIFFICULTIES, d.difficulty),
       label: typeof r.label === "string" ? r.label : key,
       offsetMs: Math.round(clamp(num(r.offsetMs, 0), -MIC_OFFSET_LIMIT_MS, MIC_OFFSET_LIMIT_MS)),
       calibration:
@@ -179,21 +181,18 @@ function sanitizeMics(raw: unknown): Record<string, MicSettings> {
 
 export function sanitize(raw: Record<string, unknown>): Settings {
   return {
-    version: 1,
+    version: 2,
     avOffsetMs: Math.round(clamp(num(raw.avOffsetMs, defaults.avOffsetMs), -AV_OFFSET_LIMIT_MS, AV_OFFSET_LIMIT_MS)),
-    players: Math.round(clamp(num(raw.players, defaults.players), 1, 4)),
     previewVolume: clamp(num(raw.previewVolume, defaults.previewVolume), 0, 1),
     previewMuted: raw.previewMuted === true,
     evenVolume: typeof raw.evenVolume === "boolean" ? raw.evenVolume : defaults.evenVolume,
     pitchDot: typeof raw.pitchDot === "boolean" ? raw.pitchDot : defaults.pitchDot,
-    slots: sanitizeSlots(raw.slots),
     mics: sanitizeMics(raw.mics),
     micChannels: Object.fromEntries(
       Object.entries(raw.micChannels && typeof raw.micChannels === "object" ? (raw.micChannels as Record<string, unknown>) : {}).filter(
         ([, v]) => CHANNELS.includes(v as MicChannels),
       ),
     ) as Record<string, MicChannels>,
-    micsConfigured: raw.micsConfigured === true,
     queueEnabled: typeof raw.queueEnabled === "boolean" ? raw.queueEnabled : defaults.queueEnabled,
     queueAutoAdvance: typeof raw.queueAutoAdvance === "boolean" ? raw.queueAutoAdvance : defaults.queueAutoAdvance,
     queueMaxPerGuest: Math.round(clamp(num(raw.queueMaxPerGuest, defaults.queueMaxPerGuest), 1, QUEUE_MAX_PER_GUEST_LIMIT)),
@@ -205,11 +204,30 @@ export function sanitize(raw: Record<string, unknown>): Settings {
 }
 
 /** Keys of earlier versions that no longer mean anything; dropped from the file on the next save. */
-export const RETIRED_KEYS = ["atmosphere", "showSyncHud"];
+export const RETIRED_KEYS = ["atmosphere", "showSyncHud", "players", "slots", "micsConfigured"];
 
-/** The stored document as loaded: retired keys dropped, everything else kept as it is. */
+/**
+ * Version 1 had four player slots, each with a mic, next to the list of mics: the slots in
+ * the game become players of their mics, with their name and difficulty (the first slot wins
+ * where several shared one mic).
+ */
+function slotsToMics(raw: Record<string, unknown>): Record<string, unknown> {
+  const mics = { ...(raw.mics && typeof raw.mics === "object" ? (raw.mics as Record<string, unknown>) : {}) };
+  const seen = new Set<string>();
+  for (const slot of (raw.slots as unknown[]).slice(0, clamp(Math.round(num(raw.players, 1)), 1, 4))) {
+    const { name, mic, difficulty } = (slot ?? {}) as Record<string, unknown>;
+    if (typeof mic !== "string" || !mic || seen.has(mic)) continue;
+    seen.add(mic);
+    const known = mics[mic];
+    mics[mic] = { ...(known && typeof known === "object" ? known : {}), player: true, name, difficulty };
+  }
+  return mics;
+}
+
+/** The stored document as loaded: older versions brought up to date, retired keys dropped, everything else kept as it is. */
 export function migrate(raw: Record<string, unknown>): Record<string, unknown> {
   const out = { ...raw };
+  if (Array.isArray(raw.slots)) out.mics = slotsToMics(raw);
   for (const k of RETIRED_KEYS) delete out[k];
   return out;
 }
@@ -278,15 +296,39 @@ class SettingsStore {
     this.saveTimer = window.setTimeout(() => void this.flush(), 400);
   }
 
-  /** Updates one player slot. */
-  updateSlot(i: number, patch: Partial<PlayerSlot>): void {
-    const slots = this.current.slots.map((s, j) => (j === i ? { ...s, ...patch } : s));
-    this.update({ slots, micsConfigured: true });
-  }
-
   /** Settings of a mic (defaults when it was never seen). */
   mic(key: string, label = key): MicSettings {
-    return this.current.mics[key] ?? { label, offsetMs: 0, calibration: null };
+    return this.current.mics[key] ?? defaultMic(key, label);
+  }
+
+  /**
+   * Switches a mic on (a player) or off. A new local player gets the first free "Player N"
+   * as its name; one switched off gives its gecko back.
+   */
+  setPlayer(key: string, label: string, player: boolean): void {
+    const m = this.mic(key, label);
+    let name = m.name;
+    if (player && !name.trim() && !isPhoneKey(key)) {
+      const taken = new Set(Object.values(this.current.mics).flatMap((o) => (o.player ? [o.name] : [])));
+      let n = 1;
+      while (taken.has(`Player ${n}`)) n++;
+      name = `Player ${n}`;
+    }
+    this.update({
+      mics: { ...this.current.mics, [key]: { ...m, label, player, name, place: player ? m.place : null } },
+    });
+  }
+
+  /** Lets a player sing every song, as the first gecko nobody else has; false: all four are taken. */
+  setAlways(key: string, label: string, always: boolean): boolean {
+    let place: number | null = null;
+    if (always) {
+      const taken = new Set(Object.entries(this.current.mics).flatMap(([k, m]) => (k === key ? [] : [m.place])));
+      place = this.mic(key).place ?? [0, 1, 2, 3].find((i) => !taken.has(i)) ?? null;
+      if (place === null) return false;
+    }
+    this.updateMic(key, label, { place });
+    return true;
   }
 
   updateMic(key: string, label: string, patch: Partial<MicSettings>): void {

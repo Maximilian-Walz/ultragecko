@@ -61,7 +61,8 @@ the `X-Device-Id` header; the event stream, which cannot send headers, as `?devi
 - **Live streams:** at most 4 open event streams per address; a fifth closes the oldest
   (phones that slept or reloaded leave stale connections behind).
 - **Input:** bodies must be `Content-Type: application/json` (`415` otherwise, so a plain
-  HTML form on another site cannot post) and at most 4 KiB (`413`, refused before the body
+  HTML form on another site cannot post) and at most 4 KiB (64 KiB for the game's list of
+  players; `413`, refused before the body
   is read); song ids must be 24 hex
   characters; search text at most 100 characters; page size at most 60.
 
@@ -77,8 +78,12 @@ The game reports what it plays:
 - While singing, about once a second, `PUT /api/v1/queue/playing/lanes` with each lane's
   player name, colour, score and mic key. Guests see all lanes; the lane sung with their
   phone (`mic_key` = `phone:<device id>`) has `mine: true`. Lanes are not persisted.
-- Independently of songs, the game reports its **seats** (each player and the microphone
-  they sing with, from its settings) with `PUT /api/v1/queue/seats` whenever they change.
+- The game reports the **seats** of the players who sing every song (player number and
+  microphone) and which phones are switched off (`inactive`) with
+  `PUT /api/v1/queue/seats` whenever they change. A guest sees the latter as `you.active`
+  (absent until the game has said): when it turns false the phone page lets go of the
+  microphone, when it turns true it listens again. The switch on the phone goes the other
+  way as `active` on `/ws/mic` (`docs/mic-protocol.md`); the game keeps the setting.
   A guest whose phone is a player's microphone (`mic_key` = `phone:<device id>`) gets
   `you.player` (the lowest player number if the phone is several players), so the phone
   page can say "You are the blue gecko" before a song starts. Seats are not persisted.
@@ -86,6 +91,49 @@ The game reports what it plays:
   When the game UI starts, it calls `DELETE /api/v1/queue/playing?requeue=true`: a song
   still marked as playing was interrupted (UI reload or crash) and goes back to the front
   of the queue.
+
+## Line-up
+
+Who sings the next song (`crates/server/src/queue/lineup.rs`). It works the same with the
+queue switched off and is not persisted.
+
+- Before a song (and on the results screen, for the next queued one) the game opens the
+  line-up with `PUT /api/v1/queue/lineup {song_id, entry_id?, players}`: `players` are all its
+  players, `{mic_key, name, connected, place?}` each. One with a `place` (0–3) sings every
+  song: it joins by itself, there, whenever it connects; the place is given to others last. Opening it again for the same song and entry
+  keeps who joined; for another song it starts empty, under a new `id`. The entry stays in the
+  queue until the song starts.
+- The game sends the players again whenever one changes (`PUT /lineup/players`). A singer who
+  is not connected keeps the place; one who is no player any more loses it.
+- There are four **places**, in gecko order. Joining takes the first free one, leaving frees
+  it and moves nobody. The server hands them out, so of two simultaneous joins for the last
+  place exactly one gets it (`409 lineup_full`).
+- Only connected players can join (`409 not_a_player`). A guest can only be their own phone
+  (`phone:<device id>`); the game can add and remove anyone.
+- Joining names the line-up's `id`: once the song has started or another line-up is open, a
+  late tap is refused (`409 lineup_closed`).
+- `full`: every place is taken, or every connected player has joined. The game's countdown
+  follows it.
+- It ends when the song starts (`POST /playing`), when the game closes it
+  (`DELETE /lineup`) or restarts, and when the library no longer has the song.
+
+`QueueView.lineup` (absent when none is open):
+
+```json
+{
+  "id": 12,
+  "song": {"id": "…", "title": "…"},
+  "entry_id": 11,
+  "places": [{"name": "Anna", "connected": true, "mine": true}, null, null, null],
+  "slots": [0, 1],
+  "full": false,
+  "can_join": true
+}
+```
+
+`slots` are the places to show: the taken ones and as many free ones as connected players
+could still take. `mine` and `can_join` (the game counts this phone as a connected player) are for guests; the
+game's view has each singer's `mic_key` instead, which guests never see.
 
 ## Persistence
 
@@ -111,6 +159,7 @@ Errors use the library API's body: `{"error": {"code", "message"}}`.
 | `GET /songs/{id}` | One `GuestSong`. |
 | `GET /songs/{id}/cover` | The cover image (index-resolved, like `/api/v1/songs/{id}/cover`; `Cache-Control: private, max-age=3600`); `?w=<px>` returns a cached thumbnail as described in `docs/library-api.md`, and the phone page adds `&v=<cover_version>` so a replaced cover gets a new URL. No other file kind exists here. |
 | `GET /queue` | `QueueView` for the device in `X-Device-Id` (without the header: no `mine`, no `you`). |
+| `POST /lineup` `{lineup_id, join}` | Join (`true`) or leave (`false`) the open line-up with this phone, see "Line-up". Returns the `QueueView`; counts as an edit for the rate limit. |
 | `GET /queue/events?device=ID` | Server-Sent Events: an event `queue` with the `QueueView` now and after every change; keep-alive comments every 15 s. |
 | `POST /queue` `{song_id, name}` | Add (needs `X-Device-Id`). `201` with the `QueueEntry`. |
 | `DELETE /queue/{entry_id}` | Remove one of your entries. Returns the `QueueView`. |
@@ -179,9 +228,13 @@ microphone (see `PUT /seats`).
 | `POST /{entry_id}/move` `{to}` | Move to position `to` (0 = next; clamped). |
 | `PUT /config` `{enabled, auto_advance, max_per_guest}` | Settings (the game UI pushes its settings here). |
 | `POST /playing` `{song_id, entry_id?}` | A song started (see above). Returns the now-playing view. |
-| `PUT /playing/lanes` `{lanes: [{name, color, score, mic_key}]}` | Live lanes (max 8; colour must be `#rgb`/`#rrggbb`/`#rrggbbaa`, scores are clamped to 10000). `204`. |
+| `PUT /playing/lanes` `{lanes: [{player, name, color, score, mic_key}]}` | Live lanes (max 8; `player` is the gecko, default: the position; colour must be `#rgb`/`#rrggbb`/`#rrggbbaa`, scores are clamped to 10000). `204`. |
 | `DELETE /playing?requeue=bool` | The song ended. |
-| `PUT /seats` `{seats: [{player, mic_key}]}` | Players and their microphones (max 8; `player` 1–8, `mic_key` at most 96 bytes). Bumps the revision only when they changed. `204`. Not persisted. |
+| `PUT /seats` `{seats: [{player, mic_key}], inactive?: [mic_key]}` | Players who sing every song and their microphones, and the phones switched off (max 256; seats: max 8, `player` 1–8, `mic_key` at most 96 bytes). Bumps the revision only when they changed. `204`. Not persisted. |
+| `PUT /lineup` `{song_id, entry_id?, players}` | Open the line-up for a song (max 64 players), see "Line-up". |
+| `PUT /lineup/players` `{players}` | The players now; ignored while no line-up is open. |
+| `POST /lineup/singers` `{lineup_id, mic_key, join}` | A player joins or leaves. |
+| `DELETE /lineup` | Close it. |
 
 ## Clients
 
@@ -193,4 +246,4 @@ microphone (see `PUT /seats`).
 - Tests: `crates/server/tests/queue_api.rs` (rules, caps, validation, rate limit,
   persistence, live events), the LAN exposure test in `crates/server/src/main.rs`, and
   `pnpm queue-e2e --library DIR` (`shell/e2e/queue-e2e.mts`: the real app in Electron and
-  two headless Chromium phones).
+  two headless Chromium phones) and `pnpm join-e2e` (the line-up).

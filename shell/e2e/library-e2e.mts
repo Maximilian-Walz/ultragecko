@@ -40,7 +40,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { check, closeApp, failureCount, gameLaunch, gameWindow, library, opt, ROOT, sleep, until, waitFor } from "./lib.mts";
+import { check, closeApp, failureCount, gameLaunch, gameWindow, library, opt, ROOT, seedPlayer, sleep, until, waitFor } from "./lib.mts";
 
 const shots = path.resolve(opt("shots", path.join(ROOT, "testdata/generated/library-e2e-shots"))!);
 mkdirSync(shots, { recursive: true });
@@ -105,6 +105,7 @@ const saved = () => {
 };
 
 async function launch(data = dataDir, env: Record<string, string> = {}): Promise<{ app: ElectronApplication; page: Page }> {
+  seedPlayer(data);
   const app = await electron.launch({
     ...gameLaunch(["--automation", "--data-dir", data, "--inactive", "--window-size=1280x720"]),
     env: { ...process.env, ULTRAGECKO_TEST_FOLDER_PICK: pickFile, ...env } as Record<string, string>,
@@ -284,7 +285,7 @@ async function scanInProgress(): Promise<void> {
   let fakeScan = true;
   const startedAt = Math.floor(Date.now() / 1000);
   const app = await electron.launch({
-    ...gameLaunch(["--automation", "--data-dir", dir, "--inactive", "--window-size=1280x720"]),
+    ...gameLaunch(["--automation", "--data-dir", (seedPlayer(dir), dir), "--inactive", "--window-size=1280x720"]),
     timeout: 60_000,
   });
   const page = await gameWindow(app);

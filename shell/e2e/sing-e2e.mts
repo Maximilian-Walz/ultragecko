@@ -64,7 +64,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { GameSong, initSync, type VoiceChart } from "../../web/game-wasm/pkg/game.js";
 import { BURSTS, burstSample, CALIBRATION_MS } from "../../web/app/src/mics/calibration-schedule.ts";
-import { automate, check, closeApp, failureCount, findChromium, flag, gameWindow, library, opt, ROOT, SHELL_DIR, sleep, waitFor, waitOrFail } from "./lib.mts";
+import { automate, check, closeApp, failureCount, findChromium, flag, gameWindow, library, opt, ROOT, seedPlayer, setSingers, SHELL_DIR, sleep, type TestSinger, waitFor, waitOrFail } from "./lib.mts";
 
 const require = createRequire(import.meta.url);
 
@@ -638,18 +638,13 @@ function describe(p: PlayerOut, beats?: number): string {
   return `${p.name} [${p.difficulty}]: ${s.score.total} (notes ${s.score.notes}, golden ${s.score.golden}, line bonus ${s.score.line_bonus});${hit}; perfect lines ${s.perfect_lines}; frames ok ${s.frames.accepted} late ${s.frames.too_late}`;
 }
 
-/** Sets players: [name, mic key, difficulty]. */
-async function setPlayers(page: Page, players: [string, string | null, string][], offsets: Record<string, number> = {}): Promise<void> {
-  await page.evaluate(
-    ([players, offsets]) => {
-      const w = window as unknown as { ugSettings: { update(p: object): void; updateSlot(i: number, p: object): void; updateMic(k: string, l: string, p: object): void }; ugMics(): { openAssigned(): Promise<void> } };
-      w.ugSettings.update({ players: players.length, micsConfigured: true });
-      players.forEach(([name, mic, difficulty], i) => w.ugSettings.updateSlot(i, { name, mic, difficulty }));
-      for (const [k, v] of Object.entries(offsets)) w.ugSettings.updateMic(k, k, { offsetMs: v });
-      return w.ugMics().openAssigned();
-    },
-    [players, offsets] as const,
-  );
+/** Sets the singers, and mics' latency offsets. */
+async function setPlayers(page: Page, players: TestSinger[], offsets: Record<string, number> = {}): Promise<void> {
+  await setSingers(page, players);
+  await page.evaluate((offsets) => {
+    const w = window as unknown as { ugSettings: { updateMic(k: string, l: string, p: object): void } };
+    for (const [k, v] of Object.entries(offsets)) w.ugSettings.updateMic(k, k, { offsetMs: v });
+  }, offsets);
 }
 
 interface SongRef {
@@ -759,7 +754,7 @@ async function main(): Promise<void> {
   const lenS = (ex: Excerpt) => (ex.toMs - ex.fromMs) / 1000;
   const work = mkdtempSync(path.join(tmpdir(), "ug-sing-e2e-"));
   const dataDir = path.join(work, "data");
-  mkdirSync(dataDir);
+  seedPlayer(dataDir);
   const fixtureDir = path.join(work, "fixtures");
   if (FIXTURES) {
     mkdirSync(fixtureDir);
@@ -1011,12 +1006,12 @@ async function main(): Promise<void> {
       await sleep(300);
       await shot(page, "mic-setup-calibrated");
       await page.keyboard.press("Enter");
-      // Identify: a tone on R lights up player 2's card.
+      // Identify: a tone on R lights up player 2's line.
       const hum = (await page.evaluate((o) => (window as unknown as { __e2e: { waitMarker(k: string, id: number, s: number, t: number, c: number): Promise<{ R: number }> } }).__e2e.waitMarker(o.key, o.id, window.ugMics().ctx.currentTime - 1, 60_000, o.c), { key: L, id: parts.HUM.id, c: parts.HUM.contentOffsetS })) as { R: number };
       const humStart = (hum.R + parts.HUM.contentOffsetS) as number;
       await waitOrFail(page, `window.ugMics().ctx.currentTime > ${humStart + 1.2}`, "the hum", 15_000);
-      const glow = await page.evaluate(`[...document.querySelectorAll('.player-card')].map(c => c.classList.contains('voice'))`);
-      check(JSON.stringify(glow) === JSON.stringify([false, true, false, false]), "mic setup: humming into P2's mic lights up only P2's card", glow);
+      const glow = await page.evaluate(`[...document.querySelectorAll('.mic-line.is-player')].map(l => !!l.querySelector('.mic-live.voice'))`);
+      check(JSON.stringify(glow) === JSON.stringify([false, true]), "mic setup: humming into P2's mic lights up only P2's line", glow);
       await shot(page, "mic-setup-identify");
       const saved = (await page.evaluate("fetch('/api/v1/settings').then(r => r.json()).then(s => s.mics)")) as Record<string, { offsetMs: number }>;
       check(Math.abs((saved[R]?.offsetMs ?? 0) - 300) <= 15, "calibrated offsets are saved per mic on the server", saved);

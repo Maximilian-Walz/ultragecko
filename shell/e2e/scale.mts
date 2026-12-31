@@ -16,7 +16,7 @@ import { holdKey } from "./hold-scroll.mts";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { gameWindow } from "./lib.mts";
+import { gameWindow, seedPlayer } from "./lib.mts";
 
 const require = createRequire(import.meta.url);
 const SHELL_DIR = path.resolve(import.meta.dirname, "..");
@@ -67,6 +67,7 @@ const library = genCount ? generate(Number(genCount), path.resolve(opt("from") ?
 if (!library) throw new Error("--library or --generate N --from DIR required");
 
 const dataDir = mkdtempSync(path.join(tmpdir(), "ug-scale-"));
+seedPlayer(dataDir);
 const app = await electron.launch({
   executablePath: require("electron") as unknown as string,
   args: [SHELL_DIR, "--automation", "--library", path.resolve(library), "--data-dir", dataDir, "--inactive", "--window-size=1280x720"],
