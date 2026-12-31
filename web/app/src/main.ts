@@ -222,6 +222,9 @@ async function main(): Promise<void> {
   installLook();
   preloadGeckosLater();
   void loadFonts();
+  // No player set up yet (looked at before the first input becomes one by itself): the game
+  // opens the microphones first.
+  const noPlayers = !settings.loadError && !Object.values(settings.value.mics).some((m) => m.player);
   // Phones and the players' local mics connect in the background.
   void mics()
     .start()
@@ -235,6 +238,10 @@ async function main(): Promise<void> {
     await runSyncCheck(app, params);
     return;
   }
+  const showFirst = () => {
+    if (noPlayers) app.micSetup(() => app.show(app.select));
+    else app.show(app.select);
+  };
   // No song folder yet, or the saved one is not there: ask for one first.
   const lib = await api.library().catch(() => null);
   if (lib && lib.status !== "ready") {
@@ -242,12 +249,12 @@ async function main(): Promise<void> {
       new LibraryPickerScreen(lib, {
         onReady: () => {
           app.select.resetLibrary();
-          app.show(app.select);
+          showFirst();
         },
         onQuit: () => (shell ? shell.quit() : window.close()),
       }),
     );
-  } else app.show(app.select);
+  } else showFirst();
   introWordmark();
   connectSounds();
   installUpdateNote(app.select);

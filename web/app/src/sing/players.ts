@@ -8,7 +8,7 @@
  *  - `mic` is the live input state for the lane's indicator.
  * The highway and lane labels only read this structure; they never talk to inputs.
  */
-import type { Difficulty, PlayerSlot } from "../settings";
+import type { Difficulty } from "../settings";
 import { PLAYER_LOOKS } from "../theme/geckos";
 import type { LivePitch } from "./pitch-dot";
 
@@ -96,21 +96,34 @@ export interface LineGrade {
   rating: number;
 }
 
+/** Who sings a song: a player and the place (gecko and colour) they took. */
+export interface Singer {
+  /** 0-based place. */
+  slot: number;
+  /** Mic key; null: nobody has a microphone (the song plays unscored). */
+  key: string | null;
+  name: string;
+  difficulty: Difficulty;
+}
+
+/** The lane of a song played without any microphone. */
+export const UNSCORED_SINGER: Singer = { slot: 0, key: null, name: "Player 1", difficulty: "medium" };
+
 /** Lane colours: from the player geckos (theme/geckos.ts). */
 export const PLAYER_COLORS = PLAYER_LOOKS.map((l) => l.color);
 
 /**
- * Players from the configured slots. `tracks` gives each player's voice (duets); by
- * default players alternate between the voices.
+ * The lanes of the song's singers. `tracks` gives each one's voice (duets); by default they
+ * alternate between the voices.
  */
-export function createPlayers(slots: PlayerSlot[], count: number, trackCount: number, tracks?: number[]): PlayerState[] {
-  return slots.slice(0, count).map((s, slot) => ({
-    slot,
-    name: s.name.trim() || `Player ${slot + 1}`,
-    color: PLAYER_COLORS[slot % PLAYER_COLORS.length],
-    track: tracks?.[slot] ?? (trackCount > 0 ? slot % trackCount : 0),
+export function createPlayers(singers: Singer[], trackCount: number, tracks?: number[]): PlayerState[] {
+  return singers.map((s, i) => ({
+    slot: s.slot,
+    name: s.name,
+    color: PLAYER_COLORS[s.slot % PLAYER_COLORS.length],
+    track: tracks?.[i] ?? (trackCount > 0 ? i % trackCount : 0),
     difficulty: s.difficulty,
-    micKey: s.mic,
+    micKey: s.key,
     pitchSource: null,
     sung: [],
     provisional: [],
@@ -119,7 +132,7 @@ export function createPlayers(slots: PlayerSlot[], count: number, trackCount: nu
     popups: [],
     lineResults: new Map(),
     run: 0,
-    mic: { status: s.mic ? "lost" : "none", level: 0, voice: false, label: "" },
+    mic: { status: s.key ? "lost" : "none", level: 0, voice: false, label: "" },
     livePitch: null,
   }));
 }

@@ -79,8 +79,8 @@ const LIBRARY_ITEMS: Item[] = [
 const MICS_ITEM: Item = {
   label: "Microphones & players",
   link: "mics",
-  help: "Assign microphones and phones to players, set names, difficulty and mic latency (Enter).",
-  value: (s) => `${s.players} ${s.players === 1 ? "player" : "players"} ›`,
+  help: "Choose which microphones are players, their names, difficulty and latency, and whether singers join before each song (Enter).",
+  value: (s) => (s.singerMode === "fixed" ? "Always the same singers ›" : "Ask before each song ›"),
   adjust: () => {},
 };
 

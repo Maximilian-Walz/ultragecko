@@ -21,7 +21,8 @@ import { Background } from "../sing/background";
 import { buildTimeline, type SongTimeline } from "../sing/chart";
 import { loadGameSong } from "../sing/game";
 import { HOLD_LOCAL_MS, HOLD_PHONE_MS, LivePitch } from "../sing/pitch-dot";
-import { createPlayers, type PlayerState } from "../sing/players";
+import { createPlayers, type PlayerState, type Singer } from "../sing/players";
+import { defaultSingers } from "../sing/singers";
 import { SingRenderer } from "../sing/renderer";
 import { micIndicator, MicPitchSource, PlayerScoring } from "../sing/scoring";
 import { skipOffer, type SkipOffer } from "../sing/skip";
@@ -92,7 +93,7 @@ export interface SingCallbacks {
   onQuit(): void;
 }
 
-/** Options for automation (tests) and tools; the game itself passes none. */
+/** Options for automation (tests) and tools; the game itself passes only the singers. */
 export interface SingOptions {
   /** Start position (ms) instead of #START. */
   fromMs?: number;
@@ -100,6 +101,8 @@ export interface SingOptions {
   toMs?: number;
   /** Called before playback starts; returns the context time to start at (aligned start). */
   startAt?: (screen: SingScreen) => Promise<number | undefined>;
+  /** Who sings (default: the fixed singers, else the first players). */
+  singers?: Singer[];
   /** Voice per player (duets); skips the parts panel. */
   tracks?: number[];
   /** false: decode the whole audio file before starting (the perf harness compares). */
@@ -257,8 +260,7 @@ export class SingScreen implements Screen {
       if (!song.playable || !song.media.audio?.url) throw new Error("This song cannot be played.");
       const timeline = buildTimeline(song.chart);
       this.timeline = timeline;
-      const s = settings.value;
-      this.players = createPlayers(s.slots, s.players, timeline.tracks.length, this.opts.tracks);
+      this.players = createPlayers(this.opts.singers ?? defaultSingers(this.mics), timeline.tracks.length, this.opts.tracks);
       this.followLivePitch();
       // The lanes' sprites are decoded before the lanes are drawn; the results' poses load
       // meanwhile (start-up leaves the sprites until song select is up, theme/geckos.ts).

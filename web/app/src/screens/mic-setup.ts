@@ -1,23 +1,23 @@
 /**
- * Microphones & players: who sings (1–4 players, names, difficulty), with which mic
- * (local inputs and phones), each input's channels and latency offset, the automatic
- * latency calibration, and the QR code/URL for phones.
+ * Microphones & players: a player is a microphone (local inputs and phones). Each mic has a
+ * line with its live level and whether it is a player, the player's name (phones: the name
+ * entered on the phone) and difficulty; each input its channels and latency offset. Above
+ * the list: whether singers join before each song or are always the same (then each player
+ * has "Sings"), the automatic latency calibration, and on the right the QR code for phones.
  *
- * "Identify": every mic shows a live level and note, and a player's card lights up in
- * the player's colour while its mic hears a voice, so passing mics around is easy: hum
- * and see which card reacts.
+ * "Identify": a mic's line lights up while it hears a voice, so passing mics around is easy:
+ * hum and see which line reacts.
  *
  * Inputs: one row per device. A stereo device has a Channel value (Left / Right / Both:
  * most stereo inputs carry one mic twice, a karaoke receiver two mics on L/R) instead of a
- * row per channel. Devices in use come first, then likely microphones, then the rest;
+ * row per channel. Players' devices come first, then likely microphones, then the rest;
  * inputs that are not microphones ("Monitor of …" loopbacks, the "Default" alias) wait
- * behind a "Show all inputs" row unless a player uses them.
+ * behind a "Show all inputs" row unless one is a player.
  *
- * Keyboard: ↑/↓ move through the layout (player cards keep their column), Tab / Shift+Tab
- * switch to the next / previous player from anywhere (same field), ←/→ change the focused
- * value (players, microphone, difficulty, channel, latency); typing edits a focused name,
- * Enter starts the calibration, Esc goes back. No wrapping on ↑/↓. The key hint line shows
- * what the keys do for the focused control.
+ * Keyboard: ↑/↓ move through the lines (keeping the field), Tab / Shift+Tab go to the next /
+ * previous field, ←/→ change the focused value; typing edits a focused name, Enter starts
+ * the calibration, Esc goes back. No wrapping on ↑/↓. The key hint line shows what the keys
+ * do for the focused control.
  */
 import { noteName } from "@ultragecko/pitch/notes.ts";
 import type { InputEvent } from "../input";
@@ -28,23 +28,22 @@ import { PLAYER_COLORS } from "../sing/players";
 import { playerLook, shapeSvg } from "../theme/geckos";
 import { sfx } from "../theme/sfx";
 import { refuse } from "../theme/ui-sounds";
-import { DIFFICULTIES, MIC_OFFSET_LIMIT_MS, NAME_MAX, settings, type MicChannels } from "../settings";
+import { DIFFICULTIES, MAX_SINGERS, MIC_OFFSET_LIMIT_MS, NAME_MAX, settings, type MicChannels, type MicSettings } from "../settings";
 import { h } from "../ui/dom";
 import { glassScroll } from "../ui/glass-scroll";
 import type { Screen } from "./screen";
 
 type Item =
-  | { kind: "players" }
-  | { kind: "name"; slot: number }
-  | { kind: "mic"; slot: number }
-  | { kind: "difficulty"; slot: number }
+  | { kind: "mode" }
   | { kind: "calibrate" }
+  /** One mic's fields (`key`: its mic key). */
+  | { kind: MicField; key: string }
   | { kind: "channel"; device: string }
   /** A phone's or an input device's latency (`key`: the phone's / the device's first mic). */
   | { kind: "offset"; key: string }
   | { kind: "showAll" };
 
-type CardKind = "name" | "mic" | "difficulty";
+type MicField = "player" | "name" | "difficulty" | "sings";
 
 const DIFF_LABEL = { easy: "Easy", medium: "Medium", hard: "Hard" } as const;
 /** What each difficulty accepts (crates/core scoring: `Difficulty::tolerance`, octave ignored). */
@@ -69,13 +68,12 @@ interface Device {
   label: string;
   /** Every mic of the device that is listed now. */
   all: MicInfo[];
-  /** The mics offered to players (the chosen channels, plus any a player still uses). */
+  /** The mics listed (the chosen channels, plus any that is a player). */
   shown: MicInfo[];
   /** Opened stereo device: has a Channel value. */
   stereo: boolean;
   channels: MicChannels;
-  users: number[];
-  /** Behind "Show all inputs" (not a microphone and nobody uses it). */
+  /** Behind "Show all inputs" (not a microphone and no player). */
   hidden: boolean;
   connected: boolean;
   detail: string;
@@ -90,15 +88,13 @@ export class MicSetupScreen implements Screen {
   readonly el: HTMLElement;
   private readonly m = mics();
   private items: Item[] = [];
-  /** Navigation rows in layout order; card rows have one item per player (column). */
+  /** Navigation rows in layout order; a mic's line has one item per field (column). */
   private rows: Item[][] = [];
   private index = 0;
   /** Identity of the focused item, so focus survives the list changing (phones joining). */
-  private focusKey = JSON.stringify({ kind: "players" });
-  /** Player column kept while moving up/down through the cards. */
+  private focusKey = JSON.stringify({ kind: "mode" });
+  /** Column kept while moving up/down where the row has no field of the same kind. */
   private col = 0;
-  /** Card field Tab lands on when coming from outside the cards. */
-  private cardKind: CardKind = "mic";
   private showAll = false;
   private devices: Device[] = [];
   private keys = h("p", "key-hint");
@@ -139,7 +135,7 @@ export class MicSetupScreen implements Screen {
     this.calib?.cancel();
     sfx.block("calibration", false);
     void settings.flush();
-    // Only the inputs players use stay open (and keep their calibrated latency).
+    // Only the players' inputs stay open (and keep their calibrated latency).
     void this.m.closeUnassigned().catch((e: unknown) => console.error("microphones", e));
   }
 
@@ -149,8 +145,7 @@ export class MicSetupScreen implements Screen {
   private buildDevices(): Device[] {
     const s = settings.value;
     const all = this.m.list();
-    const active = s.slots.slice(0, s.players);
-    const usersOf = (keys: string[]) => active.map((p, i) => (p.mic && keys.includes(p.mic) ? i : -1)).filter((i) => i >= 0);
+    const isPlayer = (m: MicInfo) => settings.mic(m.key).player;
     const phones: Device[] = all
       .filter((m) => m.kind === "phone")
       .map((m) => ({
@@ -161,7 +156,6 @@ export class MicSetupScreen implements Screen {
         shown: [m],
         stereo: false,
         channels: "L",
-        users: usersOf([m.key]),
         hidden: false,
         connected: m.connected,
         detail: m.detail,
@@ -179,16 +173,15 @@ export class MicSetupScreen implements Screen {
     for (const [name, list] of groups) {
       const chan = (m: MicInfo) => m.channel ?? parseLocal(m.key)?.channel ?? "mono";
       const stereo = list.some((m) => chan(m) === "L" || chan(m) === "R");
-      const users = usersOf(list.map((m) => m.key));
-      const used = new Set(active.flatMap((p) => list.filter((m) => m.key === p.mic).map(chan)));
+      const used = new Set(list.filter(isPlayer).map(chan));
       const channels: MicChannels =
         s.micChannels[name] ?? (used.has("L") && used.has("R") ? "both" : used.has("R") ? "R" : "L");
       const offered = new Set<string>(channels === "both" ? ["L", "R"] : [channels]);
       for (const c of used) offered.add(c);
       const shown = stereo ? list.filter((m) => offered.has(chan(m))) : list;
       const notMic = list.some((m) => m.monitor) || NOT_A_MIC.test(name);
-      const hidden = notMic && users.length === 0;
-      const tier = users.length ? 0 : hidden ? 3 : LIKELY_MIC.test(name) ? 1 : 2;
+      const hidden = notMic && used.size === 0;
+      const tier = used.size ? 0 : hidden ? 3 : LIKELY_MIC.test(name) ? 1 : 2;
       local.push({
         id: name,
         kind: "local",
@@ -197,7 +190,6 @@ export class MicSetupScreen implements Screen {
         shown,
         stereo,
         channels,
-        users,
         hidden,
         connected: list.some((m) => m.connected),
         detail: list[0].detail,
@@ -209,8 +201,8 @@ export class MicSetupScreen implements Screen {
     return [...phones, ...local];
   }
 
-  /** Mics a player can pick, in list order: phones, then the shown channels of visible inputs. */
-  private pickable(): MicInfo[] {
+  /** Mics in list order: phones, then the shown channels of visible inputs. */
+  private listed(): MicInfo[] {
     return this.devices.filter((d) => !d.hidden || this.showAll).flatMap((d) => d.shown);
   }
 
@@ -218,21 +210,27 @@ export class MicSetupScreen implements Screen {
     return this.devices.find((d) => d.all.some((m) => m.key === key));
   }
 
-  /** Rows in visual order: players; the cards' name/mic/difficulty rows; calibrate; inputs. */
+  /** The fields of a mic's line: a mic that is no player only has the switch; phones name themselves. */
+  private fieldsOf(m: MicInfo): MicField[] {
+    if (!settings.mic(m.key).player) return ["player"];
+    return [
+      "player",
+      ...(m.kind === "phone" ? [] : (["name"] as const)),
+      "difficulty",
+      ...(settings.value.singerMode === "fixed" ? (["sings"] as const) : []),
+    ];
+  }
+
+  /** Rows in visual order: singers; calibrate; each input's mics, then its own values. */
   private buildRows(): Item[][] {
-    const n = settings.value.players;
-    const slots = Array.from({ length: n }, (_, i) => i);
     const deviceRows = (d: Device): Item[][] => [
-      ...(d.stereo ? [[{ kind: "channel", device: d.id } as Item]] : []),
-      [{ kind: "offset", key: d.shown[0]?.key ?? d.all[0].key }],
+      ...d.shown.map((m) => this.fieldsOf(m).map((kind): Item => ({ kind, key: m.key }))),
+      [...(d.stereo ? [{ kind: "channel", device: d.id } as Item] : []), { kind: "offset", key: d.shown[0]?.key ?? d.all[0].key }],
     ];
     const visible = this.devices.filter((d) => !d.hidden);
     const hidden = this.devices.filter((d) => d.hidden);
     return [
-      [{ kind: "players" }],
-      slots.map((slot): Item => ({ kind: "name", slot })),
-      slots.map((slot): Item => ({ kind: "mic", slot })),
-      slots.map((slot): Item => ({ kind: "difficulty", slot })),
+      [{ kind: "mode" }],
       [{ kind: "calibrate" }],
       ...visible.flatMap(deviceRows),
       ...(hidden.length ? [[{ kind: "showAll" } as Item]] : []),
@@ -248,34 +246,26 @@ export class MicSetupScreen implements Screen {
     return [0, 0];
   }
 
-  /** ↑/↓: next row in the layout, same player column where the row has columns. */
+  /** ↑/↓: next row in the layout: the same field where the row has it, else the same column. */
   private moveV(dir: 1 | -1): void {
     const [r] = this.rowOf(this.focusKey);
     const nr = Math.max(0, Math.min(this.rows.length - 1, r + dir));
     if (nr === r) return;
     const row = this.rows[nr];
-    this.setFocus(row[Math.min(this.col, row.length - 1)]);
+    const col = this.col;
+    this.setFocus(row.find((it) => it.kind === this.items[this.index].kind) ?? row[Math.min(col, row.length - 1)]);
+    this.col = col;
   }
 
-  /** Tab / Shift+Tab: the next / previous player's card (wraps), the same field. */
-  private switchPlayer(dir: 1 | -1): boolean {
-    const n = settings.value.players;
-    const it = this.items[this.index];
-    const inCard = "slot" in it;
-    if (n < 2 && inCard) return false;
-    const slot = inCard ? (it.slot + dir + n) % n : (Math.min(this.col, n - 1) + (n > 1 ? dir : 0) + n) % n;
-    const kind: CardKind = inCard ? (it.kind as CardKind) : this.cardKind;
-    this.setFocus({ kind, slot });
-    return true;
+  /** Tab / Shift+Tab: the next / previous field, through the whole screen (wraps). */
+  private moveField(dir: 1 | -1): void {
+    this.setFocus(this.items[(this.index + dir + this.items.length) % this.items.length]);
   }
 
   private setFocus(it: Item): void {
     this.focusKey = JSON.stringify(it);
     this.followFocus = true;
-    if ("slot" in it) {
-      this.col = it.slot;
-      this.cardKind = it.kind as CardKind;
-    }
+    this.col = this.rowOf(this.focusKey)[1];
     this.render();
   }
 
@@ -295,27 +285,23 @@ export class MicSetupScreen implements Screen {
   private adjust(item: Item, dir: number, fine: boolean): void {
     const s = settings.value;
     switch (item.kind) {
-      case "players":
-        settings.update({ players: Math.max(1, Math.min(4, s.players + dir)), micsConfigured: true });
-        void this.m.openAssigned();
+      case "mode":
+        settings.update({ singerMode: s.singerMode === "ask" ? "fixed" : "ask" });
         break;
-      case "mic": {
-        const pick = this.pickable();
-        const keys: (string | null)[] = [null, ...pick.map((m) => m.key)];
-        const own = s.slots[item.slot].mic;
-        if (own && !keys.includes(own)) keys.push(own);
-        const cur = Math.max(0, keys.indexOf(own));
-        const next = keys[(cur + dir + keys.length) % keys.length];
-        settings.updateSlot(item.slot, { mic: next });
-        if (next) {
-          const info = this.m.info(next);
-          if (info) settings.updateMic(next, info.label, {});
-        }
+      case "player":
+        settings.setPlayer(item.key, this.m.info(item.key)?.label ?? item.key, !settings.mic(item.key).player);
+        break;
+      case "sings": {
+        const on = s.fixedSingers.includes(item.key);
+        // Four places: a fifth singer is refused.
+        if (!on && s.fixedSingers.length >= MAX_SINGERS) break;
+        this.updateMic(item.key, {}); // remembers its name for when it is away
+        settings.update({ fixedSingers: on ? s.fixedSingers.filter((k) => k !== item.key) : [...s.fixedSingers, item.key] });
         break;
       }
       case "difficulty": {
-        const i = DIFFICULTIES.indexOf(s.slots[item.slot].difficulty);
-        settings.updateSlot(item.slot, { difficulty: DIFFICULTIES[Math.max(0, Math.min(2, i + dir))] });
+        const i = DIFFICULTIES.indexOf(settings.mic(item.key).difficulty);
+        this.updateMic(item.key, { difficulty: DIFFICULTIES[Math.max(0, Math.min(2, i + dir))] });
         break;
       }
       case "channel": {
@@ -324,13 +310,8 @@ export class MicSetupScreen implements Screen {
         const i = CHANNEL_ORDER.indexOf(d.channels);
         const next = CHANNEL_ORDER[Math.max(0, Math.min(CHANNEL_ORDER.length - 1, i + dir))];
         if (next === d.channels) break;
-        // Players on a channel that is no longer offered move to the chosen one.
-        const keyOf = (c: "L" | "R") => d.all.find((m) => (m.channel ?? parseLocal(m.key)?.channel) === c)?.key;
-        const slots =
-          next === "both"
-            ? s.slots
-            : s.slots.map((p) => (p.mic && d.all.some((m) => m.key === p.mic) ? { ...p, mic: keyOf(next) ?? p.mic } : p));
-        settings.update({ micChannels: { ...s.micChannels, [d.id]: next }, slots, micsConfigured: true });
+        const patch = next === "both" ? {} : this.movePlayers(d, next);
+        settings.update({ micChannels: { ...s.micChannels, [d.id]: next }, ...patch, micsConfigured: true });
         break;
       }
       case "offset": {
@@ -356,12 +337,30 @@ export class MicSetupScreen implements Screen {
     }
   }
 
+  private updateMic(key: string, patch: Partial<MicSettings>): void {
+    settings.updateMic(key, this.m.info(key)?.label ?? settings.mic(key).label, patch);
+  }
+
+  /** One channel is offered now: a player on the other one moves to it, unless it has its own. */
+  private movePlayers(d: Device, channel: "L" | "R"): { mics?: Record<string, MicSettings>; fixedSingers?: string[] } {
+    const to = d.all.find((m) => (m.channel ?? parseLocal(m.key)?.channel) === channel);
+    const from = d.all.find((m) => m !== to && settings.mic(m.key).player);
+    if (!to || !from) return {};
+    const old = settings.mic(from.key, from.label);
+    const own = settings.mic(to.key, to.label);
+    const moved = own.player ? own : { ...own, player: true, name: old.name, difficulty: old.difficulty };
+    return {
+      mics: { ...settings.value.mics, [from.key]: { ...old, player: false }, [to.key]: moved },
+      fixedSingers: [...new Set(settings.value.fixedSingers.map((k) => (k === from.key ? to.key : k)))],
+    };
+  }
+
   // --- calibration -----------------------------------------------------------------------
 
   /** Enter (or a click) on Calibrate: refused with no connected microphone (no test tones then). */
   private startCalibration(): void {
     if (this.calib) return;
-    if (!this.pickable().some((m) => m.connected)) {
+    if (!this.listed().some((m) => m.connected)) {
       refuse();
       this.calibResults = []; // "No connected microphone."
       this.render();
@@ -373,7 +372,7 @@ export class MicSetupScreen implements Screen {
   /** Runs the latency calibration for every connected mic. `atCtxTime`: aligned start (tests). */
   calibrate(atCtxTime?: number): Promise<CalibrationResult[]> {
     if (this.calib) return this.calib.done;
-    const keys = this.pickable()
+    const keys = this.listed()
       .filter((m) => m.connected)
       .map((m) => m.key);
     // Interface sounds would disturb the measurement.
@@ -427,12 +426,12 @@ export class MicSetupScreen implements Screen {
     const connected = new Set(list.filter((m) => m.connected).map((m) => m.key));
     if (this.known) for (const k of connected) if (!this.known.has(k)) this.litAt.set(k, now);
     this.known = connected;
-    const lit = (keys: (string | null)[]) => keys.some((key) => !!key && now - (this.litAt.get(key) ?? -1e9) < 900);
+    const lit = (keys: string[]) => keys.some((key) => now - (this.litAt.get(key) ?? -1e9) < 900);
     this.devices = this.buildDevices();
     this.rows = this.buildRows();
     this.items = this.rows.flat();
     const at = this.items.findIndex((x) => JSON.stringify(x) === this.focusKey);
-    // The focused item went away (fewer players, a mic unplugged): stay nearby.
+    // The focused item went away (no player any more, a mic unplugged): stay nearby.
     this.index = at >= 0 ? at : Math.min(this.index, this.items.length - 1);
     this.focusKey = JSON.stringify(this.items[this.index]);
     const s = settings.value;
@@ -448,65 +447,24 @@ export class MicSetupScreen implements Screen {
         h("button", { class: "arrow", tabindex: -1, onclick: (e: Event) => (e.stopPropagation(), this.change(it, 1, false)) }, "›"),
       );
     // Value controls show ‹ › (←/→ change them); text fields (names) do not.
-    const field = (it: Item, label: string, value: HTMLElement | string, extra?: HTMLElement | null, withArrows = true) =>
+    const value = (it: Item, label: string, text: HTMLElement | string, note?: string, withArrows = true) =>
       h(
         "div",
-        { class: `mic-field${isFocused(it) ? " focused" : ""}`, "data-sfx": "move", onclick: () => this.focus(itemIndex(it)) },
+        { class: `mic-value ${it.kind}${isFocused(it) ? " focused" : ""}`, "data-sfx": "move", onclick: (e: Event) => (e.stopPropagation(), this.focus(itemIndex(it))) },
         h("span", "mic-field-label", label),
-        withArrows ? arrows(it, value) : h("span", "settings-value", h("span", "value-text", value)),
-        extra ?? null,
+        withArrows ? arrows(it, text) : h("span", "settings-value", h("span", "value-text", text)),
+        note ? h("small", {}, note) : null,
       );
 
-    const playersRow = field({ kind: "players" }, "Players", String(s.players));
-    const cards = s.slots.map((slot, i) => {
-      const active = i < s.players;
-      const micInfo = slot.mic ? list.find((m) => m.key === slot.mic) : undefined;
-      const micLabel = slot.mic ? (micInfo?.label ?? settings.mic(slot.mic).label) : "No microphone";
-      const shared = slot.mic && s.slots.slice(0, s.players).filter((o) => o.mic === slot.mic).length > 1;
-      const look = playerLook(i);
-      const head = h("p", "player-card-num", h("span", "player-shape"), `Player ${i + 1}`);
-      head.firstElementChild!.innerHTML = shapeSvg(look.shape);
-      return h(
-        "div",
-        {
-          class: `player-card${active ? "" : " inactive"}${lit([slot.mic]) && active ? " lit" : ""}`,
-          style: `--player:${PLAYER_COLORS[i]}`,
-          "data-key": active ? (slot.mic ?? "") : "",
-          "data-slot": i,
-        },
-        h(
-          "div",
-          "card-gecko",
-          h("img", { class: "gecko-awake", src: look.art.idle, alt: "", draggable: "false" }),
-          h("img", { class: "gecko-asleep", src: look.art.asleep, alt: "", draggable: "false" }),
-        ),
-        head,
-        active
-          ? [
-              field({ kind: "name", slot: i }, "Name", h("span", slot.name ? "name-text" : "name-text empty", slot.name || `Player ${i + 1}`), null, false),
-              field(
-                { kind: "mic", slot: i },
-                "Microphone",
-                h("span", "mic-name", micLabel),
-                h(
-                  "div",
-                  "mic-live",
-                  h("span", "meter", h("span", "meter-fill")),
-                  h("span", "mic-note", ""),
-                  micInfo && !micInfo.connected ? h("span", "mic-warn", "not connected") : null,
-                  shared ? h("span", "mic-warn", "shared") : null,
-                ),
-              ),
-              field(
-                { kind: "difficulty", slot: i },
-                "Difficulty",
-                DIFF_LABEL[slot.difficulty],
-                h("small", "mic-field-note", DIFF_NOTE[slot.difficulty]),
-              ),
-            ]
-          : h("p", "player-off", "Not playing"),
-      );
-    });
+    const modeIt: Item = { kind: "mode" };
+    const fixed = s.singerMode === "fixed";
+    const modeRow = h(
+      "div",
+      { class: `mic-field${isFocused(modeIt) ? " focused" : ""}`, "data-sfx": "move", onclick: () => this.focus(itemIndex(modeIt)) },
+      h("span", "mic-field-label", "Singers"),
+      arrows(modeIt, fixed ? "Always the same" : "Ask before each song"),
+      h("small", "mic-field-note", this.modeNote()),
+    );
 
     const calibrating = !!this.calib;
     const calibItem = h(
@@ -520,57 +478,66 @@ export class MicSetupScreen implements Screen {
       h("span", {}, "Plays short test tones through the speakers; every connected mic measures its delay."),
     );
 
+    const singers = this.m.fixedSingers().map((p) => p.key);
+    const micLine = (d: Device, m: MicInfo) => {
+      const ms = settings.mic(m.key, m.label);
+      const fields: Record<MicField, () => HTMLElement> = {
+        player: () => value({ kind: "player", key: m.key }, "Player", ms.player ? "Yes" : "No"),
+        name: () => value({ kind: "name", key: m.key }, "Name", h("span", ms.name ? "name-text" : "name-text empty", ms.name || "Player"), undefined, false),
+        difficulty: () => value({ kind: "difficulty", key: m.key }, "Difficulty", DIFF_LABEL[ms.difficulty]),
+        sings: () => value({ kind: "sings", key: m.key }, "Sings", s.fixedSingers.includes(m.key) ? "Every song" : "No"),
+      };
+      return h(
+        "div",
+        { class: `mic-line${ms.player ? " is-player" : ""}`, "data-mic": m.key },
+        h(
+          "div",
+          { class: "mic-live", "data-key": m.key },
+          d.stereo ? h("span", "mic-chan", (m.channel ?? parseLocal(m.key)?.channel) === "R" ? "R" : "L") : null,
+          h("span", "meter", h("span", "meter-fill")),
+          h("span", "mic-note", ""),
+        ),
+        h("div", "mic-fields", this.fieldsOf(m).map((f) => fields[f]())),
+      );
+    };
+
     const deviceRow = (d: Device) => {
       const offsetKey = d.shown[0]?.key ?? d.all[0].key;
       const offIt: Item = { kind: "offset", key: offsetKey };
       const chIt: Item = { kind: "channel", device: d.id };
       const ms = settings.mic(offsetKey, d.label);
       const cal = ms.calibration;
-      const meters = (d.stereo ? d.shown : d.all.slice(0, 1)).map((m) =>
-        h(
-          "div",
-          { class: "mic-live", "data-key": m.key },
-          d.stereo ? h("span", "mic-chan", m.channel === "R" || parseLocal(m.key)?.channel === "R" ? "R" : "L") : null,
-          h("span", "meter", h("span", "meter-fill")),
-          h("span", "mic-note", ""),
-        ),
-      );
-      const value = (it: Item, label: string, text: string, note?: string) =>
-        h(
-          "div",
-          { class: `mic-value${isFocused(it) ? " focused" : ""}`, "data-sfx": "move", onclick: (e: Event) => (e.stopPropagation(), this.focus(itemIndex(it))) },
-          h("span", "mic-field-label", label),
-          arrows(it, text),
-          note ? h("small", {}, note) : null,
-        );
-      const rowFocused = isFocused(offIt) || isFocused(chIt);
+      const rowFocused = isFocused(offIt) || isFocused(chIt) || d.shown.some((m) => this.fieldsOf(m).some((kind) => isFocused({ kind, key: m.key })));
+      const first: Item = d.shown[0] ? { kind: "player", key: d.shown[0].key } : offIt;
       return h(
         "div",
         {
           class: `mic-row${rowFocused ? " active" : ""}${d.connected ? "" : " offline"}${lit(d.all.map((m) => m.key)) ? " lit" : ""}`,
           "data-device": d.id,
           "data-sfx": "move",
-          onclick: () => this.focus(itemIndex(d.stereo ? chIt : offIt)),
+          onclick: () => this.focus(itemIndex(first)),
         },
         h(
           "div",
           "mic-row-name",
           h("span", "mic-kind", d.kind === "phone" ? "Phone" : "Input"),
           h("strong", {}, d.label),
-          d.users.map((u) => {
-            const tag = h("span", { class: "mic-player", style: `--player:${PLAYER_COLORS[u]}` }, h("span", "player-shape"), `P${u + 1}`);
-            tag.firstElementChild!.innerHTML = shapeSvg(playerLook(u).shape);
-            return tag;
+          // With fixed singers: which gecko sings with it.
+          singers.flatMap((key, i) => {
+            if (!d.all.some((m) => m.key === key)) return [];
+            const tag = h("span", { class: "mic-player", style: `--player:${PLAYER_COLORS[i]}` }, h("span", "player-shape"), `P${i + 1}`);
+            tag.firstElementChild!.innerHTML = shapeSvg(playerLook(i).shape);
+            return [tag];
           }),
           h("small", {}, d.detail),
         ),
-        h("div", "mic-meters", meters),
         h(
           "div",
           "mic-values",
           d.stereo ? value(chIt, "Channel", CHANNEL_LABEL[d.channels], d.channels === "both" ? "two mics" : "one mic") : null,
           value(offIt, "Latency", `${ms.offsetMs} ms`, cal ? `calibrated ${cal.offsetMs} ms ±${cal.spreadMs}` : "not calibrated"),
         ),
+        d.shown.map((m) => micLine(d, m)),
       );
     };
     const phoneRows = this.devices.filter((d) => d.kind === "phone").map(deviceRow);
@@ -596,7 +563,7 @@ export class MicSetupScreen implements Screen {
       h("p", "board-title", "Phones as microphones"),
       h("img", { src: "/qr.svg", alt: "QR code", class: "qr" }),
       h("p", "phone-url", phoneUrl || "…"),
-      h("p", "phone-hint", "Same Wi-Fi; accept the certificate warning once, enter a name, tap Start."),
+      h("p", "phone-hint", "Same Wi-Fi; accept the certificate warning once, enter a name, tap Start. Every phone is a player."),
     );
 
     // Keep the list's scroll position across re-renders (meters re-render often).
@@ -616,22 +583,21 @@ export class MicSetupScreen implements Screen {
     this.calibPanel = this.calib || this.calibResults ? this.buildCalibPanel(list) : null;
     this.help.textContent = this.helpText(focused);
     this.body.replaceChildren(
-      h("div", "mics-players", playersRow, h("div", "player-cards", cards)),
+      h("div", "mics-players", modeRow),
       h("div", "mics-lower", h("div", "mics-list-wrap", micsList, glassScroll(micsList)), h("aside", "mics-side", phones, h("div", "mics-help-card", this.help))),
       ...(this.calibPanel ? [this.calibPanel] : []),
     );
     micsList.scrollTop = this.listScroll;
     this.renderKeys(focused);
-    // Fill in the meters and notes now, not on the next frame: an empty note collapses its
-    // line (a player card is then a line shorter, the list a line taller), and the list
-    // must be measured with the layout it keeps.
+    // Fill in the meters and notes now, not on the next frame: the list must be measured
+    // with the layout it keeps.
     this.updateLive();
     // Mouse scrolling leaves the focused row alone until the keys move the focus again.
     const release = () => (this.followFocus = false);
     micsList.addEventListener("wheel", release, { passive: true });
     micsList.parentElement!.querySelector(".glass-track")?.addEventListener("pointerdown", release);
     if (this.followFocus) this.revealFocused(micsList);
-    // Sizes still change after this (a card gains a warning, fonts, the window): keep the
+    // Sizes still change after this (fonts, the window): keep the
     // focused row in view while it follows the keys.
     const ro = new ResizeObserver(() => {
       if (micsList.isConnected && this.followFocus) this.revealFocused(micsList);
@@ -655,6 +621,14 @@ export class MicSetupScreen implements Screen {
     else if (rr.bottom > lr.bottom - pad) list.scrollTop += rr.bottom - (lr.bottom - pad);
     else if (rr.top < lr.top + pad) list.scrollTop -= lr.top + pad - rr.top;
     this.listScroll = list.scrollTop;
+  }
+
+  /** What the singer mode means right now. */
+  private modeNote(): string {
+    const s = settings.value;
+    if (s.singerMode === "ask") return "Up to four players join before each song, on their phone or here.";
+    const names = this.m.fixedSingers().map((p) => p.name);
+    return names.length ? `${names.join(", ")}: every song starts with them.` : "Choose who sings below. Until then the game asks.";
   }
 
   private buildCalibPanel(list: MicInfo[]): HTMLElement {
@@ -692,12 +666,12 @@ export class MicSetupScreen implements Screen {
   /** Key hints for the focused control. */
   private renderKeys(it: Item): void {
     const k = (key: string, label: string) => [h("kbd", {}, key), ` ${label}  `];
-    const multi = settings.value.players > 1;
     const lr: Record<Item["kind"], (HTMLElement | string)[]> = {
-      players: k("←→", "Number of players"),
+      mode: k("←→", "Ask before each song / always the same"),
+      player: k("←→", "Player yes / no"),
       name: [...k("A–Z", "Type the name"), ...k("⌫", "Delete")],
-      mic: k("←→", "Choose microphone"),
       difficulty: k("←→", "Change difficulty"),
+      sings: k("←→", "Sings every song yes / no"),
       calibrate: k("Enter", "Start calibration"),
       channel: [...k("←→", "Left / Right / Both"), ...k("Enter", "Calibrate all")],
       offset: [...k("←→", "Latency ±5 ms"), ...k("Shift", "±1 ms"), ...k("Enter", "Calibrate all")],
@@ -705,7 +679,9 @@ export class MicSetupScreen implements Screen {
     };
     this.keys.replaceChildren(
       ...lr[it.kind],
-      ...(multi ? [h("kbd", {}, "Tab"), " ", ...k("Shift Tab", "Next / previous player")] : []),
+      h("kbd", {}, "Tab"),
+      " ",
+      ...k("Shift Tab", "Next / previous field"),
       ...k("↑↓", "Move"),
       ...k("Esc", "Back"),
     );
@@ -713,14 +689,16 @@ export class MicSetupScreen implements Screen {
 
   private helpText(it: Item): string {
     switch (it.kind) {
-      case "players":
-        return "How many people sing. Each player needs a microphone to be scored.";
+      case "mode":
+        return "Ask before each song: up to four players join, on their phone or on this computer. Always the same: the players with “Sings” sing every song and nobody is asked.";
+      case "player":
+        return "Is somebody singing with this microphone? Hum into a mic to find it: its line lights up. Phones are players as soon as they connect.";
       case "name":
         return "Type to change the name (Backspace deletes).";
-      case "mic":
-        return "Pick the microphone for this player. Hum into a mic: the card of the player it belongs to lights up.";
       case "difficulty":
-        return "How close a sung note must be to count. Easy: up to 2 semitones off still counts. Medium: up to 1 semitone off. Hard: only the right note. Higher or lower; the octave never matters.";
+        return `How close a sung note must be to count; the octave never matters. ${DIFF_LABEL[settings.mic(it.key).difficulty]}: ${DIFF_NOTE[settings.mic(it.key).difficulty]}.`;
+      case "sings":
+        return "Sings every song. Up to four players; the order they are chosen in gives them their gecko.";
       case "calibrate":
         return "Measures each mic's delay (speakers/TV, room, phone) and applies it when the measurement is consistent. Turn the volume up to normal singing level.";
       case "channel":
@@ -747,8 +725,6 @@ export class MicSetupScreen implements Screen {
       const note = el.querySelector<HTMLElement>(".mic-note");
       if (note) note.textContent = voice && live?.midi != null ? noteName(live.midi).name : fresh ? "–" : "no signal";
       el.classList.toggle("voice", voice);
-      // Player cards: the gecko sleeps while its mic is missing or silent.
-      if (el.classList.contains("player-card")) el.classList.toggle("awake", !!fresh && now - (live?.lastSoundAt ?? -1e9) < 4000);
     });
   }
 
@@ -776,9 +752,9 @@ export class MicSetupScreen implements Screen {
     }
     const it = this.items[this.index];
     if (it.kind === "name" && (e.text !== undefined || e.action === "backspace")) {
-      const cur = settings.value.slots[it.slot].name;
+      const cur = settings.mic(it.key).name;
       const next = e.text !== undefined ? (cur + e.text).slice(0, NAME_MAX) : cur.slice(0, -1);
-      settings.updateSlot(it.slot, { name: next });
+      this.updateMic(it.key, { name: next });
       return true;
     }
     switch (e.action) {
@@ -789,8 +765,7 @@ export class MicSetupScreen implements Screen {
         this.moveV(1);
         return true;
       case "tab":
-        // One player: no other card to switch to.
-        if (!this.switchPlayer(e.fine ? -1 : 1)) refuse();
+        this.moveField(e.fine ? -1 : 1);
         return true;
       case "left":
       case "right":
@@ -801,9 +776,9 @@ export class MicSetupScreen implements Screen {
       case "confirm":
         if (it.kind === "calibrate" || it.kind === "offset" || it.kind === "channel") this.startCalibration();
         else if (it.kind === "showAll") this.toggleShowAll();
-        // Enter on a name finishes it: on to the microphone.
-        else if (it.kind === "name") this.moveV(1);
-        else this.adjust(it, 1, false);
+        // Enter on a name finishes it: on to the difficulty.
+        else if (it.kind === "name") this.moveField(1);
+        else this.change(it, 1, false);
         return true;
       case "back":
       case "menu":

@@ -14,6 +14,7 @@ import type { SongSummary } from "../api";
 import type { InputEvent } from "../input";
 import { addInputLayer, type Screen } from "../screens/screen";
 import { SingScreen } from "../screens/sing";
+import { mics } from "../mics/manager";
 import { settings } from "../settings";
 import { refuse } from "../theme/ui-sounds";
 import { QueueApiError, QueueClient } from "./client";
@@ -134,11 +135,10 @@ function syncConfig(): void {
 
 /** Tells the server which player sings with which phone ("You are the blue gecko"). */
 function pushSeats(): void {
-  const s = settings.value;
-  const seats: SeatReport[] = [];
-  s.slots.slice(0, s.players).forEach((slot, i) => {
-    if (slot.mic?.startsWith("phone:")) seats.push({ player: i + 1, mic_key: slot.mic });
-  });
+  // Only fixed singers have a gecko before a song: the others get one when they join.
+  const seats: SeatReport[] = mics()
+    .fixedSingers()
+    .flatMap((p, i) => (p.key.startsWith("phone:") ? [{ player: i + 1, mic_key: p.key }] : []));
   const key = JSON.stringify(seats);
   if (key === lastSeats) return;
   lastSeats = key;

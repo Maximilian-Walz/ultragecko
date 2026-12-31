@@ -9,7 +9,8 @@
 import type { LineResult } from "@ultragecko/game-wasm";
 import { api, type Highscore, type SongDetail } from "../api";
 import type { InputEvent } from "../input";
-import { settings } from "../settings";
+import { mics } from "../mics/manager";
+import { defaultSingers } from "../sing/singers";
 import { playerLook } from "../theme/geckos";
 import { END_TITLES, HIBERNATING } from "../theme/ranks";
 import { h } from "../ui/dom";
@@ -49,7 +50,7 @@ function fakeSong(): SongDetail {
 }
 
 function fakePlayer(slot: number, titleIndex: number): PlayerResult {
-  const s = settings.value.slots[slot];
+  const s = defaultSingers(mics())[slot];
   const total = TOTALS[titleIndex];
   const frac = total / 10_000;
   const golden = Math.round(total * 0.09);
@@ -103,7 +104,7 @@ export class ResultsPreviewScreen implements Screen {
     private readonly onBack: () => void,
     songId: string | null = null,
   ) {
-    this.players = Math.max(1, Math.min(4, settings.value.players));
+    this.players = Math.max(1, Math.min(4, defaultSingers(mics()).length));
     // The song shown in the header: the one focused in song select, if any.
     if (songId)
       void api

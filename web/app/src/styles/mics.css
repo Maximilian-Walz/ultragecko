@@ -30,98 +30,10 @@
 }
 
 .mics-players > .mic-field {
-  width: 26rem;
-}
-
-.player-cards {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
-}
-
-.player-card {
-  position: relative;
-  display: grid;
-  grid-template-columns: 4.6rem minmax(0, 1fr);
-  grid-auto-rows: auto;
-  column-gap: 0.7rem;
-  row-gap: 0.45rem;
-  padding: 0.9rem 0.9rem 0.9rem 0.6rem;
-  border-radius: 1rem;
-  background: linear-gradient(180deg, rgba(40, 26, 74, 0.7), rgba(20, 12, 40, 0.7));
-  border: 1.5px solid var(--edge);
-  box-shadow: inset 0 1px 0 var(--rim);
-  transition:
-    box-shadow 0.12s,
-    border-color 0.12s;
-}
-
-.player-card > :not(.card-gecko) {
-  grid-column: 2;
-}
-
-.player-card::before {
-  content: "";
-  position: absolute;
-  left: 1.2rem;
-  right: 1.2rem;
-  top: -1px;
-  height: 0.2rem;
-  border-radius: 0.2rem;
-  background: var(--player);
-  box-shadow: 0 0 0.6rem var(--player);
-}
-
-/* Identify: the card lights up in the player's colour while its mic hears a voice. */
-.player-card.voice {
-  border-color: var(--player);
-  box-shadow:
-    inset 0 1px 0 var(--rim),
-    0 0 0 1px var(--player),
-    0 0 2rem color-mix(in srgb, var(--player) 40%, transparent),
-    inset 0 0 1.6rem color-mix(in srgb, var(--player) 16%, transparent);
-}
-
-.player-card.inactive {
-  opacity: 0.45;
-}
-
-.card-gecko {
-  grid-column: 1;
-  grid-row: 1 / span 4;
-  position: relative;
-  align-self: center;
-  height: 10.5rem;
-}
-
-.card-gecko img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  transition: opacity 0.25s;
-}
-
-.card-gecko .gecko-awake {
-  opacity: 0;
-}
-
-.player-card.awake .gecko-awake {
-  opacity: 1;
-}
-
-.player-card.awake .gecko-asleep {
-  opacity: 0;
-}
-
-.card-gecko .gecko-asleep {
-  opacity: 0.6;
-  object-position: center 60%;
-}
-
-.player-card.voice .card-gecko img {
-  filter: drop-shadow(0 0 0.5rem var(--player));
+  grid-template-columns: auto 26rem minmax(0, 1fr);
+  align-items: center;
+  column-gap: 1.2rem;
 }
 
 /* Neon flicker-on when a mic or phone connects. */
@@ -149,22 +61,6 @@
   50% {
     opacity: 1;
   }
-}
-
-.player-card-num {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  font-size: 1rem;
-  font-weight: 750;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-  color: var(--player);
-}
-
-.player-off {
-  font-size: 1.2rem;
-  color: var(--text-3);
 }
 
 .mic-field {
@@ -221,7 +117,7 @@
   color: var(--text-3);
 }
 
-.mic-field.focused .name-text::after {
+.mic-value.focused .name-text::after {
   content: "";
   display: inline-block;
   width: 2px;
@@ -258,20 +154,11 @@
   background: var(--cyan);
 }
 
-.player-card .meter-fill {
-  background: var(--player);
-}
-
 .mic-note {
   width: 5.5rem;
   font-weight: 700;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
-}
-
-.mic-warn {
-  color: var(--warn);
-  font-weight: 650;
 }
 
 .mics-lower {
@@ -493,20 +380,8 @@
   font-size: 1.05rem;
 }
 
-.mic-field .value-text .mic-name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
-  font-size: 1.1rem;
-  line-height: 1.2;
-}
-
-.mic-field .value-text:has(.mic-name) {
-  white-space: normal;
-}
-
-/* Mic setup, input list (one row per device; Channel and Latency stacked on the right).
+/* Mic setup, input list: one row per device (its name; Channel and Latency on the right),
+   with a line per mic below (level, then the player's fields).
    The list scrolls in its own box with a visible tube scrollbar; the help sits in the
    right column, so nothing ever covers the list. */
 .mics-list-wrap {
@@ -589,8 +464,36 @@
 }
 
 .mic-row {
-  grid-template-columns: minmax(0, 1.4fr) minmax(9rem, 1fr) 25rem;
-  padding: 0.45rem 0.6rem 0.45rem 1rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.3rem 1.2rem;
+  padding: 0.5rem 0.6rem 0.5rem 1rem;
+}
+
+.mic-line {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem;
+}
+
+.mic-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.4rem;
+}
+
+.mic-fields .mic-value {
+  grid-template-columns: auto auto;
+}
+
+.mic-fields .mic-value.name .value-text {
+  width: 11rem;
+  text-align: left;
+}
+
+.mic-line.is-player .mic-value.player .value-text {
+  color: var(--cyan);
 }
 
 .mic-row.active {
@@ -602,14 +505,7 @@
   border-color: var(--edge-2);
 }
 
-.mic-meters {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  min-width: 0;
-}
-
-.mic-meters .mic-note {
+.mic-line .mic-note {
   width: 4.5rem;
 }
 
@@ -622,13 +518,12 @@
 
 .mic-values {
   display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
+  gap: 0.4rem;
 }
 
 .mic-value {
   display: grid;
-  grid-template-columns: 4.4rem auto minmax(0, 1fr);
+  grid-template-columns: auto auto auto;
   align-items: center;
   column-gap: 0.6rem;
   padding: 0.15rem 0.5rem;
