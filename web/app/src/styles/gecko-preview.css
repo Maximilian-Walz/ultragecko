@@ -1,0 +1,112 @@
+/* ---------------------------------------------------------------- preview geckos */
+
+.geckos .settings-body {
+  width: min(112rem, 94vw);
+  grid-template-columns: 38rem 25rem minmax(0, 1fr);
+  gap: 2rem;
+}
+
+.gecko-controls {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.geckos .settings-list {
+  flex: 0 1 auto;
+  padding-bottom: 1rem;
+}
+
+.geckos .settings-help {
+  padding: 0 0.8rem;
+  font-size: 1.3rem;
+}
+
+.settings-row.with-swatches {
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
+}
+
+.swatches {
+  flex-basis: 100%;
+  display: flex;
+  gap: 0.6rem;
+}
+
+.swatch {
+  width: 2.1rem;
+  height: 2.1rem;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--edge-2);
+  background: var(--swatch);
+  cursor: pointer;
+}
+
+.swatch.on {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* The name is typed in place: a caret while its row is focused. */
+.gecko-name .value-text {
+  min-height: 1.2em;
+  text-align: right;
+  white-space: pre;
+}
+
+.gecko-name.focused .value-text::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--cyan);
+}
+
+.gecko-stage {
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gecko-stage-art {
+  width: 100%;
+  height: 100%;
+  max-height: 42rem;
+  object-fit: contain;
+}
+
+.gecko-poses {
+  min-height: 0;
+  align-self: center;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.gecko-pose {
+  min-width: 0;
+  padding: 0.6rem 0.4rem 0.5rem;
+  border-radius: 0.8rem;
+  border: 1.5px solid var(--edge);
+  background: var(--glass);
+  color: var(--text-2);
+  font: 650 1.1rem var(--font);
+  cursor: pointer;
+}
+
+.gecko-pose canvas {
+  display: block;
+  width: 100%;
+  height: 13rem;
+  margin-bottom: 0.4rem;
+  object-fit: contain;
+}
+
+.gecko-pose.on {
+  border-color: var(--edge-2);
+  color: var(--text);
+}

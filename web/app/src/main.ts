@@ -12,6 +12,7 @@ import { shell } from "./bridge";
 import { installKeyboard, setInputTarget } from "./input";
 import { mics } from "./mics/manager";
 import { installQueue, queueHandoff, queueSingerPrompt, queueSongEnded, queueSongStarted } from "./queue";
+import { GeckoPreviewScreen } from "./screens/gecko-preview";
 import { LibraryPickerScreen } from "./screens/library-picker";
 import { MicSetupScreen } from "./screens/mic-setup";
 import { ResultsScreen } from "./screens/results";
@@ -69,6 +70,7 @@ class App {
           mics: () => this.micSetup(() => this.settings("mics")),
           previewResults: () => this.previewResults(),
           previewSounds: () => this.show(new SoundPreviewScreen(() => this.settings("previewSounds"))),
+          previewGeckos: () => this.show(new GeckoPreviewScreen(() => this.settings("previewGeckos"))),
         },
         from,
         () => this.select.resetLibrary(),

@@ -31,7 +31,7 @@ interface Item {
 }
 
 /** Sub-screens opened from the list. */
-export type LinkName = "mics" | "previewResults" | "previewSounds";
+export type LinkName = "mics" | "previewResults" | "previewSounds" | "previewGeckos";
 
 const libHelp = (text: string) => (v: View) => {
   const parts = [text];
@@ -138,7 +138,7 @@ const LOOK_ITEMS: Item[] = [
   },
 ];
 
-/** Previews for trying out the end titles and sounds, and the update check. */
+/** Previews for trying out the end titles, sounds and geckos, and the update check. */
 const ADVANCED_ITEMS: Item[] = [
   {
     group: "Advanced",
@@ -158,6 +158,13 @@ const ADVANCED_ITEMS: Item[] = [
     label: "Preview sounds",
     link: "previewSounds",
     help: "Every interface sound by name, including the results count-up and closing chord for each end title.",
+    value: () => "Open ›",
+    adjust: () => {},
+  },
+  {
+    label: "Preview geckos",
+    link: "previewGeckos",
+    help: "One gecko in every pose, to try out colours, patterns and the crest, and to see which gecko a name gets. Nothing is saved.",
     value: () => "Open ›",
     adjust: () => {},
   },

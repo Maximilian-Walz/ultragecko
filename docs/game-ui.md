@@ -313,13 +313,19 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   neighbouring titles); Enter replays; Esc returns to Settings. Nothing is saved. The
   sound list plays each interface sound and each results resolve; ←/→ change the
   Interface sounds level there.
+- **Preview geckos** (Settings → Advanced; `screens/gecko-preview.ts`): one customisable gecko
+  in every pose, with its colour, pattern, pattern colour and crest, and the look a name gives.
+  Nothing is saved, and the players do not use these geckos yet. Shapes:
+  `node scripts/draw-geckos.mjs` (from `assets/geckos`) writes `theme/gecko-paths.ts`; drawn by
+  `theme/gecko-svg.ts`, turned into a picture once by `theme/gecko-sprite.ts`; looks from names:
+  `theme/gecko-avatar.ts`.
 - **Settings** (`screens/settings.ts`), in groups: *Library* (song folder: Enter opens the
   native dialog and switches at once; song count or scan progress; Rescan now), *Game* (A/V
   offset, 5 ms steps, Shift for 1 ms; preview volume; even out song volume, with "Measuring
   loudness: 312 of 1,339" in its help (and the song count's) while the server measures; pitch
   dot on/off, see "Pitch dot"; link to microphones & players), *Look & sound* (effects, interface sounds, encouraging lines),
   *Party queue* (song queue on/off, auto-advance, songs per guest), *Advanced* (check for
-  updates, preview results, preview sounds). The list scrolls; the focused row's help is shown beside it.
+  updates, preview results, preview sounds, preview geckos). The list scrolls; the focused row's help is shown beside it.
   Changing the folder tells song select to drop its list, search and origin filter.
 - **Diagnostics**: F3 on the sing screen toggles the timing / sync overlay (A/V offset,
   clock drift, mic frames, draw cost). It is not a setting: it stays on for the session and
@@ -378,8 +384,11 @@ A blacklight terrarium at night: night violet, neon-tube light, glass. Code in
   decor", < 4010 "Hatchling", < 5010 "Tail dropper", < 6010 "Night crawler", < 7510 "Wall
   climber", < 8510 "Ceiling walker", < 9010 "Neon legend", else "Ultragecko". Every title
   gets an encouraging line (setting *Encouraging lines*; tone: positive, at most so
-  positive it is almost a hidden insult, never negative): the three lowest pick one of
-  four by a hash of song, player, score and slot (stable for a result); Night crawler
+  positive it is almost a hidden insult, never negative), and no two titles share one:
+  Terrarium decor "We know you can do it once you start trying." or "The important thing
+  is you had fun." (picked by a hash of song, player, score and slot, so stable for a
+  result), Hatchling "Loud is also a quality.", Tail dropper "Nobody can say you held
+  back.", Night crawler
   "Respectable. The neighbours agree.", Wall climber "You have clearly done this in the
   shower.", Ceiling walker "Somebody has been practising.", Neon legend "The original
   artist is getting nervous.", Ultragecko "Please leave some points for the others.",
