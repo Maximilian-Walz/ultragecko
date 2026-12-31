@@ -285,13 +285,19 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   neighbouring titles); Enter replays; Esc returns to Settings. Nothing is saved. The
   sound list plays each interface sound and each results resolve; ←/→ change the
   Interface sounds level there.
+- **Preview geckos** (Settings → Advanced; `screens/gecko-preview.ts`): one customisable gecko
+  in every pose, with its colour, pattern, pattern colour and crest, and the look a name gives.
+  Nothing is saved, and the players do not use these geckos yet. Shapes:
+  `node scripts/draw-geckos.mjs` (from `assets/geckos`) writes `theme/gecko-paths.ts`; drawn by
+  `theme/gecko-svg.ts`, turned into a picture once by `theme/gecko-sprite.ts`; looks from names:
+  `theme/gecko-avatar.ts`.
 - **Settings** (`screens/settings.ts`), in groups: *Library* (song folder: Enter opens the
   native dialog and switches at once; song count or scan progress; Rescan now), *Game* (A/V
   offset, 5 ms steps, Shift for 1 ms; preview volume; even out song volume, with "Measuring
   loudness: 312 of 1,339" in its help (and the song count's) while the server measures; pitch
   dot on/off, see "Pitch dot"; link to microphones & players, where the number of players is set), *Look & sound* (effects, interface sounds, encouraging lines),
   *Party queue* (song queue on/off, auto-advance, songs per guest), *Advanced* (check for
-  updates, preview results, preview sounds). The list scrolls; the focused row's help is shown beside it.
+  updates, preview results, preview sounds, preview geckos). The list scrolls; the focused row's help is shown beside it.
   Changing the folder tells song select to drop its list, search and origin filter.
 - **Diagnostics**: F3 on the sing screen toggles the timing / sync overlay (A/V offset,
   clock drift, mic frames, draw cost). It is not a setting: it stays on for the session and
