@@ -1,11 +1,12 @@
 // The phone page beyond the microphone: tabs (Microphone, Songs, Queue), the "now
-// playing" header and live queue updates. The microphone (mic.ts) runs independently;
+// playing" header, joining the next song (join.ts) and live queue updates. The microphone (mic.ts) runs independently;
 // switching tabs only hides sections, so it keeps streaming, keeps its wake lock and
 // reconnects on its own.
 import { exposeForAutomation } from "@ultragecko/pitch/automation.ts";
 import { artistOf, shownTitle, type QueueView } from "@ultragecko/pitch/queue.ts";
 import { h } from "./dom.ts";
 import { geckoOf } from "./geckos.ts";
+import { myPlace } from "./join.ts";
 import { QueueTab } from "./queue-tab.ts";
 import { closeSheet, sheetOpen } from "./sheet.ts";
 import { SongsTab } from "./songs.ts";
@@ -95,7 +96,8 @@ const seat = {
 let seatShown: number | null | undefined;
 
 function renderSeat(v: QueueView | null): void {
-  const player = v?.you?.player ?? null;
+  // The gecko of the song being sung, of the one joined, or (fixed singers) of every song.
+  const player = v?.now_playing?.lanes.find((l) => l.mine)?.player ?? ((myPlace(v?.lineup) + 1) || (v?.you?.player ?? null));
   if (player === seatShown) return;
   seatShown = player;
   const root = document.documentElement;
@@ -105,8 +107,8 @@ function renderSeat(v: QueueView | null): void {
     root.style.removeProperty("--player");
     seat.img.src = geckoOf(1).asleep;
     seat.player.hidden = true;
-    seat.title.textContent = "Not assigned to a player yet.";
-    seat.sub.textContent = "The host picks microphones under Microphones.";
+    seat.title.textContent = "You're not singing right now.";
+    seat.sub.textContent = "Before each song this page asks who wants to sing.";
     seat.sub.hidden = false;
   } else {
     const g = geckoOf(player);

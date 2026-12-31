@@ -17,18 +17,21 @@
       <span class="now-brand" aria-label="ultragecko"><span class="wm-ultra">ultra</span><span class="wm-gecko">gecko</span></span>
     </header>
 
+    <!-- "Sing this song?" while the game lets players join one (guest/join.ts). -->
+    <section id="join" class="join" aria-label="Sing the next song" hidden></section>
+
     <main>
       <!-- Microphone: keeps running while another tab is shown (tabs only hide sections). -->
       <section id="tab-mic" class="tab" data-tab="mic">
         <h1>Microphone</h1>
 
-        <!-- Which player this phone is (the game's seats, via the queue view's you.player). -->
+        <!-- Which player this phone is (guest/main.ts renderSeat). -->
         <div id="seat" class="seat glass unassigned" aria-live="polite">
           <img id="seat-gecko" class="seat-gecko" alt="" />
           <div class="seat-text">
             <p id="seat-player" class="seat-player" hidden></p>
-            <p id="seat-title" class="seat-title">Not assigned to a player yet.</p>
-            <p id="seat-sub" class="seat-sub">The host picks microphones under Microphones.</p>
+            <p id="seat-title" class="seat-title">You're not singing right now.</p>
+            <p id="seat-sub" class="seat-sub">Before each song this page asks who wants to sing.</p>
           </div>
         </div>
 

@@ -98,6 +98,67 @@ a {
   margin-left: auto;
 }
 
+/* ---------------------------------------------------------------- joining the next song */
+
+/* Stays in view on every tab, however far the list is scrolled. */
+.join {
+  --player: var(--cyan);
+  position: sticky;
+  top: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 1rem;
+  background: var(--surface-2);
+  border-bottom: 2px solid var(--player);
+}
+.join[hidden] {
+  display: none;
+}
+.join-gecko {
+  flex: none;
+  height: 3rem;
+  width: auto;
+}
+.join-text {
+  flex: 1;
+  min-width: 0;
+}
+.join-text p {
+  margin: 0;
+}
+.join-song {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.95rem;
+}
+.join-label {
+  margin-right: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pink);
+}
+.join-state {
+  color: var(--text-2);
+}
+.join.in .join-state {
+  color: var(--player);
+  font-weight: 700;
+}
+.join button {
+  flex: none;
+  width: auto;
+  min-width: 5.5rem;
+  min-height: var(--touch);
+  margin: 0;
+  padding: 0.5rem 1rem;
+  font-size: 1.05rem;
+}
+
 /* ---------------------------------------------------------------- tab bar */
 
 .tabbar {

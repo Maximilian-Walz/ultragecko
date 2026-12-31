@@ -84,6 +84,10 @@ export const guestApi = {
   move(entryId: number, direction: "up" | "down"): Promise<QueueView> {
     return request("POST", `/queue/${entryId}/move`, { direction });
   },
+  /** Joins the open song with this phone, or leaves it. */
+  join(lineupId: number, join: boolean): Promise<QueueView> {
+    return request("POST", "/lineup", { lineup_id: lineupId, join });
+  },
   /**
    * Live queue updates (Server-Sent Events). The browser reconnects by itself after network
    * errors but gives up on an HTTP error (e.g. the server restarting); then retry here.

@@ -279,16 +279,35 @@ async function start(): Promise<void> {
   requestAnimationFrame(render);
 }
 
-ui.start.onclick = () => {
+let started: Promise<void> | null = null;
+
+/** The microphone was started (it then stays on; the connection may still come and go). */
+export function micStarted(): boolean {
+  return started !== null;
+}
+
+/**
+ * Starts the microphone unless it is on; call it inside a tap handler (see `start`). A
+ * failure is shown on the Microphone tab and rejects with the same text.
+ */
+export function startMic(): Promise<void> {
+  if (started) return started;
   ui.start.disabled = true;
   ui.error.hidden = true;
-  start().catch((e: unknown) => {
+  started = start().catch((e: unknown) => {
+    started = null;
     ui.start.disabled = false;
     const err = e as { name?: string; message?: string };
-    showError(
+    const text =
       err.name === "NotAllowedError"
         ? "Microphone permission was denied. Allow it in the browser's site settings and try again."
-        : `Could not start: ${err.message ?? String(e)}`,
-    );
+        : `Could not start: ${err.message ?? String(e)}`;
+    showError(text);
+    throw new Error(text);
   });
+  return started;
+}
+
+ui.start.onclick = () => {
+  startMic().catch(() => {}); // shown already
 };
