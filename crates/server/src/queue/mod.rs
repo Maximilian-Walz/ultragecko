@@ -13,7 +13,9 @@
 //!   `/api/v1/queue`) may do anything; the guest one (LAN listener, under
 //!   `/guest/v1`) is limited to read-only library access and the guest's own
 //!   entries, with per-guest caps and rate limits.
+//! - [`lineup`] is who joined to sing the next song.
 
+pub mod lineup;
 pub mod routes;
 
 use std::{
@@ -32,6 +34,7 @@ use crate::{
     api::types::{SongSummary, SongTag},
     library::tags,
 };
+use lineup::{Lineup, LineupPlayer, LineupView};
 
 /// Default number of songs one guest may have waiting in the queue.
 pub const DEFAULT_MAX_PER_GUEST: u32 = 3;
@@ -166,6 +169,9 @@ struct Playing {
 /// A player lane of the song playing now, as reported by the game UI.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Lane {
+    /// 1-based player number (the gecko); missing: the lane's position.
+    #[serde(default)]
+    pub player: Option<u8>,
     pub name: String,
     pub color: Option<String>,
     pub score: Option<u32>,
@@ -194,6 +200,9 @@ struct State {
     /// Live, not persisted.
     #[serde(skip)]
     seats: Vec<Seat>,
+    /// Who sings the next song; live, not persisted.
+    #[serde(skip)]
+    lineup: Option<Lineup>,
 }
 
 /// Who is looking at or changing the queue.
@@ -225,6 +234,9 @@ pub struct QueueView {
     pub revision: u64,
     pub config: QueueConfig,
     pub now_playing: Option<PlayingView>,
+    /// Players can join this song now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lineup: Option<LineupView>,
     /// Waiting songs, next first.
     pub entries: Vec<EntryView>,
     /// For guests: their own numbers.
@@ -592,7 +604,7 @@ impl Queue {
                 .iter()
                 .enumerate()
                 .map(|(i, l)| LaneView {
-                    player: i + 1,
+                    player: l.player.map_or(i + 1, usize::from),
                     name: l.name.clone(),
                     color: l.color.clone(),
                     score: l.score,
@@ -619,6 +631,10 @@ impl Queue {
             revision,
             config: st.config.clone(),
             now_playing,
+            lineup: st
+                .lineup
+                .as_ref()
+                .map(|l| l.view(my_mic.as_deref(), matches!(viewer, Viewer::Host))),
             entries,
             you,
         }
@@ -897,6 +913,7 @@ impl Queue {
                 },
             };
             st.playing = Some(playing);
+            st.lineup = None;
             Ok(())
         })?;
         Ok(self.view(&Viewer::Host).now_playing.expect("just set"))
@@ -907,6 +924,8 @@ impl Queue {
     /// UI restarts while a song was playing).
     pub fn stop(&self, requeue: bool) -> QResult<()> {
         self.mutate(|st| {
+            // The game UI opens the next line-up after this (or restarted).
+            st.lineup = None;
             if let Some(p) = st.playing.take()
                 && requeue
                 && let (Some(id), Some(added_by)) = (p.entry_id, p.added_by)
@@ -936,6 +955,7 @@ impl Queue {
         let lanes: Vec<Lane> = lanes
             .into_iter()
             .map(|l| Lane {
+                player: l.player.filter(|p| (1..=MAX_LANES as u8).contains(p)),
                 name: l.name.chars().take(32).collect(),
                 color: l.color.filter(|c| valid_color(c)),
                 score: l.score.map(|s| s.min(10_000)),
@@ -981,6 +1001,89 @@ impl Queue {
         drop(st);
         self.revision.send_modify(|r| *r += 1);
         Ok(true)
+    }
+
+    /// Changes live state that is not persisted; subscribers are notified when
+    /// `f` says it changed.
+    fn change_live(&self, f: impl FnOnce(&mut State) -> QResult<bool>) -> QResult<()> {
+        let changed = f(&mut self.state.lock().unwrap())?;
+        if changed {
+            self.revision.send_modify(|r| *r += 1);
+        }
+        Ok(())
+    }
+
+    /// Lets `players` join `song`. For the song that already has a line-up
+    /// (same queue entry) everyone who joined stays in: the results screen
+    /// opens it, and the song's own screen takes it over.
+    pub fn open_lineup(
+        &self,
+        song: QueueSong,
+        entry_id: Option<u64>,
+        mut players: Vec<LineupPlayer>,
+    ) -> QResult<()> {
+        lineup::check_players(&mut players)?;
+        self.change_live(|st| {
+            if let Some(l) = &mut st.lineup
+                && l.is_for(&song.id, entry_id)
+            {
+                return Ok(l.set_players(players));
+            }
+            if let Some(id) = entry_id
+                && !st
+                    .entries
+                    .iter()
+                    .any(|e| e.id == id && e.song.id == song.id)
+            {
+                return Err(QueueError::not_found());
+            }
+            let id = st.next_id;
+            st.next_id += 1;
+            st.lineup = Some(Lineup::new(id, song, entry_id, players));
+            Ok(true)
+        })
+    }
+
+    /// The players changed (a phone connected, a name). Ignored without a line-up.
+    pub fn set_lineup_players(&self, mut players: Vec<LineupPlayer>) -> QResult<()> {
+        lineup::check_players(&mut players)?;
+        self.change_live(|st| Ok(st.lineup.as_mut().is_some_and(|l| l.set_players(players))))
+    }
+
+    pub fn close_lineup(&self) -> QResult<()> {
+        self.change_live(|st| Ok(st.lineup.take().is_some()))
+    }
+
+    /// Joins or leaves line-up `id`. The host names the player's microphone; a
+    /// guest can only be their own phone.
+    pub fn set_joined(
+        &self,
+        viewer: &Viewer,
+        id: u64,
+        mic_key: Option<&str>,
+        join: bool,
+    ) -> QResult<()> {
+        let key = match (viewer, mic_key) {
+            (Viewer::Host, Some(k)) => k.to_string(),
+            (Viewer::Host, None) => return Err(QueueError::bad_request("missing mic_key")),
+            (Viewer::Guest(d), _) => format!("phone:{d}"),
+            (Viewer::Anonymous, _) => return Err(QueueError::bad_request("missing device id")),
+        };
+        self.change_live(|st| {
+            let l = st.lineup.as_mut().filter(|l| l.id == id).ok_or_else(|| {
+                QueueError::new(
+                    StatusCode::CONFLICT,
+                    "lineup_closed",
+                    "this song is not open for singers any more",
+                )
+            })?;
+            if join {
+                l.join(&key)?;
+            } else {
+                l.leave(&key);
+            }
+            Ok(true)
+        })
     }
 
     pub fn set_config(&self, cfg: QueueConfig) -> QResult<QueueConfig> {

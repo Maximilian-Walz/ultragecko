@@ -105,6 +105,7 @@ export function installQueue(app: QueueApp): void {
     const cur = app.current;
     if (!(cur instanceof SingScreen) || !queue.view?.now_playing) return;
     const lanes: LaneReport[] = cur.players.map((p) => ({
+      player: p.slot + 1,
       name: p.name,
       color: p.color,
       score: p.score === null ? null : Math.round(p.score),

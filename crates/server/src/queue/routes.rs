@@ -27,7 +27,7 @@ use tokio::sync::watch;
 
 use super::{
     Lane, QResult, Queue, QueueConfig, QueueError, QueueSong, QueueView, Seat, Viewer,
-    valid_device_id,
+    lineup::LineupPlayer, valid_device_id,
 };
 use crate::{
     api::{
@@ -45,6 +45,8 @@ use crate::{
 pub const DEVICE_HEADER: &str = "x-device-id";
 /// Largest accepted request body.
 const MAX_BODY: usize = 4 * 1024;
+/// The game UI's list of players is longer.
+const MAX_PLAYERS_BODY: usize = 64 * 1024;
 /// Guest search: longest query text and largest page.
 const MAX_QUERY_CHARS: usize = 100;
 const MAX_GUEST_LIMIT: u32 = 60;
@@ -108,6 +110,14 @@ fn no_library() -> Response {
 /// Parses a JSON body: `Content-Type: application/json` is required (so a
 /// plain HTML form on another site cannot post here), size is bounded.
 fn parse_body<T: DeserializeOwned>(headers: &HeaderMap, body: &Bytes) -> Result<T, Response> {
+    parse_body_up_to(MAX_BODY, headers, body)
+}
+
+fn parse_body_up_to<T: DeserializeOwned>(
+    max: usize,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Result<T, Response> {
     let json = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -119,7 +129,7 @@ fn parse_body<T: DeserializeOwned>(headers: &HeaderMap, body: &Bytes) -> Result<
             "Content-Type must be application/json",
         ));
     }
-    if body.len() > MAX_BODY {
+    if body.len() > max {
         return Err(error(
             StatusCode::PAYLOAD_TOO_LARGE,
             "bad_request",
@@ -211,6 +221,9 @@ pub fn host_router(queue: Arc<Queue>, host: Arc<LibraryHost>) -> Router {
         .route("/playing", post(host_start).delete(host_stop))
         .route("/playing/lanes", put(host_lanes))
         .route("/seats", put(host_seats))
+        .route("/lineup", put(host_lineup_open).delete(host_lineup_close))
+        .route("/lineup/players", put(host_lineup_players))
+        .route("/lineup/singers", post(host_lineup_join))
         .route("/{id}", axum::routing::delete(host_remove))
         .route("/{id}/move", post(host_move))
         .with_state(Ctx {
@@ -360,6 +373,72 @@ async fn host_seats(State(c): State<Ctx>, headers: HeaderMap, body: Bytes) -> Re
     }
 }
 
+#[derive(Deserialize)]
+struct LineupBody {
+    song_id: String,
+    #[serde(default)]
+    entry_id: Option<u64>,
+    players: Vec<LineupPlayer>,
+}
+
+async fn host_lineup_open(State(c): State<Ctx>, headers: HeaderMap, body: Bytes) -> Response {
+    let b: LineupBody = match parse_body_up_to(MAX_PLAYERS_BODY, &headers, &body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let song = match playable_song(&c.library(), b.song_id).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    reply(
+        c.queue
+            .open_lineup(song, b.entry_id, b.players)
+            .map(|()| c.queue.view(&Viewer::Host)),
+    )
+}
+
+async fn host_lineup_close(State(c): State<Ctx>) -> Response {
+    reply(c.queue.close_lineup().map(|()| c.queue.view(&Viewer::Host)))
+}
+
+#[derive(Deserialize)]
+struct LineupPlayersBody {
+    players: Vec<LineupPlayer>,
+}
+
+async fn host_lineup_players(State(c): State<Ctx>, headers: HeaderMap, body: Bytes) -> Response {
+    let b: LineupPlayersBody = match parse_body_up_to(MAX_PLAYERS_BODY, &headers, &body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    reply(
+        c.queue
+            .set_lineup_players(b.players)
+            .map(|()| c.queue.view(&Viewer::Host)),
+    )
+}
+
+/// `mic_key` is the host's only: a guest joins with their own phone.
+#[derive(Deserialize)]
+struct JoinBody {
+    lineup_id: u64,
+    join: bool,
+    #[serde(default)]
+    mic_key: Option<String>,
+}
+
+async fn host_lineup_join(State(c): State<Ctx>, headers: HeaderMap, body: Bytes) -> Response {
+    let b: JoinBody = match parse_body(&headers, &body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    reply(
+        c.queue
+            .set_joined(&Viewer::Host, b.lineup_id, b.mic_key.as_deref(), b.join)
+            .map(|()| c.queue.view(&Viewer::Host)),
+    )
+}
+
 // ---------------------------------------------------------------- guest
 
 /// A song as phones see it: no paths, files or diagnostics.
@@ -432,6 +511,7 @@ pub fn guest_router(queue: Arc<Queue>, host: Arc<LibraryHost>) -> Router {
         .route("/queue/events", get(guest_events))
         .route("/queue/{id}", axum::routing::delete(guest_remove))
         .route("/queue/{id}/move", post(guest_move))
+        .route("/lineup", post(guest_lineup_join))
         .fallback(|| async { error(StatusCode::NOT_FOUND, "not_found", "no such endpoint") })
         // Bodies are tiny JSON objects; refuse bigger ones before buffering.
         .layer(axum::extract::DefaultBodyLimit::max(MAX_BODY))
@@ -674,6 +754,31 @@ async fn guest_remove(
         return queue_error(e);
     }
     reply(c.queue.remove(&viewer, id).map(|()| c.queue.view(&viewer)))
+}
+
+/// Join or leave the next song with this phone.
+async fn guest_lineup_join(
+    State(c): State<Ctx>,
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let viewer = match require_guest(&headers) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if let Err(e) = c.queue.take_edit_token(remote.ip()) {
+        return queue_error(e);
+    }
+    let b: JoinBody = match parse_body(&headers, &body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    reply(
+        c.queue
+            .set_joined(&viewer, b.lineup_id, None, b.join)
+            .map(|()| c.queue.view(&viewer)),
+    )
 }
 
 #[derive(Deserialize)]
