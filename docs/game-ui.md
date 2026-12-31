@@ -350,8 +350,11 @@ A blacklight terrarium at night: night violet, neon-tube light, glass. Code in
   decor", < 4010 "Hatchling", < 5010 "Tail dropper", < 6010 "Night crawler", < 7510 "Wall
   climber", < 8510 "Ceiling walker", < 9010 "Neon legend", else "Ultragecko". Every title
   gets an encouraging line (setting *Encouraging lines*; tone: positive, at most so
-  positive it is almost a hidden insult, never negative): the three lowest pick one of
-  four by a hash of song, player, score and slot (stable for a result); Night crawler
+  positive it is almost a hidden insult, never negative), and no two titles share one:
+  Terrarium decor "We know you can do it once you start trying." or "The important thing
+  is you had fun." (picked by a hash of song, player, score and slot, so stable for a
+  result), Hatchling "Loud is also a quality.", Tail dropper "Nobody can say you held
+  back.", Night crawler
   "Respectable. The neighbours agree.", Wall climber "You have clearly done this in the
   shower.", Ceiling walker "Somebody has been practising.", Neon legend "The original
   artist is getting nervous.", Ultragecko "Please leave some points for the others.",

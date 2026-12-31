@@ -93,24 +93,17 @@ export function lastPlace(totals: readonly (number | null)[]): boolean[] {
   return totals.map((t) => !none && t === low);
 }
 
-/** The three lowest ranks share this pool (one is picked per result). */
-const LOW_SUBLINES = [
-  "We know you can do it once you start trying.",
-  "The important thing is you had fun.",
-  "Loud is also a quality.",
-  "Nobody can say you held back.",
-] as const;
-
 /**
  * Sublines under the end titles (setting "Encouraging lines"), by rank: 0 Hibernating,
  * 1–8 Terrarium decor … Ultragecko. Tone: positive, at most so positive it is almost a
- * hidden insult; never negative. Several lines for a rank: one is picked per result.
+ * hidden insult; never negative. Several lines for a rank: one is picked per result. No
+ * line belongs to two ranks, so different titles never show the same one.
  */
 export const SUBLINES: Readonly<Record<number, readonly string[]>> = {
   0: ["A bold artistic silence."],
-  1: LOW_SUBLINES,
-  2: LOW_SUBLINES,
-  3: LOW_SUBLINES,
+  1: ["We know you can do it once you start trying.", "The important thing is you had fun."],
+  2: ["Loud is also a quality."],
+  3: ["Nobody can say you held back."],
   4: ["Respectable. The neighbours agree."],
   5: ["You have clearly done this in the shower."],
   6: ["Somebody has been practising."],
