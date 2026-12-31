@@ -1,6 +1,8 @@
 /**
  * Results screen hand-off: "Next: <song> (added by <name>)" with an auto-advance countdown
- * that any key cancels. Attached to a results screen from outside (an input layer, see
+ * that any key cancels. Players can already join that song: with their number key or a click
+ * (which do not cancel) or on their phone; the overlay before the song (join-panel.ts) opens
+ * with them. Attached to a results screen from outside (an input layer, see
  * screens/screen.ts), so the results screen itself knows nothing about the queue.
  */
 import { artistOf, shownTitle, type QueueEntry } from "@ultragecko/pitch/queue.ts";
@@ -9,6 +11,10 @@ import { addInputLayer, type Screen } from "../screens/screen";
 import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
 import type { QueueClient } from "./client";
+import type { SoundName } from "../theme/sfx";
+import { mics } from "../mics/manager";
+import { knownSingers } from "../sing/singers";
+import { isJoinKey, JoinSession, placesRow, playerOfKey, type JoinPlayer } from "./join-session";
 import { KEYS } from "./keys";
 
 export const COUNTDOWN_S = 10;
@@ -21,26 +27,34 @@ export class Handoff {
   private counting: boolean;
   private unsub: () => void;
   private next: QueueEntry | null = null;
+  /** Joining the next song; null: nobody is asked (fixed singers, no players). */
+  private session: JoinSession | null = null;
+  private sessionEntry: number | null = null;
+  private sound: SoundName | null | undefined = undefined;
 
   constructor(
     private readonly client: QueueClient,
     autoAdvance: boolean,
-    private readonly start: (e: QueueEntry) => void,
+    private readonly start: (e: QueueEntry, auto: boolean) => void,
   ) {
     this.counting = autoAdvance;
     this.remaining = COUNTDOWN_S;
     // Clicks here must not reach the results screen (a click there continues to song select).
     this.el.addEventListener("click", (e) => {
       e.stopPropagation();
-      if ((e.target as HTMLElement).closest(".handoff-go")) this.go();
+      const t = e.target as HTMLElement;
+      const key = t.closest<HTMLElement>(".join-chip")?.dataset.key;
+      if (t.closest(".handoff-go")) this.go(false);
+      else if (key) this.toggle(this.session?.players().find((p) => p.key === key));
       else this.cancel();
     });
-    this.unsub = client.subscribe(() => this.render());
+    const unsubs = [client.subscribe(() => this.render()), mics().onChange(() => this.render())];
+    this.unsub = () => unsubs.forEach((fn) => fn());
     if (this.counting) {
       this.timer = window.setInterval(() => {
         if (!this.counting) return;
         this.remaining -= 1;
-        if (this.remaining <= 0) this.go();
+        if (this.remaining <= 0) this.go(true);
         else this.render();
       }, 1000);
     }
@@ -53,8 +67,7 @@ export class Handoff {
     else screen.el.append(this.el);
     addInputLayer(screen, {
       handleInput: (e) => this.handleInput(e),
-      // Any key stopping the countdown sounds like going back (Ctrl+N: confirm, as usual).
-      inputSound: (e) => (e.action === "queueNext" ? undefined : "back"),
+      inputSound: () => this.sound,
       unmounted: () => this.dispose(),
     });
   }
@@ -66,6 +79,7 @@ export class Handoff {
   private render(): void {
     this.next = this.client.next();
     const e = this.next;
+    this.followNext();
     if (!e) {
       this.counting = false;
       this.el.hidden = true;
@@ -82,6 +96,7 @@ export class Handoff {
         ` · ${artistOf(e.song)}`,
         h("span", "handoff-by", e.by_host ? "" : ` (added by ${e.added_by})`),
       ),
+      ...(this.session ? this.joinRows(this.session) : []),
       this.counting
         ? h(
             "div",
@@ -93,10 +108,51 @@ export class Handoff {
     );
   }
 
-  private go(): void {
+  /** Lets players join the song that is next now; whoever joined another one is out. */
+  private followNext(): void {
+    const id = this.next && !knownSingers(mics()) ? this.next.id : null;
+    if (id === this.sessionEntry) return;
+    this.session?.dispose(id === null);
+    this.sessionEntry = id;
+    this.session = null;
+    if (id !== null) this.session = new JoinSession(this.client, mics(), this.next!.song.id, id, () => this.render());
+  }
+
+  private joinRows(session: JoinSession): HTMLElement[] {
+    return [
+      placesRow(session.lineup),
+      h(
+        "div",
+        "join-chips",
+        h("span", {}, "Join:"),
+        session
+          .players()
+          .filter((p) => p.place === null && p.connected)
+          .map((p) =>
+            h(
+              "button",
+              { class: "join-chip", tabindex: -1, "data-key": p.key, "data-sfx": "confirm" },
+              p.number <= 9 ? h("kbd", {}, String(p.number)) : null,
+              ` ${p.name}`,
+            ),
+          ),
+      ),
+    ];
+  }
+
+  private toggle(p: JoinPlayer | undefined): SoundName | null {
+    const did = this.session?.toggle(p);
+    if (!did) refuse();
+    return did === "joined" ? "confirm" : did === "left" ? "back" : null;
+  }
+
+  private go(auto: boolean): void {
     const e = this.next;
+    // Who joined stays in: the song's own screen takes the line-up over.
+    this.session?.dispose(false);
+    this.session = null;
     this.dispose();
-    if (e) this.start(e);
+    if (e) this.start(e, auto);
   }
 
   private cancel(): void {
@@ -107,11 +163,17 @@ export class Handoff {
   }
 
   handleInput(e: InputEvent): boolean {
+    this.sound = undefined;
     if (e.action === "queueNext" && this.next) {
-      this.go();
+      this.go(false);
+      return true;
+    }
+    if (this.session && isJoinKey(e.text)) {
+      if (!e.repeat) this.sound = this.toggle(playerOfKey(this.session.players(), e.text));
       return true;
     }
     if (this.counting) {
+      this.sound = "back"; // any key stopping the countdown sounds like going back
       this.cancel();
       return true;
     }
@@ -126,5 +188,7 @@ export class Handoff {
     this.counting = false;
     window.clearInterval(this.timer);
     this.unsub();
+    this.session?.dispose(true);
+    this.session = null;
   }
 }

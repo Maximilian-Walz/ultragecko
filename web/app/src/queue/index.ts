@@ -13,21 +13,23 @@ import { shownTitle, type LaneReport, type QueueConfig, type QueueEntry, type Se
 import type { SongSummary } from "../api";
 import type { InputEvent } from "../input";
 import { addInputLayer, type Screen } from "../screens/screen";
-import { SingScreen } from "../screens/sing";
+import { SingScreen, type SingerPrompt } from "../screens/sing";
 import { mics } from "../mics/manager";
 import { settings } from "../settings";
+import { knownSingers } from "../sing/singers";
 import { refuse } from "../theme/ui-sounds";
 import { QueueApiError, QueueClient } from "./client";
 import { Handoff } from "./handoff";
 import { QueueIndicator, QueueManager } from "./indicator";
+import { JoinPanel } from "./join-panel";
 import "./queue.css";
 
 /** What the queue needs from the app. */
 export interface QueueApp {
   readonly current: Screen | null;
   readonly select: Screen & { focused(): SongSummary | null };
-  /** Starts singing a queued song. */
-  singQueued(entry: QueueEntry): void;
+  /** Starts singing a queued song (`auto`: after the results screen's countdown). */
+  singQueued(entry: QueueEntry, auto?: boolean): void;
 }
 
 export const queue = new QueueClient();
@@ -177,6 +179,15 @@ async function addFocused(song: SongSummary | null, indicator: QueueIndicator): 
 // --- hooks called by main.ts -------------------------------------------------------------
 
 /**
+ * The opt-in overlay for a song; undefined when nobody is asked: the singers are fixed or no
+ * player is connected (or the queue is not in use, as in tools).
+ */
+export function queueSingerPrompt(songId: string, entryId: number | undefined, auto: boolean): (() => SingerPrompt) | undefined {
+  if (!installed || knownSingers(mics())) return undefined;
+  return () => new JoinPanel(queue, mics(), songId, entryId, auto);
+}
+
+/**
  * A song starts singing (`entryId`: it was started from the queue). The client sends its
  * commands one at a time, in order, so a quick quit (Esc while loading) can never reach the
  * server before this start and leave a stale "now playing" on the phones.
@@ -184,7 +195,11 @@ async function addFocused(song: SongSummary | null, indicator: QueueIndicator): 
 export function queueSongStarted(songId: string, entryId?: number): void {
   if (!installed) return;
   lastLanes = "";
-  void queue.playing(songId, entryId).catch((e: unknown) => console.error("queue", e));
+  void queue
+    .playing(songId, entryId)
+    // Its guest took it out of the queue while the singers were joining.
+    .catch((e: unknown) => (e instanceof QueueApiError && e.status === 404 && entryId !== undefined ? queue.playing(songId) : Promise.reject(e)))
+    .catch((e: unknown) => console.error("queue", e));
 }
 
 /** The song ended: finished, finished early or quit (sent after the start, see above). */
@@ -197,5 +212,5 @@ export function queueSongEnded(): void {
 export function queueHandoff(results: Screen): void {
   const app = installed;
   if (!app || !enabled()) return;
-  new Handoff(queue, settings.value.queueAutoAdvance, (e) => app.singQueued(e)).attach(results);
+  new Handoff(queue, settings.value.queueAutoAdvance, (e, auto) => app.singQueued(e, auto)).attach(results);
 }

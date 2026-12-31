@@ -8,14 +8,14 @@ function toSingers(players: Player[]): Singer[] {
   return players.slice(0, MAX_SINGERS).map((p, slot) => ({ slot, key: p.key, name: p.name, difficulty: p.difficulty }));
 }
 
-/** The fixed singers, or the unscored lane when there are no players at all; null: ask. */
+/** The fixed singers, or the unscored lane when nobody could join (no connected player); null: ask. */
 export function knownSingers(m: Pick<MicManager, "fixedSingers" | "players">): Singer[] | null {
   const fixed = m.fixedSingers();
   if (fixed.length) return toSingers(fixed);
-  return m.players().length ? null : [UNSCORED_SINGER];
+  return m.players().some((p) => p.connected) ? null : [UNSCORED_SINGER];
 }
 
 /** Singers without asking: the known ones, else the first players of the list. */
 export function defaultSingers(m: Pick<MicManager, "fixedSingers" | "players">): Singer[] {
-  return knownSingers(m) ?? toSingers(m.players());
+  return knownSingers(m) ?? toSingers(m.players().filter((p) => p.connected));
 }

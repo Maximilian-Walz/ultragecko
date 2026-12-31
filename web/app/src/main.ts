@@ -11,7 +11,7 @@ import { api } from "./api";
 import { shell } from "./bridge";
 import { installKeyboard, setInputTarget } from "./input";
 import { mics } from "./mics/manager";
-import { installQueue, queueHandoff, queueSongEnded, queueSongStarted } from "./queue";
+import { installQueue, queueHandoff, queueSingerPrompt, queueSongEnded, queueSongStarted } from "./queue";
 import { LibraryPickerScreen } from "./screens/library-picker";
 import { MicSetupScreen } from "./screens/mic-setup";
 import { ResultsScreen } from "./screens/results";
@@ -89,14 +89,24 @@ class App {
     return screen;
   }
 
-  /** `queueEntry`: the song comes from the party queue (see queue/). */
-  sing(songId: string, opts: SingOptions = {}, queueEntry?: number): SingScreen {
-    queueSongStarted(songId, queueEntry);
+  /**
+   * `queueEntry`: the song comes from the party queue (see queue/); `auto`: by itself, after
+   * the results screen's countdown. It leaves the queue once its singers are known.
+   */
+  sing(songId: string, opts: SingOptions = {}, queueEntry?: number, auto = false): SingScreen {
+    const askSingers = opts.singers ? undefined : queueSingerPrompt(songId, queueEntry, auto);
+    let started = false;
+    const start = () => {
+      if (!started) queueSongStarted(songId, queueEntry);
+      started = true;
+    };
+    if (!askSingers) start();
     // Back on song select, this song is selected.
     this.select.sung(songId);
     const screen: SingScreen = new SingScreen(
       songId,
       {
+        onSingers: start,
         onFinished: (result) => {
           queueSongEnded();
           const results = new ResultsScreen(result, () => this.show(this.select));
@@ -104,11 +114,11 @@ class App {
           this.show(results);
         },
         onQuit: () => {
-          queueSongEnded();
+          if (started) queueSongEnded();
           this.show(this.select);
         },
       },
-      opts,
+      { askSingers, ...opts },
     );
     this.show(screen);
     return screen;
@@ -263,7 +273,7 @@ async function main(): Promise<void> {
       return app.current;
     },
     select: app.select,
-    singQueued: (e) => app.sing(e.song.id, {}, e.id),
+    singQueued: (e, auto) => app.sing(e.song.id, {}, e.id, auto),
   });
   // Handles for automation only (e2e tests drive the UI through the keyboard; see automation.ts).
   exposeForAutomation("ugApp", app);

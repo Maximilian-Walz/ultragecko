@@ -5,17 +5,20 @@ import type { Player } from "../src/mics/types.ts";
 import { createPlayers, UNSCORED_SINGER } from "../src/sing/players.ts";
 import { defaultSingers, knownSingers } from "../src/sing/singers.ts";
 
-const player = (key: string): Player => ({ key, kind: "local", name: key.toUpperCase(), difficulty: "hard", connected: true });
+/** Keys ending in "!" are not connected. */
+const player = (key: string): Player => ({ key, kind: "local", name: key.toUpperCase(), difficulty: "hard", connected: !key.endsWith("!") });
 const mics = (players: string[], fixed: string[] = []) => ({ players: () => players.map(player), fixedSingers: () => fixed.map(player) });
 
 test("known singers: the fixed ones in their order; nobody to ask: the unscored lane; else unknown", () => {
   assert.deepEqual(knownSingers(mics(["a", "b"], ["b", "a"]))!.map((s) => [s.slot, s.key]), [[0, "b"], [1, "a"]]);
   assert.deepEqual(knownSingers(mics([])), [UNSCORED_SINGER]);
-  assert.equal(knownSingers(mics(["a"])), null);
+  assert.deepEqual(knownSingers(mics(["a!"])), [UNSCORED_SINGER], "nobody connected could join");
+  assert.equal(knownSingers(mics(["a!", "b"])), null);
+  assert.deepEqual(knownSingers(mics(["a!"], ["a!"]))!.map((s) => s.key), ["a!"], "a fixed singer keeps the lane while offline");
 });
 
 test("default singers: at most four", () => {
-  assert.deepEqual(defaultSingers(mics(["a", "b", "c", "d", "e"])).map((s) => s.key), ["a", "b", "c", "d"]);
+  assert.deepEqual(defaultSingers(mics(["x!", "a", "b", "c", "d", "e"])).map((s) => s.key), ["a", "b", "c", "d"]);
 });
 
 test("lanes: a singer keeps the gecko of their place, voices alternate by lane", () => {
