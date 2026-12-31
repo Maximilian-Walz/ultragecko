@@ -23,19 +23,6 @@
   gap: 1.2rem;
 }
 
-.mics-players {
-  display: flex;
-  flex-direction: column;
-  gap: 0.8rem;
-}
-
-.mics-players > .mic-field {
-  display: grid;
-  grid-template-columns: auto 26rem minmax(0, 1fr);
-  align-items: center;
-  column-gap: 1.2rem;
-}
-
 /* Neon flicker-on when a mic or phone connects. */
 .fx-full .lit,
 .fx-subtle .lit {
@@ -63,19 +50,6 @@
   }
 }
 
-.mic-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.45rem 0.7rem;
-  border-radius: 0.6rem;
-  background: rgba(7, 3, 16, 0.45);
-  border: 1.5px solid var(--edge);
-  cursor: pointer;
-  min-width: 0;
-}
-
-.mic-field.focused,
 .mic-row.focused,
 .mic-action.focused {
   border-color: var(--cyan);
@@ -88,24 +62,6 @@
   color: var(--text-3);
 }
 
-.mic-field .settings-value {
-  justify-content: space-between;
-  font-size: 1.3rem;
-}
-
-.mic-field .value-text {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mic-field.focused .value-text {
-  color: var(--cyan);
-}
-
-.mic-field .arrow,
 .mic-row .arrow {
   width: 2rem;
   height: 2rem;
@@ -265,19 +221,6 @@
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--text-3);
-}
-
-.mic-player {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  align-self: center;
-  padding: 0.05rem 0.45rem;
-  border-radius: 0.3rem;
-  border: 1.5px solid var(--player);
-  color: var(--player);
-  font-size: 0.9rem;
-  font-weight: 800;
 }
 
 .mic-row.focused .value-text {
@@ -464,12 +407,118 @@
   padding: 0.5rem 0.6rem 0.5rem 1rem;
 }
 
+/* A mic's line: unlit while it is inactive; an active one glows, in its gecko's colour when
+   it sings every song. */
 .mic-line {
+  --player: var(--cyan);
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr);
+  grid-template-columns: 3.4rem minmax(8rem, 13rem) minmax(0, 1fr);
   align-items: center;
   gap: 1rem;
+  min-height: 2.6rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 0.7rem;
+  border: 1.5px solid transparent;
+}
+
+.mic-line.is-player {
+  min-height: 3.6rem;
+  border-color: color-mix(in srgb, var(--player) 60%, transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--player) 24%, transparent), color-mix(in srgb, var(--player) 6%, transparent) 70%);
+  box-shadow: inset 0.3rem 0 0 var(--player);
+}
+
+.mic-line.is-player:has(.voice) {
+  border-color: var(--player);
+  box-shadow:
+    inset 0.3rem 0 0 var(--player),
+    0 0 1rem color-mix(in srgb, var(--player) 45%, transparent);
+}
+
+.mic-line .meter-fill {
+  background: var(--text-3);
+}
+
+.mic-line.is-player .meter-fill {
+  background: var(--player);
+}
+
+.mic-line.is-player .mic-note {
+  color: var(--text);
+}
+
+.mic-look {
+  display: grid;
+  place-items: center;
+  height: 3rem;
+  color: var(--text-3);
+}
+
+.mic-line:not(.is-player) .mic-look {
+  height: 1.8rem;
+  opacity: 0.6;
+}
+
+.mic-line.is-player .mic-look {
+  color: var(--player);
+}
+
+.mic-look img {
+  height: 3rem;
+  max-width: 3.4rem;
+  object-fit: contain;
+}
+
+.mic-icon svg {
+  display: block;
+  width: 1.8rem;
+  height: 1.8rem;
+}
+
+.mic-line.is-player .mic-icon svg {
+  width: 2.3rem;
+  height: 2.3rem;
+  filter: drop-shadow(0 0 0.4rem color-mix(in srgb, var(--player) 60%, transparent));
+}
+
+/* An on/off switch (ui/switch.ts). */
+.switch {
+  position: relative;
+  flex: none;
+  width: 3rem;
+  height: 1.6rem;
+  border-radius: 0.8rem;
+  border: 1.5px solid var(--edge-2);
+  background: rgba(7, 3, 16, 0.6);
+  transition: background 0.12s;
+}
+
+.switch-knob {
+  position: absolute;
+  top: 0.2rem;
+  left: 0.22rem;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  background: var(--text-3);
+  transition: transform 0.12s;
+}
+
+.switch.on {
+  border-color: var(--player, var(--cyan));
+  background: color-mix(in srgb, var(--player, var(--cyan)) 45%, transparent);
+}
+
+.switch.on .switch-knob {
+  transform: translateX(1.35rem);
+  background: #fff;
+}
+
+.mic-value.toggle {
+  display: flex;
+  gap: 0.6rem;
+  cursor: pointer;
 }
 
 .mic-fields {
@@ -485,10 +534,6 @@
 .mic-fields .mic-value.name .value-text {
   width: 11rem;
   text-align: left;
-}
-
-.mic-line.is-player .mic-value.player .value-text {
-  color: var(--cyan);
 }
 
 .mic-row.active {
@@ -559,16 +604,6 @@
   height: 1.8rem;
   font-size: 1.1rem;
 }
-
-.mic-field-note {
-  font-size: 0.85rem;
-  color: var(--text-3);
-}
-
-.mic-field.focused .mic-field-note {
-  color: var(--text-2);
-}
-
 /* "Show all inputs": a quiet dashed row, like a drawer handle. */
 .mic-showall {
   display: flex;

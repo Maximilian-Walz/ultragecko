@@ -9,14 +9,15 @@
 }
 
 body {
-  padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 1rem);
+  padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   -webkit-tap-highlight-color: transparent;
 }
 body.sheet-open {
   overflow: hidden;
 }
 main {
-  padding-top: 0.5rem;
+  padding-top: 0.75rem;
+  padding-bottom: 1rem;
 }
 a {
   color: var(--accent);

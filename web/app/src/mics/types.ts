@@ -51,6 +51,8 @@ export interface Player {
   name: string;
   difficulty: Difficulty;
   connected: boolean;
+  /** Sings every song, as this gecko (0-based); null: joins songs. */
+  place: number | null;
 }
 
 /** Live state for meters and indicators. */

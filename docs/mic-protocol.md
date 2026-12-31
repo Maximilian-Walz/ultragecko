@@ -63,6 +63,7 @@ Phone to server:
 | `ping` | `id` (u32), `t0` (local ms) | Clock sync. |
 | `sync` | `rtt_ms`, `offset_ms` | Best sample of the latest round, shown on hosts. |
 | `frames` | `frames: [PitchFrame]` | One batch about every 50 ms. |
+| `active` | `active` (bool) | The singer switched the microphone on or off. Off, the phone stays connected but records and sends nothing. The game keeps the setting and may change it too; the phone reads it back as `you.active` (`docs/queue-api.md`). |
 
 `PitchFrame`:
 
@@ -130,6 +131,7 @@ Server to host:
 | `mic_connected` | `mic: MicInfo`. Treat it as an upsert, because it may repeat a mic from the snapshot. |
 | `mic_sync` | `mic_id`, `rtt_ms`, `offset_ms` |
 | `mic_frames` | `mic_id`, `server_rx_ms`, `frames: [PitchFrame]` |
+| `mic_active` | `mic_id`, `active` |
 | `mic_disconnected` | `mic_id` |
 | `pong` | `id`, `t0`, `t1`, `t2` |
 

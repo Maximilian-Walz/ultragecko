@@ -185,8 +185,8 @@ export function seedPlayer(dataDir: string): void {
   mkdirSync(dataDir, { recursive: true });
   const file = path.join(dataDir, "settings.json");
   if (existsSync(file)) return;
-  const mic = { player: true, name: "Player 1", difficulty: "medium", label: "Fake Default Audio Input · Left", offsetMs: 0, calibration: null };
-  writeFileSync(file, JSON.stringify({ version: 2, mics: { [FAKE_MIC]: mic }, micsConfigured: true }));
+  const mic = { player: true, place: null, name: "Player 1", difficulty: "medium", label: "Fake Default Audio Input · Left", offsetMs: 0, calibration: null };
+  writeFileSync(file, JSON.stringify({ version: 2, mics: { [FAKE_MIC]: mic } }));
 }
 
 /** [name, mic key (null: an unscored lane), difficulty] */

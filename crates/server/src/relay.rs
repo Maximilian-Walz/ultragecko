@@ -390,6 +390,11 @@ impl Relay {
                         });
                     }
                 }
+                MicToServer::Active { active } => {
+                    if said_hello {
+                        self.publish(&ServerToHost::MicActive { mic_id, active });
+                    }
+                }
                 MicToServer::Frames { frames } => {
                     let frames = clean_frames(frames, self.limits.max_frames_per_batch);
                     if said_hello && !frames.is_empty() {
@@ -801,6 +806,28 @@ mod tests {
         let frames = m["frames"].as_array().unwrap();
         assert_eq!(frames.len(), 256);
         assert_eq!(frames.last().unwrap()["t_host_ms"], 2990.0);
+    }
+
+    #[tokio::test]
+    async fn switching_a_phone_off_and_on_reaches_the_host() {
+        let (_relay, addr) = serve(Limits::default()).await;
+        let mut host = connect(addr, "/ws/host").await.unwrap();
+        next_json(&mut host).await.unwrap();
+        let mut phone = connect(addr, "/ws/mic").await.unwrap();
+        next_json(&mut phone).await.unwrap();
+        // Ignored before hello: the host does not know the phone yet.
+        assert!(send(&mut phone, json!({"type": "active", "active": false})).await);
+        assert!(send(&mut phone, hello("0123456789abcdef")).await);
+        let mic = next_json(&mut host).await.unwrap();
+        assert_eq!(mic["type"], "mic_connected");
+        for active in [false, true] {
+            assert!(send(&mut phone, json!({"type": "active", "active": active})).await);
+            let m = next_json(&mut host).await.unwrap();
+            assert_eq!(
+                m,
+                json!({"type": "mic_active", "mic_id": mic["mic"]["mic_id"], "active": active})
+            );
+        }
     }
 
     #[tokio::test]

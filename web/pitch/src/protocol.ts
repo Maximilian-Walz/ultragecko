@@ -16,7 +16,8 @@ export type MicToServer =
   | { type: "hello"; name: string; user_agent: string; sample_rate: number; device_id?: string }
   | { type: "ping"; id: number; t0: number }
   | { type: "sync"; rtt_ms: number; offset_ms: number }
-  | { type: "frames"; frames: PitchFrame[] };
+  | { type: "frames"; frames: PitchFrame[] }
+  | { type: "active"; active: boolean };
 
 export interface Pong {
   type: "pong";
@@ -47,5 +48,6 @@ export type ServerToHost =
   | { type: "mic_connected"; mic: MicInfo }
   | { type: "mic_sync"; mic_id: number; rtt_ms: number; offset_ms: number }
   | { type: "mic_frames"; mic_id: number; server_rx_ms: HostMs; frames: PitchFrame[] }
+  | { type: "mic_active"; mic_id: number; active: boolean }
   | { type: "mic_disconnected"; mic_id: number }
   | Pong;

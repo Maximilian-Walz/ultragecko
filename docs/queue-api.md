@@ -78,8 +78,12 @@ The game reports what it plays:
 - While singing, about once a second, `PUT /api/v1/queue/playing/lanes` with each lane's
   player name, colour, score and mic key. Guests see all lanes; the lane sung with their
   phone (`mic_key` = `phone:<device id>`) has `mine: true`. Lanes are not persisted.
-- With fixed singers, the game reports their **seats** (player number and microphone) with
-  `PUT /api/v1/queue/seats` whenever they change.
+- The game reports the **seats** of the players who sing every song (player number and
+  microphone) and which phones are switched off (`inactive`) with
+  `PUT /api/v1/queue/seats` whenever they change. A guest sees the latter as `you.active`
+  (absent until the game has said): when it turns false the phone page lets go of the
+  microphone, when it turns true it listens again. The switch on the phone goes the other
+  way as `active` on `/ws/mic` (`docs/mic-protocol.md`); the game keeps the setting.
   A guest whose phone is a player's microphone (`mic_key` = `phone:<device id>`) gets
   `you.player` (the lowest player number if the phone is several players), so the phone
   page can say "You are the blue gecko" before a song starts. Seats are not persisted.
@@ -95,7 +99,8 @@ queue switched off and is not persisted.
 
 - Before a song (and on the results screen, for the next queued one) the game opens the
   line-up with `PUT /api/v1/queue/lineup {song_id, entry_id?, players}`: `players` are all its
-  players, `{mic_key, name, connected}` each. Opening it again for the same song and entry
+  players, `{mic_key, name, connected, place?}` each. One with a `place` (0–3) sings every
+  song: it joins by itself, there, whenever it connects; the place is given to others last. Opening it again for the same song and entry
   keeps who joined; for another song it starts empty, under a new `id`. The entry stays in the
   queue until the song starts.
 - The game sends the players again whenever one changes (`PUT /lineup/players`). A singer who
@@ -120,12 +125,14 @@ queue switched off and is not persisted.
   "song": {"id": "…", "title": "…"},
   "entry_id": 11,
   "places": [{"name": "Anna", "connected": true, "mine": true}, null, null, null],
+  "slots": [0, 1],
   "full": false,
   "can_join": true
 }
 ```
 
-`mine` and `can_join` (the game counts this phone as a connected player) are for guests; the
+`slots` are the places to show: the taken ones and as many free ones as connected players
+could still take. `mine` and `can_join` (the game counts this phone as a connected player) are for guests; the
 game's view has each singer's `mic_key` instead, which guests never see.
 
 ## Persistence
@@ -223,7 +230,7 @@ microphone (see `PUT /seats`).
 | `POST /playing` `{song_id, entry_id?}` | A song started (see above). Returns the now-playing view. |
 | `PUT /playing/lanes` `{lanes: [{player, name, color, score, mic_key}]}` | Live lanes (max 8; `player` is the gecko, default: the position; colour must be `#rgb`/`#rrggbb`/`#rrggbbaa`, scores are clamped to 10000). `204`. |
 | `DELETE /playing?requeue=bool` | The song ended. |
-| `PUT /seats` `{seats: [{player, mic_key}]}` | Players and their microphones (max 8; `player` 1–8, `mic_key` at most 96 bytes). Bumps the revision only when they changed. `204`. Not persisted. |
+| `PUT /seats` `{seats: [{player, mic_key}], inactive?: [mic_key]}` | Players who sing every song and their microphones, and the phones switched off (max 256; seats: max 8, `player` 1–8, `mic_key` at most 96 bytes). Bumps the revision only when they changed. `204`. Not persisted. |
 | `PUT /lineup` `{song_id, entry_id?, players}` | Open the line-up for a song (max 64 players), see "Line-up". |
 | `PUT /lineup/players` `{players}` | The players now; ignored while no line-up is open. |
 | `POST /lineup/singers` `{lineup_id, mic_key, join}` | A player joins or leaves. |

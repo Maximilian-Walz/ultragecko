@@ -90,6 +90,8 @@ export interface Lineup {
   entry_id: number | null;
   /** Always four places, in gecko order; null: free. */
   places: (LineupPlace | null)[];
+  /** The places (0-based, in order) to show: the taken ones and as many free ones as connected players could take. */
+  slots: number[];
   /** Every place is taken, or every connected player has joined. */
   full: boolean;
   /** Guests: the game counts this phone as a connected player. */
@@ -110,6 +112,8 @@ export interface LineupPlayer {
   mic_key: string;
   name: string;
   connected: boolean;
+  /** Sings every song: joins by itself, as this gecko (0-based). */
+  place?: number;
 }
 
 /** A guest's own numbers in a `QueueView`. */
@@ -120,6 +124,8 @@ export interface GuestInfo {
   max: number;
   /** 1-based player number whose microphone is this phone (the game's seats); absent when none. */
   player?: number | null;
+  /** This phone's microphone is on in the game; absent until the game has said. */
+  active?: boolean | null;
 }
 
 /** A song as phones see it (`/guest/v1/songs`). */

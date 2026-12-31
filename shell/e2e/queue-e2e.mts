@@ -422,8 +422,8 @@ async function main(): Promise<void> {
     const benSees = titles(await ben.view());
     check(benSees.length === 3, "phones follow host changes live", benSees);
 
-    // Anna sings every song, so nobody is asked before one (join-e2e.mts tests joining).
-    await game.evaluate(`window.ugSettings.update({ singerMode: 'fixed', fixedSingers: [${JSON.stringify(annaKey)}] })`);
+    // Only Anna is active, and always sings, so nobody is asked before a song (join-e2e.mts tests joining).
+    await game.evaluate(`(() => { const s = window.ugSettings; window.ugMics().list().forEach((m) => s.setPlayer(m.key, m.label, m.key === ${JSON.stringify(annaKey)})); s.setAlways(${JSON.stringify(annaKey)}, 'Anna', true); })()`);
 
     // --- Ctrl+N: the next song starts and is now playing ---------------------------------
     await game.keyboard.press("Control+N");

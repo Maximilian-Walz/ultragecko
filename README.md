@@ -112,8 +112,9 @@ Library.
 **Microphones & players**, where you choose and name the players of the microphones on this
 computer; phones are players as soon as they connect, with the name entered on the phone.
 There can be any number of players. Before each song up to four of them join, on their phone
-or with their number on the keyboard. To sing with the same people all evening, set
-**Singers** to "Always the same" there: then nobody is asked.
+or with their number on the keyboard. Players with **Always sings** switched on are in every
+song without being asked. Microphones of this computer are inactive until you switch them
+on; phones are active at once and have the same switch on their page.
 
 **Phones as microphones:** phones must be on the same Wi-Fi network as the computer. Open
 **Microphones** in song select and scan the QR code. Phones connect to port **8443/tcp** of

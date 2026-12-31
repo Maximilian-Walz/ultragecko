@@ -52,6 +52,8 @@ pub const MAX_STREAMS_PER_IP: usize = 4;
 pub const MAX_LANES: usize = 8;
 /// Seats (player number + microphone) the host may report.
 pub const MAX_SEATS: usize = 8;
+/// Switched-off phones the host may report.
+pub const MAX_INACTIVE: usize = 256;
 /// Longest mic key the host may report (lanes and seats).
 pub const MIC_KEY_MAX_LEN: usize = 96;
 
@@ -200,6 +202,10 @@ struct State {
     /// Live, not persisted.
     #[serde(skip)]
     seats: Vec<Seat>,
+    /// Phones (mic keys) that are switched off; `None` until the game UI said.
+    /// Live, not persisted.
+    #[serde(skip)]
+    inactive: Option<Vec<String>>,
     /// Who sings the next song; live, not persisted.
     #[serde(skip)]
     lineup: Option<Lineup>,
@@ -290,6 +296,10 @@ pub struct GuestInfo {
     /// several), whether or not a song is playing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player: Option<u8>,
+    /// Their phone's microphone is on in the game; absent until the game has
+    /// said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<bool>,
 }
 
 // ---------------------------------------------------------------- errors
@@ -626,6 +636,11 @@ impl Queue {
                     .map(|s| s.player)
                     .min()
             }),
+            active: st
+                .inactive
+                .as_ref()
+                .zip(my_mic.as_ref())
+                .map(|(off, k)| !off.contains(k)),
         });
         QueueView {
             revision,
@@ -983,8 +998,9 @@ impl Queue {
     }
 
     /// The players and their microphones (not persisted). Lets a phone know
-    /// which player it is before a song starts. Returns whether it changed.
-    pub fn set_seats(&self, seats: Vec<Seat>) -> QResult<bool> {
+    /// which player it is before a song starts, and whether it is switched
+    /// off (`inactive`). Returns whether anything changed.
+    pub fn set_seats(&self, seats: Vec<Seat>, inactive: Vec<String>) -> QResult<bool> {
         if seats.len() > MAX_SEATS {
             return Err(QueueError::bad_request("too many seats"));
         }
@@ -997,14 +1013,24 @@ impl Queue {
                 s.player
             )));
         }
-        if seats.iter().any(|s| s.mic_key.len() > MIC_KEY_MAX_LEN) {
+        if inactive.len() > MAX_INACTIVE {
+            return Err(QueueError::bad_request("too many inactive phones"));
+        }
+        if seats
+            .iter()
+            .map(|s| &s.mic_key)
+            .chain(&inactive)
+            .any(|k| k.len() > MIC_KEY_MAX_LEN)
+        {
             return Err(QueueError::bad_request("mic_key too long"));
         }
         let mut st = self.state.lock().unwrap();
-        if st.seats == seats {
+        let inactive = Some(inactive);
+        if st.seats == seats && st.inactive == inactive {
             return Ok(false);
         }
         st.seats = seats;
+        st.inactive = inactive;
         drop(st);
         self.revision.send_modify(|r| *r += 1);
         Ok(true)
@@ -1202,7 +1228,7 @@ mod tests {
             seat(3, &format!("phone:{DEV}")),
             seat(2, &format!("phone:{DEV}")),
         ];
-        assert_eq!(q.set_seats(seats.clone()), Ok(true));
+        assert_eq!(q.set_seats(seats.clone(), Vec::new()), Ok(true));
         let rev2 = *q.subscribe().borrow();
         assert!(rev2 > rev);
         // Lowest player number wins; other phones and the host see none.
@@ -1210,17 +1236,35 @@ mod tests {
         assert_eq!(player_of(&q, "bbbbbbbbbbbbbbbbbbbbbbbb"), None);
         assert!(q.view(&Viewer::Host).you.is_none());
         // Unchanged seats do not bump the revision.
-        assert_eq!(q.set_seats(seats), Ok(false));
+        assert_eq!(q.set_seats(seats, Vec::new()), Ok(false));
         assert_eq!(*q.subscribe().borrow(), rev2);
         // Clearing them unassigns the phone.
-        assert_eq!(q.set_seats(Vec::new()), Ok(true));
+        assert_eq!(q.set_seats(Vec::new(), Vec::new()), Ok(true));
         assert_eq!(player_of(&q, DEV), None);
+    }
+
+    #[test]
+    fn a_phone_learns_whether_it_is_switched_off() {
+        let (_tmp, q) = queue();
+        let active = |q: &Queue| q.view(&Viewer::Guest(DEV.into())).you.unwrap().active;
+        assert_eq!(active(&q), None, "the game has not said yet");
+        assert_eq!(q.set_seats(Vec::new(), Vec::new()), Ok(true));
+        assert_eq!(active(&q), Some(true));
+        let off = vec![format!("phone:{DEV}")];
+        assert_eq!(q.set_seats(Vec::new(), off.clone()), Ok(true));
+        assert_eq!(q.set_seats(Vec::new(), off), Ok(false));
+        assert_eq!(active(&q), Some(false));
+        let many = vec!["phone:x".to_string(); MAX_INACTIVE + 1];
+        assert_eq!(
+            q.set_seats(Vec::new(), many).unwrap_err().code,
+            "bad_request"
+        );
     }
 
     #[test]
     fn seats_are_validated_and_not_persisted() {
         let (tmp, q) = queue();
-        let err = |seats: Vec<Seat>| q.set_seats(seats).unwrap_err().code;
+        let err = |seats: Vec<Seat>| q.set_seats(seats, Vec::new()).unwrap_err().code;
         assert_eq!(err(vec![seat(0, "phone:x")]), "bad_request");
         assert_eq!(err(vec![seat(9, "phone:x")]), "bad_request");
         assert_eq!(err(vec![seat(1, &"x".repeat(97))]), "bad_request");
@@ -1229,7 +1273,7 @@ mod tests {
             "bad_request"
         );
         let key = format!("phone:{DEV}");
-        q.set_seats(vec![seat(4, &key)]).unwrap();
+        q.set_seats(vec![seat(4, &key)], Vec::new()).unwrap();
         // The JSON shape: `player` only when known.
         let you = serde_json::to_value(q.view(&Viewer::Guest(DEV.into())).you).unwrap();
         assert_eq!(you["player"], 4);

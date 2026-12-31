@@ -40,7 +40,11 @@ export class MicManager {
       this.changed();
     };
     this.local = new LocalMics(this.ctx, emit, changed);
-    this.phones = new PhoneHub(this.ctx, emit, changed, () => new Set(settings.value.fixedSingers));
+    this.phones = new PhoneHub(this.ctx, emit, changed, () => new Set(this.alwaysKeys()));
+    // The switch on the phone and the one in the mic setup are the same setting.
+    this.phones.onActive = (key, name, active) => {
+      if (settings.mic(key).player !== active) settings.setPlayer(key, name, active);
+    };
     // A refresh closes devices that went away or whose capture ended; a player's device that
     // is (back) in the list is opened again at once, not only at the next song or mic setup.
     this.local.onDevicesChanged = () => {
@@ -61,7 +65,6 @@ export class MicManager {
   async start(): Promise<void> {
     this.phones.start();
     await this.local.refresh();
-    await this.pickDefaultMic();
     await this.openAssigned();
   }
 
@@ -70,22 +73,19 @@ export class MicManager {
     return Object.entries(settings.value.mics).flatMap(([key, m]) => (m.player && !isPhoneKey(key) ? [key] : []));
   }
 
+  /** Keys of the mics that sing every song, connected or not. */
+  private alwaysKeys(): string[] {
+    return Object.entries(settings.value.mics).flatMap(([key, m]) => (m.place !== null ? [key] : []));
+  }
+
   /** The players, in list order: this computer's mics, then phones as they joined. */
   players(): Player[] {
     return this.list().flatMap((m) => {
       const s = settings.mic(m.key, m.label);
       if (!s.player) return [];
       const name = m.kind === "phone" ? m.label : s.name.trim() || "Player";
-      return [{ key: m.key, kind: m.kind, name, difficulty: s.difficulty, connected: m.connected }];
+      return [{ key: m.key, kind: m.kind, name, difficulty: s.difficulty, connected: m.connected, place: s.place }];
     });
-  }
-
-  /** The players who sing every song, in lane order; empty: the game asks before each song. */
-  fixedSingers(): Player[] {
-    const s = settings.value;
-    if (s.singerMode !== "fixed" || !s.fixedSingers.length) return [];
-    const players = this.players();
-    return s.fixedSingers.flatMap((key) => players.find((p) => p.key === key) ?? []);
   }
 
   /** Opens the local devices that are players, so whoever joins a song is heard at once. */
@@ -115,26 +115,12 @@ export class MicManager {
     await this.local.ensureOpen(monitors ? "all+monitors" : "all");
   }
 
-  /**
-   * First start: nothing configured yet, so the system's default input (left channel if it
-   * is stereo) is the first player, which makes "plug in a mic and play" work.
-   */
-  private async pickDefaultMic(): Promise<void> {
-    if (settings.value.micsConfigured || this.assignedKeys().length) return;
-    const first = this.local.infos().find((m) => !m.monitor);
-    if (!first) return;
-    // Open it first: only then is it known whether it is mono or split into L/R.
-    await this.local.ensureOpen([first.key]);
-    const opened = this.local.infos().find((m) => m.connected) ?? first;
-    settings.setPlayer(opened.key, opened.label, true);
-  }
-
   list(): MicInfo[] {
     const out = [...this.local.infos(), ...this.phones.infos()];
     // A stereo device not opened yet is listed as its mono key; once open, as L/R.
     const keys = new Set(out.map((m) => m.key));
-    // Players of this computer and fixed singers that are absent now still show up (as offline).
-    for (const key of [...this.assignedKeys(), ...settings.value.fixedSingers]) {
+    // Players of this computer and those who sing every song that are absent now still show up (as offline).
+    for (const key of [...this.assignedKeys(), ...this.alwaysKeys()]) {
       if (keys.has(key)) continue;
       keys.add(key);
       out.push({

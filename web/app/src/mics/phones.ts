@@ -77,6 +77,8 @@ export class PhoneHub {
   connected = false;
   /** Called with the keys of forgotten phones (their live state can go too). */
   onForget: ((keys: string[]) => void) | null = null;
+  /** Called when a singer switched their phone's microphone on or off on the phone. */
+  onActive: ((key: string, name: string, active: boolean) => void) | null = null;
   /** Called when a phone's sync detail (RTT) changed; that alone is no `onChange`. */
   onDetail: (() => void) | null = null;
 
@@ -179,6 +181,11 @@ export class PhoneHub {
           this.onDetail?.();
         }
         return;
+      }
+      case "mic_active": {
+        const p = this.phones.get(this.byMicId.get(msg.mic_id) ?? "");
+        if (p) this.onActive?.(p.key, p.info.name, msg.active === true);
+        break;
       }
       case "mic_disconnected": {
         const key = this.byMicId.get(msg.mic_id);

@@ -59,7 +59,7 @@ export class JoinSession {
     return this.mics
       .players()
       .slice(0, MAX_PLAYERS)
-      .map((p) => ({ mic_key: p.key, name: p.name, connected: p.connected }));
+      .map((p) => ({ mic_key: p.key, name: p.name, connected: p.connected, ...(p.place === null ? {} : { place: p.place }) }));
   }
 
   private open(): void {
@@ -158,12 +158,17 @@ export function isJoinKey(text: string | undefined): boolean {
   return !!text && /^[1-9]$/.test(text);
 }
 
-/** The four places: each gecko with its singer's name, asleep while the place is free. */
-export function placesRow(lineup: Lineup | null): HTMLElement {
+/**
+ * The places players can take, no more than there are players: each gecko with its singer's
+ * name, asleep while the place is free. `players`: how many there are, until the server has
+ * opened the line-up.
+ */
+export function placesRow(lineup: Lineup | null, players: number): HTMLElement {
+  const slots = lineup ? lineup.slots : [0, 1, 2, 3].slice(0, players);
   return h(
     "div",
-    "join-places",
-    [0, 1, 2, 3].map((i) => {
+    { class: "join-places", style: `--places:${Math.max(1, slots.length)}` },
+    slots.map((i) => {
       const p = lineup?.places[i];
       const look = playerLook(i);
       return h(

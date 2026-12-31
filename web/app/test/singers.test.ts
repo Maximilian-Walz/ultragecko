@@ -5,16 +5,25 @@ import type { Player } from "../src/mics/types.ts";
 import { createPlayers, UNSCORED_SINGER } from "../src/sing/players.ts";
 import { defaultSingers, knownSingers } from "../src/sing/singers.ts";
 
-/** Keys ending in "!" are not connected. */
-const player = (key: string): Player => ({ key, kind: "local", name: key.toUpperCase(), difficulty: "hard", connected: !key.endsWith("!") });
-const mics = (players: string[], fixed: string[] = []) => ({ players: () => players.map(player), fixedSingers: () => fixed.map(player) });
+/** Keys ending in "!" are not connected; a digit at the start: always sings, in that place. */
+const player = (key: string): Player => ({
+  key,
+  kind: "local",
+  name: key.toUpperCase(),
+  difficulty: "hard",
+  connected: !key.endsWith("!"),
+  place: /^\d/.test(key) ? Number(key[0]) : null,
+});
+const mics = (players: string[]) => ({ players: () => players.map(player) });
 
-test("known singers: the fixed ones in their order; nobody to ask: the unscored lane; else unknown", () => {
-  assert.deepEqual(knownSingers(mics(["a", "b"], ["b", "a"]))!.map((s) => [s.slot, s.key]), [[0, "b"], [1, "a"]]);
+test("known singers: who always sings, when nobody else could join; no player: the unscored lane", () => {
+  assert.deepEqual(knownSingers(mics(["3b", "1a", "c!"]))!.map((s) => [s.slot, s.key]), [[1, "1a"], [3, "3b"]], "in their own places");
+  assert.equal(knownSingers(mics(["1a", "b"])), null, "b is asked");
+  assert.equal(knownSingers(mics(["0a", "1b", "2c", "3d", "e"]))!.length, 4, "no place left for e");
+  assert.deepEqual(knownSingers(mics(["0a!"])), [UNSCORED_SINGER], "one who is away does not sing");
   assert.deepEqual(knownSingers(mics([])), [UNSCORED_SINGER]);
   assert.deepEqual(knownSingers(mics(["a!"])), [UNSCORED_SINGER], "nobody connected could join");
   assert.equal(knownSingers(mics(["a!", "b"])), null);
-  assert.deepEqual(knownSingers(mics(["a!"], ["a!"]))!.map((s) => s.key), ["a!"], "a fixed singer keeps the lane while offline");
 });
 
 test("default singers: at most four", () => {

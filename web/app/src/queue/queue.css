@@ -423,7 +423,8 @@
 /* Four places: the gecko awake with its singer's name, or asleep. */
 .join-places {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--places, 4), minmax(0, 13rem));
+  justify-content: center;
   gap: 0.8rem;
   margin-top: 1.4rem;
 }

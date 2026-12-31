@@ -69,13 +69,13 @@ test("countdown: cancelled for good, even when full later; nothing to cancel whi
   assert.equal(c.cancel(), false);
 });
 
-const player = (key: string, connected = true): Player => ({ key, kind: "local", name: key.toUpperCase(), difficulty: "easy", connected });
+const player = (key: string, connected = true): Player => ({ key, kind: "local", name: key.toUpperCase(), difficulty: "easy", connected, place: null });
 
 /** A client whose server is `lineup`: joins take the first free place. */
 function fake(players: Player[]) {
   const listeners = new Set<() => void>();
   const micListeners = new Set<() => void>();
-  const lineup: Lineup = { id: 7, song: { id: "s" } as Lineup["song"], entry_id: null, places: [null, null, null, null], full: false, can_join: false };
+  const lineup: Lineup = { id: 7, song: { id: "s" } as Lineup["song"], entry_id: null, places: [null, null, null, null], slots: [0, 1, 2], full: false, can_join: false };
   const state = { players, sent: [] as LineupPlayer[][], closed: 0, view: { lineup } as QueueView };
   const client = {
     get view() {

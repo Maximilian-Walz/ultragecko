@@ -14,7 +14,9 @@
  * leaves the queue when it starts, not when the overlay opens; Esc keeps it. Phones: the card
  * on every tab, joining turns the microphone on (and asks for a name), at most four, leaving,
  * "You sing as the yellow gecko", a phone the host switched off; a phone that drops out keeps
- * its place. Fixed singers: nobody is asked.
+ * its place. Who always sings is in from the start; when nobody
+ * else could join, nobody is asked. The switch on the phone and the one in the game are the
+ * same: off, the phone lets go of its microphone and sends nothing.
  */
 import { _electron as electron, chromium, type Browser, type ElectronApplication, type Page } from "playwright-core";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -55,6 +57,7 @@ async function byHand(game: Page, songs: string[]): Promise<void> {
   await game.evaluate(`window.ugApp.sing(${JSON.stringify(songs[0])})`);
   await waitOrFail(game, PANEL, "the overlay");
   await waitOrFail(game, "document.querySelectorAll('.join-row').length === 3", "the three players");
+  await places(game, "Free,Free,Free", "three active microphones: three places");
   await sleep(1500);
   await shot(game, "1-overlay");
   check((await game.evaluate("window.ugApp.current.state")) === "joining" && !(await game.evaluate("window.ugApp.current.engine.playing")), "the song waits behind the overlay");
@@ -62,17 +65,17 @@ async function byHand(game: Page, songs: string[]): Promise<void> {
   await sleep(300);
   check((await game.evaluate(PANEL)) as boolean, "Enter with nobody joined does nothing");
   await game.keyboard.press("2");
-  await places(game, "Player 2,Free,Free,Free", "2 joins player 2 as the first gecko");
+  await places(game, "Player 2,Free,Free", "2 joins player 2 as the first gecko");
   check((await status(game)) === "", "picked by hand, not everyone in: no countdown", await status(game));
   await game.keyboard.press("ArrowUp");
   await game.keyboard.press("Space");
-  await places(game, "Player 2,Player 1,Free,Free", "↑ and Space join player 1");
+  await places(game, "Player 2,Player 1,Free", "↑ and Space join player 1");
   await game.click(".join-row:nth-child(3)");
-  await places(game, "Player 2,Player 1,Player 3,Free", "a click joins player 3");
+  await places(game, "Player 2,Player 1,Player 3", "a click joins player 3");
   check(!!(await waitFor(game, "/Starting in [45] s/.test(document.querySelector('.join-status').textContent)", 2000)), "everyone connected is in: 5 s countdown", await status(game));
   await shot(game, "2-everyone-in");
   await game.keyboard.press("2");
-  await places(game, "Free,Player 1,Player 3,Free", "2 again: leaves, the others keep their gecko");
+  await places(game, "Free,Player 1,Player 3", "2 again: leaves, the others keep their gecko");
   check((await status(game)) === "", "not everyone in any more: the countdown stops", await status(game));
   await game.keyboard.press("2");
   await waitOrFail(game, "/Starting/.test(document.querySelector('.join-status').textContent)", "the countdown again", 3000);
@@ -93,8 +96,8 @@ async function byHand(game: Page, songs: string[]): Promise<void> {
   await quitSong(game);
 
   await game.evaluate(`window.ugApp.sing(${JSON.stringify(songs[0])})`);
-  await waitOrFail(game, "document.querySelectorAll('.join-place').length === 4", "the overlay again");
-  await places(game, "Free,Free,Free,Free", "the next song starts with nobody in");
+  await waitOrFail(game, "document.querySelectorAll('.join-place').length === 3", "the overlay again");
+  await places(game, "Free,Free,Free", "the next song starts with nobody in");
   await game.keyboard.press("Escape");
   await waitOrFail(game, "window.ugApp.current === window.ugApp.select", "Esc without a countdown going back", 3000);
   check(!!(await waitFor(game, "!window.ugQueue.view.lineup", 3000)), "going back closes the line-up");
@@ -104,13 +107,13 @@ async function fromTheQueue(game: Page, songs: string[]): Promise<void> {
   console.log("\n# The next song in the queue");
   await game.evaluate(`(async () => { await window.ugQueue.add(${JSON.stringify(songs[1])}); await window.ugQueue.add(${JSON.stringify(songs[2])}); })()`);
   await game.evaluate(`window.ugApp.sing(${JSON.stringify(songs[0])}, { singers: [{ slot: 0, key: null, name: 'X', difficulty: 'easy' }], toMs: 1500 })`);
-  await waitOrFail(game, "document.querySelectorAll('.queue-handoff .join-place').length === 4 && !!window.ugQueue.view.lineup", "the places on the results card", 30_000);
+  await waitOrFail(game, "document.querySelectorAll('.queue-handoff .join-place').length === 3 && !!window.ugQueue.view.lineup", "the places on the results card", 30_000);
   await game.keyboard.press("1");
-  await places(game, "Player 1,Free,Free,Free", "a number key joins on the results");
+  await places(game, "Player 1,Free,Free", "a number key joins on the results");
   check((await game.evaluate("!!document.querySelector('.queue-handoff.counting')")) as boolean, "joining does not cancel the results' countdown");
   await shot(game, "4-results");
   await waitOrFail(game, PANEL, "the overlay after the results", 15_000);
-  await places(game, "Player 1,Free,Free,Free", "who joined on the results is in");
+  await places(game, "Player 1,Free,Free", "who joined on the results is in");
   check(!!(await waitFor(game, "/Starting in 1[2-5] s/.test(document.querySelector('.join-status').textContent)", 2000)), "15 s to join", await status(game));
   check((await queued(game)) === 2, "the song is still in the queue", await queued(game));
   await game.keyboard.press("2");
@@ -130,13 +133,24 @@ async function fromTheQueue(game: Page, songs: string[]): Promise<void> {
   await sleep(400);
   check((await queued(game)) === 1, "Esc keeps the song in the queue", await queued(game));
 
-  console.log("\n# Always the same singers");
-  await game.evaluate("(() => { const k = window.ugMics().players().map((p) => p.key); window.ugSettings.update({ singerMode: 'fixed', fixedSingers: [k[2], k[0]] }); })()");
+  console.log("\n# Always sings");
+  const always = (list: string) => game.evaluate(`(() => { const s = window.ugSettings, p = window.ugMics().players(); p.forEach((m) => s.setAlways(m.key, m.key, false)); ${list}.forEach((i) => s.setAlways(p[i].key, p[i].key, true)); })()`);
+  await always("[2]");
+  await game.evaluate(`window.ugApp.sing(${JSON.stringify(songs[0])})`);
+  await waitOrFail(game, PANEL, "the overlay for the others");
+  await places(game, "Player 3,Free,Free", "who always sings is in from the start");
+  await game.keyboard.press("1");
+  await places(game, "Player 3,Player 1,Free", "the others join the places left");
+  await shot(game, "7-always");
+  await game.keyboard.press("ArrowDown");
+  await game.keyboard.press("Escape");
+  await waitOrFail(game, "window.ugApp.current === window.ugApp.select", "song select", 3000);
+  await always("[2, 0, 1]");
   await game.keyboard.press("Control+N");
   await waitOrFail(game, PLAYING, "the song starting without asking", 30_000);
   const lanes = await game.evaluate("window.ugApp.current.players.map((p) => p.name).join()");
-  check(lanes === "Player 3,Player 1" && (await queued(game)) === 0, "fixed singers: nobody is asked, in the chosen order", lanes);
-  await game.evaluate("window.ugSettings.update({ singerMode: 'ask', fixedSingers: [] })");
+  check(lanes === "Player 3,Player 1,Player 2" && (await queued(game)) === 0, "everyone always sings: nobody is asked, each has their gecko", lanes);
+  await always("[]");
   await quitSong(game);
 }
 
@@ -149,6 +163,9 @@ async function openPhone(browser: Browser, url: string, name: string | null): Pr
   await automate(context);
   // `__down`: reconnecting fails, as while a phone has no Wi-Fi.
   await context.addInitScript("window.WebSocket = new Proxy(window.WebSocket, { construct: (W, [url]) => new W(window.__down ? 'wss://127.0.0.1:1/' : url) })");
+  await context.addInitScript(
+    "window.__tracks = []; const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async (c) => { const s = await gum(c); window.__tracks.push(...s.getTracks()); return s; }",
+  );
   if (name) await context.addInitScript(`localStorage.setItem('ultragecko.name', ${JSON.stringify(name)})`);
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
@@ -168,7 +185,7 @@ async function phones(game: Page, browser: Browser, url: string, songs: string[]
   await game.evaluate(`window.ugApp.sing(${JSON.stringify(songs[0])})`);
   await waitOrFail(game, PANEL, "the overlay");
   await anna.click(".tabbar a[data-tab=songs]");
-  check(!!(await cardShows(anna, /4 places left/)), "the card shows on the Songs tab", await card(anna));
+  check(!!(await cardShows(anna, /Sing this song/)), "the card shows on the Songs tab", await card(anna));
   await anna.click(JOIN);
   check(!!(await cardShows(anna, /you are the blue gecko/)), "Anna joins", await card(anna));
   await shot(anna, "5-phone-joined");
@@ -177,7 +194,7 @@ async function phones(game: Page, browser: Browser, url: string, songs: string[]
   await ben.fill("#guest-name", "Ben");
   await ben.click("#sheet button[type=submit]");
   check(!!(await cardShows(ben, /you are the yellow gecko/)), "joining asks for a name and turns the microphone on", await card(ben));
-  await places(game, "Anna,Ben,Free,Free", "the game shows both");
+  await places(game, "Anna,Ben,Free", "the game shows both, and a place for its own player");
   await game.keyboard.press("1");
   check(!!(await waitFor(game, "/Starting in [45] s/.test(document.querySelector('.join-status').textContent)", 3000)), "phones that only browse do not count: everyone is in", await status(game));
   await game.keyboard.press("ArrowDown"); // stops the countdown
@@ -185,7 +202,7 @@ async function phones(game: Page, browser: Browser, url: string, songs: string[]
   check(!!(await cardShows(cleo, /you are the orange gecko/)), "Cleo takes the last place", await card(cleo));
   check(!!(await cardShows(dan, /All places taken/)) && (await dan.locator(JOIN).count()) === 0, "Dan sees that all places are taken", await card(dan));
   await cleo.click(JOIN);
-  check(!!(await cardShows(dan, /1 place left/)), "Cleo leaves: a place is free again", await card(dan));
+  check(!!(await cardShows(dan, /Sing this song/)), "Cleo leaves: a place is free again", await card(dan));
 
   // A phone that drops out keeps its place and comes back to it.
   await ben.evaluate("window.__down = true; window.ugMic.drop()");
@@ -202,12 +219,52 @@ async function phones(game: Page, browser: Browser, url: string, songs: string[]
   await shot(ben, "6-phone-singing");
   await quitSong(game);
 
-  // Switched off by the host: told so instead of silently left out.
-  await game.evaluate("(() => { const b = window.ugMics().list().find((m) => m.label === 'Ben'); window.ugSettings.setPlayer(b.key, b.label, false); })()");
+  console.log("\n# Active and inactive phones");
+  const benOn = "window.ugMics().players().some((p) => p.name === 'Ben')";
+  const benHeard = async () => {
+    await sleep(600);
+    return (await game.evaluate("performance.now() - (window.ugMics().live(window.ugMics().list().find((m) => m.label === 'Ben').key)?.lastFrameAt ?? 0)")) as number;
+  };
+  const capturing = () => ben.evaluate("window.__tracks.some((t) => t.readyState === 'live')");
+  const switchShows = (on: boolean) => waitFor(ben, `document.getElementById('active').getAttribute('aria-checked') === '${on}'`, 5000);
+  await ben.click(".tabbar a[data-tab=mic]");
+  for (const [w, h] of [[390, 664], [360, 640]]) {
+    await ben.setViewportSize({ width: w, height: h });
+    const over = (await ben.evaluate("document.documentElement.scrollHeight - innerHeight")) as number;
+    check(over <= 0, `the Microphone tab does not scroll (${w}x${h})`, over);
+  }
+  await shot(ben, "8-phone-active");
+  check((await benHeard()) < 500 && (await capturing()) === true, "active: the game hears the phone");
+  await ben.click("#active");
+  check(!!(await waitFor(game, `!${benOn}`, 5000)), "switched off on the phone: no player in the game");
+  const silent = await benHeard();
+  check(silent > 400 && !(await capturing()), "the phone let go of its microphone and sends nothing", silent);
+  await shot(ben, "9-phone-inactive");
+  await ben.evaluate("window.ugMic.drop()");
+  await sleep(2500);
+  check(!!(await switchShows(false)) && !(await capturing()) && !(await game.evaluate(benOn)), "still off after a reconnect");
+  await ben.click("#active");
+  check(!!(await waitFor(game, benOn, 5000)) && (await benHeard()) < 500, "switched on again: a player, and heard");
+  const inMenu = (on: boolean) => game.evaluate(`(() => { const b = window.ugMics().list().find((m) => m.label === 'Ben'); window.ugSettings.setPlayer(b.key, b.label, ${on}); })()`);
+  await inMenu(false);
+  check(!!(await switchShows(false)) && !(await capturing()), "switched off in the game: the phone stops too");
+  await inMenu(true);
+  check(!!(await switchShows(true)) && (await benHeard()) < 500, "and on again");
+  await inMenu(false);
+  await switchShows(false);
   await game.evaluate(`window.ugApp.sing(${JSON.stringify(songs[1])})`);
-  await cardShows(ben, /places left/);
+  await cardShows(ben, /Sing this song/);
   await ben.click(JOIN);
-  check(!!(await waitFor(ben, "/doesn't have this phone as a player/.test(document.getElementById('toast').textContent)", 12_000)), "a phone the host switched off is told so");
+  check(!!(await cardShows(ben, /you are the blue gecko/)) && !!(await game.evaluate(benOn)), "joining switches the phone on");
+  const over = (await ben.evaluate("document.documentElement.scrollHeight - innerHeight")) as number;
+  check(over <= 0, "it does not scroll with the card either (360x640)", over);
+  await game.evaluate(SELECT);
+
+  await game.evaluate("(() => { const s = window.ugSettings, p = window.ugMics().players(); s.setAlways(p.find((m) => m.name === 'Anna').key, 'Anna', true); window.ugApp.micSetup(() => {}); })()");
+  await anna.click(".tabbar a[data-tab=mic]");
+  check(!!(await waitFor(anna, "/You are the blue gecko/.test(document.getElementById('seat').textContent)", 5000)), "who always sings sees their gecko before any song");
+  await sleep(1500);
+  await shot(game, "10-menu");
 }
 
 async function main(): Promise<void> {

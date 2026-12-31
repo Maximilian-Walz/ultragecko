@@ -360,14 +360,16 @@ async fn host_lanes(State(c): State<Ctx>, headers: HeaderMap, body: Bytes) -> Re
 #[derive(Deserialize)]
 struct SeatsBody {
     seats: Vec<Seat>,
+    #[serde(default)]
+    inactive: Vec<String>,
 }
 
 async fn host_seats(State(c): State<Ctx>, headers: HeaderMap, body: Bytes) -> Response {
-    let b: SeatsBody = match parse_body(&headers, &body) {
+    let b: SeatsBody = match parse_body_up_to(MAX_PLAYERS_BODY, &headers, &body) {
         Ok(b) => b,
         Err(r) => return r,
     };
-    match c.queue.set_seats(b.seats) {
+    match c.queue.set_seats(b.seats, b.inactive) {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => queue_error(e),
     }

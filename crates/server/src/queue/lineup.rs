@@ -28,6 +28,9 @@ pub struct LineupPlayer {
     pub name: String,
     /// The microphone is there now.
     pub connected: bool,
+    /// Sings every song: joins by itself, as this gecko (0-based).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<u8>,
 }
 
 #[derive(Clone, Debug)]
@@ -50,6 +53,10 @@ pub struct LineupView {
     pub entry_id: Option<u64>,
     /// Always [`PLACES`] places, in gecko order; `null`: free.
     pub places: Vec<Option<PlaceView>>,
+    /// The places (0-based, in order) to show: the taken ones and as many free
+    /// ones as connected players could still take.
+    #[serde(default)]
+    pub slots: Vec<usize>,
     /// Nobody else can join now: every place is taken, or every connected
     /// player has joined.
     pub full: bool,
@@ -76,6 +83,9 @@ pub(super) fn check_players(players: &mut [LineupPlayer]) -> QResult<()> {
         if p.mic_key.is_empty() || p.mic_key.len() > KEY_MAX_LEN {
             return Err(QueueError::bad_request("invalid mic_key"));
         }
+        if p.place.is_some_and(|i| usize::from(i) >= PLACES) {
+            return Err(QueueError::bad_request("invalid place"));
+        }
         p.name = p.name.chars().take(NAME_MAX).collect();
     }
     Ok(())
@@ -88,13 +98,15 @@ impl Lineup {
         entry_id: Option<u64>,
         players: Vec<LineupPlayer>,
     ) -> Self {
-        Self {
+        let mut lineup = Self {
             id,
             song,
             entry_id,
-            players,
+            players: Vec::new(),
             places: Default::default(),
-        }
+        };
+        lineup.set_players(players);
+        lineup
     }
 
     pub fn is_for(&self, song_id: &str, entry_id: Option<u64>) -> bool {
@@ -103,6 +115,8 @@ impl Lineup {
 
     /// The players as they are now. A singer whose microphone went away keeps
     /// the place (a phone reconnects); one who is no player any more loses it.
+    /// Players who sing every song join once they are there; taken out for this
+    /// song, they stay out.
     /// Returns whether anything changed.
     pub fn set_players(&mut self, players: Vec<LineupPlayer>) -> bool {
         if self.players == players {
@@ -114,7 +128,21 @@ impl Lineup {
                 *place = players.iter().find(|n| n.mic_key == p.mic_key).cloned();
             }
         }
-        self.players = players;
+        let old = std::mem::replace(&mut self.players, players);
+        let arrived: Vec<String> = self
+            .players
+            .iter()
+            .filter(|p| p.connected && p.place.is_some())
+            .filter(|p| {
+                !old.iter()
+                    .any(|o| o.mic_key == p.mic_key && o.connected && o.place.is_some())
+            })
+            .map(|p| p.mic_key.clone())
+            .collect();
+        for key in arrived {
+            // All four places are taken: this song goes without.
+            let _ = self.join(&key);
+        }
         true
     }
 
@@ -124,7 +152,33 @@ impl Lineup {
             .position(|p| p.as_ref().is_some_and(|p| p.mic_key == mic_key))
     }
 
-    /// Takes the first free place; joining again changes nothing.
+    /// The free places in the order they are given out: those kept for a player
+    /// who sings every song (and is away or taken out) last.
+    fn free(&self) -> Vec<usize> {
+        let mut free: Vec<usize> = (0..PLACES).filter(|&i| self.places[i].is_none()).collect();
+        free.sort_by_key(|&i| {
+            self.players
+                .iter()
+                .any(|p| p.place.map(usize::from) == Some(i) && self.place_of(&p.mic_key).is_none())
+        });
+        free
+    }
+
+    /// The places to show, see [`LineupView::slots`].
+    fn slots(&self) -> Vec<usize> {
+        let mut slots: Vec<usize> = (0..PLACES).filter(|&i| self.places[i].is_some()).collect();
+        let waiting = self
+            .players
+            .iter()
+            .filter(|p| p.connected && self.place_of(&p.mic_key).is_none())
+            .count();
+        slots.extend(self.free().into_iter().take(waiting));
+        slots.sort_unstable();
+        slots
+    }
+
+    /// Takes the player's own place, or the first free one; joining again
+    /// changes nothing.
     pub fn join(&mut self, mic_key: &str) -> QResult<()> {
         if self.place_of(mic_key).is_some() {
             return Ok(());
@@ -141,10 +195,12 @@ impl Lineup {
                     "this microphone is not a connected player",
                 )
             })?;
-        let free = self
-            .places
-            .iter_mut()
-            .find(|p| p.is_none())
+        let free = self.free();
+        let i = player
+            .place
+            .map(usize::from)
+            .filter(|i| free.contains(i))
+            .or_else(|| free.first().copied())
             .ok_or_else(|| {
                 QueueError::new(
                     StatusCode::CONFLICT,
@@ -152,7 +208,7 @@ impl Lineup {
                     "all places are taken for this song",
                 )
             })?;
-        *free = Some(player);
+        self.places[i] = Some(player);
         Ok(())
     }
 
@@ -190,6 +246,7 @@ impl Lineup {
                     })
                 })
                 .collect(),
+            slots: self.slots(),
             full: self.full(),
             can_join: my_mic
                 .is_some_and(|k| self.players.iter().any(|p| p.connected && p.mic_key == k)),
@@ -214,6 +271,7 @@ mod tests {
                 mic_key: (*k).into(),
                 name: k.to_uppercase(),
                 connected: *connected,
+                place: None,
             })
             .collect()
     }
@@ -302,6 +360,74 @@ mod tests {
         l.set_players(players(&[("b", true)]));
         assert_eq!(keys(&l), [None, Some("b"), None, None]);
         assert!(!l.set_players(players(&[("b", true)])), "no change");
+    }
+
+    fn always(key: &str, connected: bool, place: u8) -> LineupPlayer {
+        LineupPlayer {
+            place: Some(place),
+            ..players(&[(key, connected)]).remove(0)
+        }
+    }
+
+    #[test]
+    fn who_sings_every_song_joins_by_itself_in_the_same_place() {
+        let mut list = players(&[("a", true), ("b", true)]);
+        list.push(always("x", true, 0));
+        list.push(always("y", false, 2));
+        let mut l = Lineup::new(1, song(), None, list.clone());
+        assert_eq!(keys(&l), [Some("x"), None, None, None], "y is away");
+        // y's place is given out last.
+        l.join("a").unwrap();
+        l.join("b").unwrap();
+        assert_eq!(keys(&l), [Some("x"), Some("a"), None, Some("b")]);
+        assert!(l.full());
+        list[3].connected = true;
+        l.set_players(list.clone());
+        assert_eq!(keys(&l), [Some("x"), Some("a"), Some("y"), Some("b")]);
+        // Taken out for this song: stays out while others come and go.
+        l.leave("x");
+        list[0].connected = false;
+        l.set_players(list.clone());
+        assert_eq!(keys(&l), [None, Some("a"), Some("y"), Some("b")]);
+        l.join("x").unwrap();
+        assert_eq!(keys(&l)[0], Some("x"));
+    }
+
+    #[test]
+    fn a_kept_place_is_used_when_no_other_is_left() {
+        let mut list = players(&[("a", true), ("b", true), ("c", true), ("d", true)]);
+        list.push(always("x", false, 1));
+        let mut l = Lineup::new(1, song(), None, list.clone());
+        for k in ["a", "b", "c", "d"] {
+            l.join(k).unwrap();
+        }
+        assert_eq!(keys(&l), [Some("a"), Some("d"), Some("b"), Some("c")]);
+        list[4].connected = true;
+        l.set_players(list);
+        assert_eq!(keys(&l)[1], Some("d"), "nobody is pushed out");
+    }
+
+    #[test]
+    fn shows_as_many_places_as_players() {
+        let slots = |l: &Lineup| l.view(None, true).slots;
+        assert_eq!(slots(&lineup(&[("a", false)])), [0usize; 0]);
+        let mut l = lineup(&[("a", true), ("b", true), ("c", false)]);
+        assert_eq!(slots(&l), [0, 1]);
+        l.join("a").unwrap();
+        l.join("b").unwrap();
+        l.leave("a");
+        assert_eq!(slots(&l), [0, 1]);
+        l.set_players(players(&[("a", true), ("b", false), ("c", true)]));
+        assert_eq!(slots(&l), [0, 1, 2], "b keeps the place");
+        let l = Lineup::new(
+            1,
+            song(),
+            None,
+            vec![always("x", true, 3), players(&[("a", true)]).remove(0)],
+        );
+        assert_eq!(slots(&l), [0, 3]);
+        let six: Vec<(&str, bool)> = ["a", "b", "c", "d", "e", "f"].map(|k| (k, true)).into();
+        assert_eq!(slots(&lineup(&six)), [0, 1, 2, 3]);
     }
 
     #[test]

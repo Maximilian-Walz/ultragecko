@@ -72,7 +72,7 @@ export class JoinPanel implements SingerPrompt {
         "parts-panel join-panel",
         h("p", "pause-label", l ? `${shownTitle(l.song)} · ${artistOf(l.song)}` : "\u00a0"),
         h("p", "parts-title", "Who's singing?"),
-        placesRow(l),
+        placesRow(l, players.length),
         list,
         h(
           "div",

@@ -677,7 +677,7 @@ async function onlySinger(page: Page, key: string): Promise<void> {
   await page.evaluate(`(() => { const s = window.ugSettings; const key = ${JSON.stringify(key)};
     for (const [k, m] of Object.entries(s.value.mics)) if (m.player && k !== key) s.setPlayer(k, m.label, false);
     s.setPlayer(key, window.ugMics().info(key)?.label ?? key, true);
-    s.update({ singerMode: 'fixed', fixedSingers: [key] }); })()`);
+    s.setAlways(key, s.mic(key).label, true); })()`);
 }
 
 type Leaks = { tracks: number; contexts: number; pitchNodes: number };
@@ -862,11 +862,10 @@ async function main(): Promise<void> {
     });
     page.on("pageerror", (e) => check(false, "no page exception", e.message));
 
-    // First start: no player is set up, so the game opens on the microphones; the default
-    // input becomes the first player by itself.
+    // First start: every input is inactive, so the game opens on the microphones.
     await waitOrFail(page, `${screenName} === 'mics'`, "the microphones at the first start", 20_000);
-    const firstMic = await waitFor<string>(page, "Object.entries(window.ugSettings.value.mics).find(([, m]) => m.player)?.[0]", 15_000);
-    check(!!firstMic, "first start: opens Microphones & players, the default input is a player", firstMic);
+    const firstMic = await waitFor<string>(page, "window.ugMics().list().find((m) => m.connected && m.kind === 'local')?.key", 15_000);
+    check((await page.evaluate("window.ugMics().players().length")) === 0, "first start: opens Microphones & players, no input is active", firstMic);
     await shot(page, "00-first-start-mics");
     await page.keyboard.press("Escape");
     await waitOrFail(page, `${screenName} === 'select'`, "song select after the microphones", 5000);
@@ -1049,7 +1048,7 @@ async function main(): Promise<void> {
       return { n: els.length, cls: f.className.split(' ')[0], label: (f.querySelector('.mic-field-label')?.textContent ?? f.querySelector('strong')?.textContent ?? '').trim(),
         key: window.ugApp.current.focusKey, visible: r.top >= 0 && r.bottom <= innerHeight && r.width > 0, hint: document.querySelector('.mics .key-hint')?.textContent }; })()`;
     type Focus = { n: number; cls: string; label: string; key: string | null; visible: boolean; hint: string };
-    type Mic = { player: boolean; name: string; difficulty: string; offsetMs: number };
+    type Mic = { player: boolean; place: number | null; name: string; difficulty: string; offsetMs: number };
     const mic = (key: string) => page.evaluate(`window.ugSettings.mic(${JSON.stringify(key)})`) as Promise<Mic>;
     const step = async (keys: string[], expect: (f: Focus) => boolean, what: string, shotName?: string) => {
       for (const k of keys) await page.keyboard.press(k);
@@ -1060,11 +1059,8 @@ async function main(): Promise<void> {
       return f;
     };
     const keyOf = (f: Focus) => (JSON.parse(f.key!) as { key: string }).key;
-    await step([], (f) => f.label === "Singers" && /Ask before each song/.test(f.hint), "starts on Singers, hint names the keys", "03c-mics-nav-singers");
-    await step(["ArrowLeft"], (f) => f.label === "Singers", "← changes who sings");
-    check((await page.evaluate("window.ugSettings.value.singerMode")) === "ask", "the game now asks before each song");
-    await step(["ArrowDown"], (f) => f.cls === "mic-action" && /Start calibration/.test(f.hint), "↓ goes to Calibrate latency", "03d-mics-nav-calibrate");
-    const f0 = await step(["ArrowDown"], (f) => f.label === "Player" && /Player yes/.test(f.hint), "↓ goes to the first mic: is it a player");
+    await step([], (f) => f.cls === "mic-action" && /Start calibration/.test(f.hint), "starts on Calibrate latency", "03d-mics-nav-calibrate");
+    const f0 = await step(["ArrowDown"], (f) => f.label === "Active" && /Active on \/ off/.test(f.hint), "↓ goes to the first mic's Active switch");
     const m0 = keyOf(f0);
     check((await mic(m0)).player, "players' inputs come first in the list", m0);
     await step(["Tab"], (f) => f.label === "Name" && keyOf(f) === m0 && /Type the name/.test(f.hint) && /Tab/.test(f.hint), "Tab goes to its name", "03e-mics-nav-name");
@@ -1084,7 +1080,7 @@ async function main(): Promise<void> {
     );
     const helpText = (await page.evaluate("document.querySelector('.mics-help-card')?.textContent")) as string;
     check(/Up to 2 semitones off still counts/.test(helpText), "the help says what the difficulty means", helpText);
-    await step(["Shift+Tab", "Shift+Tab"], (f) => f.label === "Player" && keyOf(f) === m0, "Shift+Tab goes back field by field");
+    await step(["Shift+Tab", "Shift+Tab"], (f) => f.label === "Active" && keyOf(f) === m0, "Shift+Tab goes back field by field");
     await step(["ArrowDown"], (f) => f.label === "Channel", "↓ goes to the input's own values");
     const dev = (JSON.parse((await page.evaluate("window.ugApp.current.focusKey")) as string) as { device: string }).device;
     await step(["ArrowRight"], (f) => f.label === "Channel", "→ on Channel: Right");
@@ -1098,21 +1094,31 @@ async function main(): Promise<void> {
     await step(["Tab"], (f) => f.label === "Latency", "Tab goes to the input's latency");
     await step(["ArrowRight"], (f) => f.label === "Latency", "→ on Latency changes it", "03g-mics-nav-latency");
     check((await mic(m0)).offsetMs === 5, "→ adds 5 ms latency to the focused input");
-    const f1 = await step(["ArrowDown"], (f) => f.label === "Player", "↓ goes to the next input's mic");
+    const f1 = await step(["ArrowDown"], (f) => f.label === "Active", "↓ goes to the next input's mic");
     const m1 = keyOf(f1);
-    await step(["ArrowRight"], (f) => f.label === "Player" && keyOf(f) === m1, "→ makes it a player (it stays focused)");
+    check(!(await mic(m1)).player, "an input is inactive until it is switched on", m1);
+    await step(["Space"], (f) => f.label === "Active" && keyOf(f) === m1, "Space switches it on (it stays focused)");
     check((await mic(m1)).player && (await mic(m1)).name === "Player 1", "the new player has a name", await mic(m1));
+    checkDenied(
+      await soundsOf(page, async () => {
+        await page.keyboard.press("ArrowRight");
+        await sleep(250);
+      }),
+      "→ on a switch that is on",
+    );
+    await step(["Tab", "Tab", "Tab"], (f) => f.label === "Always sings" && keyOf(f) === m1, "Tab to Always sings");
+    await step(["Enter"], (f) => f.label === "Always sings", "Enter switches it on");
+    check((await mic(m0)).place === 0 && (await mic(m1)).place === 1, "it sings every song as the next free gecko", [(await mic(m0)).place, (await mic(m1)).place]);
+    await shot(page, "03f-mics-always-sings");
+    await page.click(`.mic-line[data-mic=${JSON.stringify(m1)}] .toggle.always`);
+    check((await mic(m1)).place === null && (await mic(m1)).player, "one click switches it off again");
     const last = await step(Array(20).fill("ArrowDown"), (f) => f.cls === "mic-value" || f.cls === "mic-showall", "↓ to the last input (scrolled into view)", "03h-mics-nav-last");
     await sleep(800);
     const lastVis = (await page.evaluate(MIC_ROW_VISIBLE)) as RowVisible;
     check(lastVis.ok && lastVis.last, "the last input row is completely visible (list at its end, clear of the fade)", lastVis);
     await step(["ArrowDown"], (f) => f.key === last.key, "↓ on the last input stays there (no wrap)");
-    await step(Array(30).fill("ArrowUp"), (f) => f.label === "Singers", "↑ all the way back to Singers (no wrap)");
-    await step(["ArrowUp"], (f) => f.label === "Singers", "↑ on Singers stays there");
-    await step(["ArrowRight"], (f) => f.label === "Singers", "→ always the same singers");
-    const sings = (await page.evaluate("[...document.querySelectorAll('.mic-value.sings .value-text')].map((e) => e.textContent)")) as string[];
-    check(JSON.stringify(sings) === '["Every song","No"]', "every player now has “Sings”; the first one was chosen before", sings);
-    await shot(page, "03f-mics-fixed-singers");
+    await step(Array(30).fill("ArrowUp"), (f) => f.cls === "mic-action", "↑ all the way back to Calibrate (no wrap)");
+    await step(["ArrowUp"], (f) => f.cls === "mic-action", "↑ on Calibrate stays there");
     await onlySinger(page, m0);
     await page.keyboard.press("Escape");
     await sleep(500);

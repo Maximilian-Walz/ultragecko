@@ -34,11 +34,6 @@ const SOUNDS: SoundLevel[] = ["off", "subtle", "normal"];
 export type MicChannels = "L" | "R" | "both";
 const CHANNELS: MicChannels[] = ["L", "R", "both"];
 
-/**
- * Who sings a song: "ask" lets players join before each song, "fixed" always takes
- * `fixedSingers` (with none chosen the game asks).
- */
-export type SingerMode = "ask" | "fixed";
 /** Singers of one song at most (the four geckos). */
 export const MAX_SINGERS = 4;
 
@@ -58,8 +53,13 @@ export interface CalibrationRecord {
  * is a microphone: there is no other list of players.
  */
 export interface MicSettings {
-  /** This mic is a player. Phones are unless switched off, inputs once switched on. */
+  /** "Active": this mic is a player. Phones are unless switched off, inputs once switched on. */
   player: boolean;
+  /**
+   * "Always sings": this player sings every song, as this gecko (0–3), without being asked;
+   * null: joins songs. Only players have one, and never the same.
+   */
+  place: number | null;
   /** The player's name (local inputs; a phone's player has the name entered on the phone). */
   name: string;
   difficulty: Difficulty;
@@ -88,14 +88,9 @@ export interface Settings {
   evenVolume: boolean;
   /** A small dot on each lane's playhead at the pitch sung right now (sing/pitch-dot.ts). */
   pitchDot: boolean;
-  singerMode: SingerMode;
-  /** Mic keys of the players who sing every song (`singerMode` "fixed"), in lane order; at most four. */
-  fixedSingers: string[];
   mics: Record<string, MicSettings>;
   /** Per stereo input device (by its display name): which channels are mics (mic setup). */
   micChannels: Record<string, MicChannels>;
-  /** Set once the mic setup was saved (or a default mic was picked automatically). */
-  micsConfigured: boolean;
   /** Party song queue (guests add songs from their phones; see queue/). */
   queueEnabled: boolean;
   /** After the results screen, start the next queued song after a short countdown. */
@@ -120,11 +115,8 @@ export const defaults: Settings = {
   previewMuted: false,
   evenVolume: true,
   pitchDot: true,
-  singerMode: "ask",
-  fixedSingers: [],
   mics: {},
   micChannels: {},
-  micsConfigured: false,
   queueEnabled: true,
   queueAutoAdvance: true,
   queueMaxPerGuest: 3,
@@ -149,24 +141,24 @@ export function isPhoneKey(key: string): boolean {
 }
 
 function defaultMic(key: string, label = key): MicSettings {
-  return { player: isPhoneKey(key), name: "", difficulty: "medium", label, offsetMs: 0, calibration: null };
-}
-
-function sanitizeSingers(raw: unknown): string[] {
-  const keys = (Array.isArray(raw) ? raw : []).filter((k): k is string => typeof k === "string" && k !== "");
-  return [...new Set(keys)].slice(0, MAX_SINGERS);
+  return { player: isPhoneKey(key), place: null, name: "", difficulty: "medium", label, offsetMs: 0, calibration: null };
 }
 
 function sanitizeMics(raw: unknown): Record<string, MicSettings> {
   const out: Record<string, MicSettings> = {};
   if (!raw || typeof raw !== "object") return out;
+  const places = new Set<unknown>();
   for (const [key, v] of Object.entries(raw as Record<string, unknown>)) {
     if (!v || typeof v !== "object") continue;
     const r = v as Record<string, unknown>;
     const c = r.calibration as Record<string, unknown> | null | undefined;
     const d = defaultMic(key);
+    const player = typeof r.player === "boolean" ? r.player : d.player;
+    const place = player && Number.isInteger(r.place) && (r.place as number) >= 0 && (r.place as number) < MAX_SINGERS && !places.has(r.place) ? (r.place as number) : null;
+    if (place !== null) places.add(place);
     out[key] = {
-      player: typeof r.player === "boolean" ? r.player : d.player,
+      player,
+      place,
       // Empty names are allowed while typing; screens show "Player" for them.
       name: typeof r.name === "string" ? r.name.slice(0, NAME_MAX) : d.name,
       difficulty: oneOf(r.difficulty, DIFFICULTIES, d.difficulty),
@@ -195,15 +187,12 @@ export function sanitize(raw: Record<string, unknown>): Settings {
     previewMuted: raw.previewMuted === true,
     evenVolume: typeof raw.evenVolume === "boolean" ? raw.evenVolume : defaults.evenVolume,
     pitchDot: typeof raw.pitchDot === "boolean" ? raw.pitchDot : defaults.pitchDot,
-    singerMode: oneOf(raw.singerMode, ["ask", "fixed"], defaults.singerMode),
-    fixedSingers: sanitizeSingers(raw.fixedSingers),
     mics: sanitizeMics(raw.mics),
     micChannels: Object.fromEntries(
       Object.entries(raw.micChannels && typeof raw.micChannels === "object" ? (raw.micChannels as Record<string, unknown>) : {}).filter(
         ([, v]) => CHANNELS.includes(v as MicChannels),
       ),
     ) as Record<string, MicChannels>,
-    micsConfigured: raw.micsConfigured === true,
     queueEnabled: typeof raw.queueEnabled === "boolean" ? raw.queueEnabled : defaults.queueEnabled,
     queueAutoAdvance: typeof raw.queueAutoAdvance === "boolean" ? raw.queueAutoAdvance : defaults.queueAutoAdvance,
     queueMaxPerGuest: Math.round(clamp(num(raw.queueMaxPerGuest, defaults.queueMaxPerGuest), 1, QUEUE_MAX_PER_GUEST_LIMIT)),
@@ -215,7 +204,7 @@ export function sanitize(raw: Record<string, unknown>): Settings {
 }
 
 /** Keys of earlier versions that no longer mean anything; dropped from the file on the next save. */
-export const RETIRED_KEYS = ["atmosphere", "showSyncHud", "players", "slots"];
+export const RETIRED_KEYS = ["atmosphere", "showSyncHud", "players", "slots", "micsConfigured"];
 
 /**
  * Version 1 had four player slots, each with a mic, next to the list of mics: the slots in
@@ -313,8 +302,8 @@ class SettingsStore {
   }
 
   /**
-   * Makes a mic a player or not. A new local player gets the first free "Player N" as its
-   * name; one that is no player any more also leaves the fixed singers.
+   * Switches a mic on (a player) or off. A new local player gets the first free "Player N"
+   * as its name; one switched off gives its gecko back.
    */
   setPlayer(key: string, label: string, player: boolean): void {
     const m = this.mic(key, label);
@@ -326,10 +315,20 @@ class SettingsStore {
       name = `Player ${n}`;
     }
     this.update({
-      mics: { ...this.current.mics, [key]: { ...m, label, player, name } },
-      fixedSingers: player ? this.current.fixedSingers : this.current.fixedSingers.filter((k) => k !== key),
-      micsConfigured: true,
+      mics: { ...this.current.mics, [key]: { ...m, label, player, name, place: player ? m.place : null } },
     });
+  }
+
+  /** Lets a player sing every song, as the first gecko nobody else has; false: all four are taken. */
+  setAlways(key: string, label: string, always: boolean): boolean {
+    let place: number | null = null;
+    if (always) {
+      const taken = new Set(Object.entries(this.current.mics).flatMap(([k, m]) => (k === key ? [] : [m.place])));
+      place = this.mic(key).place ?? [0, 1, 2, 3].find((i) => !taken.has(i)) ?? null;
+      if (place === null) return false;
+    }
+    this.updateMic(key, label, { place });
+    return true;
   }
 
   updateMic(key: string, label: string, patch: Partial<MicSettings>): void {

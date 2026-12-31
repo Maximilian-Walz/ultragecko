@@ -27,7 +27,7 @@ export class Handoff {
   private counting: boolean;
   private unsub: () => void;
   private next: QueueEntry | null = null;
-  /** Joining the next song; null: nobody is asked (fixed singers, no players). */
+  /** Joining the next song; null: nobody is asked (sing/singers.ts). */
   private session: JoinSession | null = null;
   private sessionEntry: number | null = null;
   private sound: SoundName | null | undefined = undefined;
@@ -120,7 +120,7 @@ export class Handoff {
 
   private joinRows(session: JoinSession): HTMLElement[] {
     return [
-      placesRow(session.lineup),
+      placesRow(session.lineup, session.players().length),
       h(
         "div",
         "join-chips",

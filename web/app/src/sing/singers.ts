@@ -1,21 +1,23 @@
-/** Who sings the next song, as far as it is known without asking (settings `singerMode`). */
+/** Who sings the next song, as far as it is known without asking (settings `mics[].place`). */
 import type { MicManager } from "../mics/manager";
 import type { Player } from "../mics/types";
 import { MAX_SINGERS } from "../settings";
 import { UNSCORED_SINGER, type Singer } from "./players";
 
-function toSingers(players: Player[]): Singer[] {
-  return players.slice(0, MAX_SINGERS).map((p, slot) => ({ slot, key: p.key, name: p.name, difficulty: p.difficulty }));
-}
+const toSinger = (p: Player, slot: number): Singer => ({ slot, key: p.key, name: p.name, difficulty: p.difficulty });
 
-/** The fixed singers, or the unscored lane when nobody could join (no connected player); null: ask. */
-export function knownSingers(m: Pick<MicManager, "fixedSingers" | "players">): Singer[] | null {
-  const fixed = m.fixedSingers();
-  if (fixed.length) return toSingers(fixed);
-  return m.players().some((p) => p.connected) ? null : [UNSCORED_SINGER];
+/**
+ * The players who sing every song, when nobody else could join them (there is no other
+ * connected player, or no place left); the unscored lane when no player is connected; null: ask.
+ */
+export function knownSingers(m: Pick<MicManager, "players">): Singer[] | null {
+  const here = m.players().filter((p) => p.connected);
+  if (!here.length) return [UNSCORED_SINGER];
+  const always = here.filter((p) => p.place !== null).sort((a, b) => a.place! - b.place!);
+  return always.length === here.length || always.length >= MAX_SINGERS ? always.map((p) => toSinger(p, p.place!)) : null;
 }
 
 /** Singers without asking: the known ones, else the first players of the list. */
-export function defaultSingers(m: Pick<MicManager, "fixedSingers" | "players">): Singer[] {
-  return knownSingers(m) ?? toSingers(m.players().filter((p) => p.connected));
+export function defaultSingers(m: Pick<MicManager, "players">): Singer[] {
+  return knownSingers(m) ?? m.players().filter((p) => p.connected).slice(0, MAX_SINGERS).map(toSinger);
 }

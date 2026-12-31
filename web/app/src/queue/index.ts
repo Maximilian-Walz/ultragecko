@@ -2,8 +2,7 @@
  * The party song queue in the game UI. Self-contained: main.ts installs it and calls the
  * three song hooks; everything else (song select card and keys, queue manager, results
  * hand-off, live lane scores for the phones, pushing the queue settings and the seats
- * (which phone is which player) to the server)
- * happens here.
+ * (which phone is which player, which are switched off) to the server) happens here.
  *
  * Keys (Ctrl+letter, see input.ts): Ctrl+A adds the focused song, Ctrl+N sings the next
  * queued song (song select and results), Ctrl+L opens the queue list.
@@ -34,6 +33,8 @@ export interface QueueApp {
 
 export const queue = new QueueClient();
 let installed: QueueApp | null = null;
+/** Switched-off phones the server takes (crates/server/src/queue/mod.rs `MAX_INACTIVE`). */
+const MAX_INACTIVE = 256;
 let lastLanes = "";
 let lastSeats: string | null = null;
 let seatsTimer: number | undefined;
@@ -136,17 +137,21 @@ function syncConfig(): void {
   void queue.config(want).catch((e: unknown) => console.error("queue config", e));
 }
 
-/** Tells the server which player sings with which phone ("You are the blue gecko"). */
+/**
+ * Tells the phones, through the server, which player they are ("You are the blue gecko") and
+ * whether they are switched on. From the settings, not from who is connected: a phone that
+ * comes back must not hear that it is on when it was switched off.
+ */
 function pushSeats(): void {
-  // Only fixed singers have a gecko before a song: the others get one when they join.
-  const seats: SeatReport[] = mics()
-    .fixedSingers()
-    .flatMap((p, i) => (p.key.startsWith("phone:") ? [{ player: i + 1, mic_key: p.key }] : []));
-  const key = JSON.stringify(seats);
+  const phones = Object.entries(settings.value.mics).filter(([key]) => key.startsWith("phone:"));
+  // Only who sings every song has a gecko before a song: the others get one when they join.
+  const seats: SeatReport[] = phones.flatMap(([key, m]) => (m.place !== null ? [{ player: m.place + 1, mic_key: key }] : []));
+  const inactive = phones.flatMap(([key, m]) => (m.player ? [] : [key])).slice(-MAX_INACTIVE);
+  const key = JSON.stringify([seats, inactive]);
   if (key === lastSeats) return;
   lastSeats = key;
   // On failure, forget it so the next settings change (or reload) tries again.
-  void queue.seats(seats).catch(() => {
+  void queue.seats(seats, inactive).catch(() => {
     if (lastSeats === key) lastSeats = null;
   });
 }
@@ -179,7 +184,7 @@ async function addFocused(song: SongSummary | null, indicator: QueueIndicator): 
 // --- hooks called by main.ts -------------------------------------------------------------
 
 /**
- * The opt-in overlay for a song; undefined when nobody is asked: the singers are fixed or no
+ * The opt-in overlay for a song; undefined when nobody is asked: only players who sing every song could, or no
  * player is connected (or the queue is not in use, as in tools).
  */
 export function queueSingerPrompt(songId: string, entryId: number | undefined, auto: boolean): (() => SingerPrompt) | undefined {

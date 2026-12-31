@@ -129,8 +129,9 @@ export class QueueClient {
     return call("PUT", "/playing/lanes", { lanes }).then(() => {});
   }
   /** The players and their microphones, so phones know which player they are. */
-  seats(seats: SeatReport[]): Promise<void> {
-    return call("PUT", "/seats", { seats }).then(() => {});
+  /** `inactive`: mic keys of the phones that are switched off. */
+  seats(seats: SeatReport[], inactive: string[]): Promise<void> {
+    return call("PUT", "/seats", { seats, inactive }).then(() => {});
   }
   /** Lets `players` join the song; who joined it already (on the results screen) stays in. */
   openLineup(songId: string, entryId: number | undefined, players: LineupPlayer[]): Promise<void> {

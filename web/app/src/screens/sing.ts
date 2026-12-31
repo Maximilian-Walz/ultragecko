@@ -115,7 +115,7 @@ export interface SingOptions {
   toMs?: number;
   /** Called before playback starts; returns the context time to start at (aligned start). */
   startAt?: (screen: SingScreen) => Promise<number | undefined>;
-  /** Who sings (default: `askSingers`, else the fixed singers or the first players). */
+  /** Who sings (default: `askSingers`, else `defaultSingers`). */
   singers?: Singer[];
   askSingers?: () => SingerPrompt;
   /** Voice per player (duets); skips the parts panel. */

@@ -191,13 +191,16 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   (find) and Ctrl+T (new tab) have no Electron default; in a plain browser tab (UI
   development only) Ctrl+T stays the browser's.
 - **Microphones & players** (`screens/mic-setup.ts`): a player is a microphone, there is no
-  other list of players. *Singers* (top): "Ask before each song" (up to four players join,
-  see "Who's singing?") or "Always the same" (the players with *Sings* sing every song).
-  Then Calibrate latency and the mics: phones first (own "Phones" section), then "Inputs on
-  this computer", **one row per device** with a line per used channel: live level and note,
-  *Player* (yes / no; phones are players unless switched off here), *Name* (type; a phone's
-  is the one entered on it), *Difficulty* and, with fixed singers, *Sings* (at most four;
-  the order of choosing gives the gecko). The difficulty's help states its meaning from
+  other list of players. Calibrate latency on top, then the mics: phones first (own "Phones"
+  section), then "Inputs on this computer", **one row per device** with a line per used
+  channel: live level and note, the *Active* switch and, for an active mic, *Name* (type; a
+  phone's is the one entered on it), *Difficulty* and the *Always sings* switch. An active
+  mic is a player and its line is lit. Inputs of this computer are inactive until switched
+  on, phones active as soon as they connect; a phone has the same switch on its page
+  (`docs/queue-api.md`, seats). *Always sings*: in every song without being asked, always as
+  the same gecko (the first nobody else has, four at most), whose picture and colour the
+  line then has; the others join the places left. Switching a mic off gives its gecko back.
+  The difficulty's help states its meaning from
   `Difficulty::tolerance` (the sung pitch is rounded to the nearest semitone first): Easy
   "Up to 2 semitones off still counts" (±2), Medium "Up to 1 semitone off still counts"
   (±1), Hard "Only the right note counts"; higher or lower, the octave never matters. Per
@@ -214,14 +217,16 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   sit in the right column, so nothing covers the list. Keyboard: ↑/↓ go line by line
   (keeping the field), no wrapping; Tab / Shift+Tab go field by field, wrapping; ←/→ only
   change the focused value (‹ › shown; nothing on a name or Calibrate); typing edits a
-  focused name; Enter starts the calibration (visible inputs only); Esc back. The key hint
+  focused name; on a switch ← is off, → on, Enter, Space or a click flips it; Enter starts
+  the calibration (visible inputs only); Esc back. The key hint
   line shows the keys of the focused control. *Identify*: a mic's row lights up while it
-  hears a voice. While no player is set up the game starts on this screen; on the very first
-  start the first input that is not a monitor is opened and becomes a player by itself. The
+  hears a voice. While no mic is active the game starts on this
+  screen. The
   smoke test walks the screen by keyboard and checks a mocked list of 14 inputs.
 - **Who's singing?** (`queue/join-panel.ts`): an overlay on the sing screen before a song,
-  while it loads behind it. Skipped with fixed singers, and when no player is connected (the
-  song then plays unscored). Everyone connected can join: on their phone, with their number
+  while it loads behind it. It shows as many places as there are
+  active microphones (four at most); who always sings is in from the start. Skipped when
+  nobody else could join, and when no player is connected (the song then plays unscored). Everyone connected can join: on their phone, with their number
   (1–9, in the order the players appeared; it never moves to somebody else), ↑/↓ + Space, or
   a click; the game can also add or take out phones. Geckos go by the order of joining: a
   new singer gets the first free one, the others keep theirs when someone leaves; a phone
@@ -507,8 +512,8 @@ for the results screen. Everything else lives in `queue/`:
 `settings.ts`, persisted through `PUT /api/v1/settings` into `<data-dir>/settings.json`.
 Not localStorage: the UI origin includes the server's port, which the shell picks freely,
 so browser storage would be lost between runs; the server is also where future mic
-configuration lives (`mics`: per mic whether it is a player, name, difficulty, offset and
-calibration result; `singerMode` and `fixedSingers`). Settings of version 1, with four player
+configuration lives (`mics`: per mic whether it is a player ("Active"), its gecko if it always
+sings (`place`), name, difficulty, offset and calibration result). Settings of version 1, with four player
 `slots`, are migrated on load. The UI owns the schema (sanitised, defaults filled in, unknown
 keys kept except those of retired settings, `RETIRED_KEYS`, which are dropped on load) and saves
 debounced (400 ms), one PUT at a time with the latest state (the last change wins). Nothing
@@ -835,7 +840,7 @@ hooks.
   and queue and in the game's queue list, and the phone's Filter sheet; screenshots in
   `testdata/generated/queue-e2e-shots/`.
 - `pnpm join-e2e` (`shell/e2e/join-e2e.mts`): joining a song in the game (keys, mouse,
-  countdowns, results, queue) and on four headless phones, and fixed singers; screenshots in
+  countdowns, results, queue) and on four headless phones, who always sings, and switching phones on and off; screenshots in
   `testdata/generated/join-e2e-shots/`. The other suites start with one player
   (`seedPlayer`) and set who sings (`setSingers` in `lib.mts`), so nobody is asked.
 - `pnpm sing-e2e` (`shell/e2e/sing-e2e.mts`): sings a song with a synthesized singer

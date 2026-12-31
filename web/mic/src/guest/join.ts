@@ -1,7 +1,8 @@
 // "Sing this song?": the card under the header, on every tab, while the game lets players
-// join a song. Joining turns the microphone on first if it is off.
+// join a song. Joining turns the microphone on first if it is off, or was
+// switched off.
 import { artistOf, shownTitle, type Lineup, type QueueView } from "@ultragecko/pitch/queue.ts";
-import { micStarted, startMic } from "../mic.ts";
+import { micActive, micStarted, setMicActive, startMic } from "../mic.ts";
 import { guestApi } from "./api.ts";
 import { h } from "./dom.ts";
 import { geckoOf } from "./geckos.ts";
@@ -40,7 +41,7 @@ function render(v: QueueView | null): void {
   const text = g
     ? `You're in, you are the ${g.name}.`
     : free
-      ? `Sing this song? ${free} ${free === 1 ? "place" : "places"} left`
+      ? "Sing this song?"
       : "All places taken";
   const button =
     g || free
@@ -76,12 +77,12 @@ async function act(l: Lineup, join: boolean): Promise<void> {
     if (join && !micStarted()) {
       if (!(await askName(false, "So everyone sees who is singing."))) return;
       await startMic();
-    }
+    } else if (join && !micActive()) await setMicActive(true);
     if (join) {
       // The game has to see this phone's microphone as a player first.
       await store.waitFor((v) => v.lineup?.id !== l.id || v.lineup.can_join, CONNECT_MS);
       const now = store.view?.lineup;
-      if (now?.id === l.id && !now.can_join) throw new Error("The game doesn't have this phone as a player. Ask the host to look under Microphones.");
+      if (now?.id === l.id && !now.can_join) throw new Error("The game doesn't hear this phone yet. Try again.");
     }
     store.set(await guestApi.join(l.id, join));
   } catch (e) {
