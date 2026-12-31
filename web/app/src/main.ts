@@ -5,6 +5,7 @@
  * `?synccheck=…` runs the automated video sync check instead (see synccheck/).
  */
 import { exposeForAutomation } from "@ultragecko/pitch/automation.ts";
+import type { GeckoAvatar } from "@ultragecko/pitch/gecko/svg.ts";
 import { AudioEngine } from "./playback/audio-engine";
 import { livePitchNodes } from "@ultragecko/pitch/detector.ts";
 import { api } from "./api";
@@ -12,7 +13,7 @@ import { shell } from "./bridge";
 import { installKeyboard, setInputTarget } from "./input";
 import { mics } from "./mics/manager";
 import { installQueue, queueHandoff, queueSingerPrompt, queueSongEnded, queueSongStarted } from "./queue";
-import { GeckoPreviewScreen } from "./screens/gecko-preview";
+import { GeckoScreen } from "./screens/gecko";
 import { LibraryPickerScreen } from "./screens/library-picker";
 import { MicSetupScreen } from "./screens/mic-setup";
 import { ResultsScreen } from "./screens/results";
@@ -24,7 +25,6 @@ import { SongSelectScreen } from "./screens/song-select";
 import { SoundPreviewScreen } from "./screens/sound-preview";
 import { settings } from "./settings";
 import { loadFonts } from "./theme/fonts";
-import { preloadGeckosLater } from "./theme/geckos";
 import { installLook } from "./theme/look";
 import { sfx } from "./theme/sfx";
 import { installUiSounds } from "./theme/ui-sounds";
@@ -70,7 +70,7 @@ class App {
           mics: () => this.micSetup(() => this.settings("mics")),
           previewResults: () => this.previewResults(),
           previewSounds: () => this.show(new SoundPreviewScreen(() => this.settings("previewSounds"))),
-          previewGeckos: () => this.show(new GeckoPreviewScreen(() => this.settings("previewGeckos"))),
+          previewGeckos: () => this.show(new GeckoScreen(() => this.settings("previewGeckos"))),
         },
         from,
         () => this.select.resetLibrary(),
@@ -85,10 +85,19 @@ class App {
     return screen;
   }
 
-  micSetup(onBack: () => void): MicSetupScreen {
-    const screen = new MicSetupScreen(onBack);
+  /** `at`: the mic whose player's look was just changed. */
+  micSetup(onBack: () => void, at?: string): MicSetupScreen {
+    const screen = new MicSetupScreen(onBack, (key) => this.gecko(key, () => this.micSetup(onBack, key)), at);
     this.show(screen);
     return screen;
+  }
+
+  /** The look of a player of this computer's mics. */
+  private gecko(key: string, onBack: () => void): void {
+    const player = mics().players().find((p) => p.key === key);
+    if (!player) return;
+    const save = (gecko: GeckoAvatar | null) => settings.updateMic(key, settings.mic(key).label, { gecko });
+    this.show(new GeckoScreen(onBack, { name: player.name, gecko: settings.mic(key).gecko, save }));
   }
 
   /**
@@ -232,7 +241,6 @@ async function main(): Promise<void> {
   await settings.load();
   performance.mark("ug:settings");
   installLook();
-  preloadGeckosLater();
   void loadFonts();
   // No player set up yet (looked at before the first input becomes one by itself): the game
   // opens the microphones first.

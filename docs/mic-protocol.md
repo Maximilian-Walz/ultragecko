@@ -59,7 +59,8 @@ Phone to server:
 
 | type | fields | notes |
 | --- | --- | --- |
-| `hello` | `name`, `user_agent`, `sample_rate` (Hz), optional `device_id` | First message. The server ignores frames until it arrives. `device_id` is a random id the phone keeps in its localStorage (≤64 chars), so the game can recognise a phone across reconnects and restarts and keep its player and latency offset. |
+| `hello` | `name`, `user_agent`, `sample_rate` (Hz), optional `device_id`, optional `gecko` | First message. The server ignores frames until it arrives. `device_id` is a random id the phone keeps in its localStorage (≤64 chars), so the game can recognise a phone across reconnects and restarts and keep its player and latency offset. `gecko` is how the player looks: `{color, pattern, patternColor, crest}` (`web/pitch/src/gecko/avatar.ts`); a malformed one counts as none, and the game then uses the gecko the name gets. |
+| `gecko` | `gecko` | The singer changed their gecko. Hosts get the phone's `mic_connected` again. |
 | `ping` | `id` (u32), `t0` (local ms) | Clock sync. |
 | `sync` | `rtt_ms`, `offset_ms` | Best sample of the latest round, shown on hosts. |
 | `frames` | `frames: [PitchFrame]` | One batch about every 50 ms. |
@@ -136,7 +137,7 @@ Server to host:
 | `pong` | `id`, `t0`, `t1`, `t2` |
 
 `MicInfo` has these fields: `mic_id`, `name`, `user_agent`, `sample_rate`,
-`remote_addr`, `rtt_ms`, `offset_ms`, `device_id` (null if the phone sent none). `rtt_ms` and `offset_ms` are `null` until the
+`remote_addr`, `rtt_ms`, `offset_ms`, `device_id` and `gecko` (null if the phone sent none). `rtt_ms` and `offset_ms` are `null` until the
 phone's first sync.
 
 ## Timing on the phone

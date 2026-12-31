@@ -9,6 +9,8 @@
  * docs/mic-timing.md).
  */
 import type { GameSong, LineResult, ScoreSummary } from "@ultragecko/game-wasm";
+import { loadGeckos } from "@ultragecko/pitch/gecko/picture.ts";
+import type { GeckoAvatar } from "@ultragecko/pitch/gecko/svg.ts";
 import { artistOf, shownTitle, songLine, tagTexts } from "@ultragecko/pitch/queue.ts";
 import { api, type SongDetail } from "../api";
 import type { InputEvent } from "../input";
@@ -28,7 +30,6 @@ import { micIndicator, MicPitchSource, PlayerScoring } from "../sing/scoring";
 import { skipOffer, type SkipOffer } from "../sing/skip";
 import { RingBuffer, summarize } from "../stats";
 import { loadFonts } from "../theme/fonts";
-import { loadGeckos } from "../theme/geckos";
 import { sfx, type SoundName } from "../theme/sfx";
 import { formatTime, h } from "../ui/dom";
 import type { Screen } from "./screen";
@@ -71,8 +72,9 @@ export interface PlayerResult {
   lines: LineResult[];
   /** Number of lines of the player's voice (VoiceChart lines, including empty ones). */
   lineCount: number;
-  /** 0-based player slot (gecko and colour). */
+  /** 0-based player slot (order and shape). */
   slot: number;
+  gecko: GeckoAvatar;
   /** Share of the mic's frames inside notes that were voiced; null: no frames (see theme/ranks.ts). */
   voicedShare: number | null;
 }
@@ -374,11 +376,10 @@ export class SingScreen implements Screen {
     if (this.abort.signal.aborted) return;
     this.players = createPlayers(singers, timeline.tracks.length, this.opts.tracks);
     this.followLivePitch();
-    const slots = this.players.map((p) => p.slot);
-    // The results' poses load meanwhile (start-up leaves the sprites until song select is
-    // up, theme/geckos.ts).
-    void loadGeckos(slots, ["idle", "triumph", "disappointed"]);
-    await loadGeckos(slots, ["listening", "singing", "streak", "asleep"]);
+    const geckos = this.players.map((p) => p.gecko);
+    // The results' poses are drawn meanwhile.
+    void loadGeckos(geckos, ["idle", "triumph", "disappointed"]);
+    await loadGeckos(geckos, ["listening", "singing", "streak", "asleep"]);
   }
 
   /** The whole audio file is decoded: the song's real end is known now. */
@@ -835,6 +836,7 @@ export class SingScreen implements Screen {
         lines: sc ? [...sc.lines] : [],
         lineCount,
         slot: p.slot,
+        gecko: p.gecko,
         voicedShare: sc ? sc.voicedShare() : null,
       };
     });

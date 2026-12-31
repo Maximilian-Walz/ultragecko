@@ -17,6 +17,7 @@
 //! lowest round trip) and send every pitch frame stamped in host-clock ms.
 
 use serde::{Deserialize, Serialize};
+use ultragecko_server::gecko::{self, Gecko};
 
 /// Host-clock milliseconds since server start.
 pub type HostMs = f64;
@@ -50,6 +51,16 @@ pub enum MicToServer {
         /// (and give it back its settings). Optional for older pages.
         #[serde(default)]
         device_id: Option<String>,
+        /// The player's gecko; none from pages that do not send one, or if it is
+        /// malformed (hosts then use the name's).
+        #[serde(default, deserialize_with = "gecko::lenient")]
+        gecko: Option<Gecko>,
+    },
+    /// The singer changed their gecko. Hosts get the phone's `mic_connected`
+    /// again.
+    Gecko {
+        #[serde(default, deserialize_with = "gecko::lenient")]
+        gecko: Option<Gecko>,
     },
     /// Clock-sync request. `t0` = client clock (ms) when sent.
     Ping { id: u32, t0: f64 },
@@ -105,6 +116,8 @@ pub struct MicInfo {
     pub remote_addr: String,
     /// The phone's stable id from `hello`, if it sent one.
     pub device_id: Option<String>,
+    /// The player's gecko, if the phone sent one.
+    pub gecko: Option<Gecko>,
     /// Latest reported clock sync, if any.
     pub rtt_ms: Option<f64>,
     pub offset_ms: Option<f64>,

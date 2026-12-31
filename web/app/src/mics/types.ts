@@ -4,6 +4,7 @@
  * phones connected through the server. See docs/mic-timing.md for the clock model.
  */
 
+import type { GeckoAvatar } from "@ultragecko/pitch/gecko/svg.ts";
 import type { Difficulty } from "../settings";
 
 export type MicKind = "local" | "phone";
@@ -40,6 +41,8 @@ export interface MicInfo {
   channel?: "mono" | "L" | "R";
   /** Local inputs that are not microphones (PulseAudio/PipeWire "Monitor of …" loopbacks). */
   monitor?: boolean;
+  /** Phones: the gecko chosen there. */
+  gecko?: GeckoAvatar;
 }
 
 /** A player: a microphone somebody sings with (settings.ts `MicSettings.player`). */
@@ -49,9 +52,11 @@ export interface Player {
   kind: MicKind;
   /** The name given in the mic setup, or the phone's. */
   name: string;
+  /** How the player looks everywhere in the game; `geckoColor` of it is their colour. */
+  gecko: GeckoAvatar;
   difficulty: Difficulty;
   connected: boolean;
-  /** Sings every song, as this gecko (0-based); null: joins songs. */
+  /** Sings every song, in this place (0-based); null: joins songs. */
   place: number | null;
 }
 

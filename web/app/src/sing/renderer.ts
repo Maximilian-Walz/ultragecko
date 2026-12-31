@@ -12,9 +12,10 @@
  * Geometry is computed in CSS pixels from a 1080p reference unit `u`, so the layout scales
  * with the window.
  */
+import { geckoImage } from "@ultragecko/pitch/gecko/picture.ts";
 import { settings } from "../settings";
 import { FONT_SIGN, FONT_TEXT, fontGeneration } from "../theme/fonts";
-import { geckoImage, playerLook, shapePath, type PlayerLook } from "../theme/geckos";
+import { shapeOf, shapePath } from "../theme/geckos";
 import { capsule, clearGlowCache, dot, drawCapsule, imageGlow, neonText, withAlpha, type Canvas } from "../theme/glow";
 import { LINE_WORDS, lineLevel } from "../theme/ranks";
 import { isFree, LANE_SEMITONES, LONG_GAP_MS, LineCursor, type Line, type Note, type SongTimeline, type Track } from "./chart";
@@ -69,7 +70,6 @@ interface Rect {
 
 interface LaneGeom {
   player: PlayerState;
-  look: PlayerLook;
   rect: Rect;
   /** Note area inside the lane (right of the player gutter). */
   notes: Rect;
@@ -203,11 +203,7 @@ export class SingRenderer {
       pose: new LanePose(),
     }));
     for (const p of players) {
-      const look = playerLook(p.slot);
-      geckoImage(look.art.listening);
-      geckoImage(look.art.singing);
-      geckoImage(look.art.streak);
-      geckoImage(look.art.asleep);
+      for (const pose of ["listening", "singing", "streak", "asleep"] as const) geckoImage(pose, p.gecko);
     }
   }
 
@@ -322,7 +318,7 @@ export class SingRenderer {
       const semi = notes.h / (LANE_SEMITONES + 1);
       const dotR = Math.max(4, 4.5 * u, Math.min(9 * u, Math.max(10 * u, semi * 1.2) * 0.28));
       const dotGlow = dot(player.color, dotR * DOT_GLOW, this.dpr, false);
-      return { player, look: playerLook(player.slot), rect, notes, gecko, scoreAt, scrim, gutter, meter, dotR, dotGlow };
+      return { player, rect, notes, gecko, scoreAt, scrim, gutter, meter, dotR, dotGlow };
     });
     this.prewarm();
   }
@@ -348,7 +344,7 @@ export class SingRenderer {
         neonText(word, FONT_SIGN, size, lv >= 8 ? C.pink : lv >= 6 ? C.cyan : lv >= 4 ? color : C.lilac, this.dpr);
       });
       // The halo is made from the listening pose and used for both (same size and outline).
-      const img = geckoImage(lane.look.art.listening);
+      const img = geckoImage("listening", lane.player.gecko);
       const warm = () => {
         const g = lane.gecko;
         const k = Math.min(g.w / img.naturalWidth, g.h / img.naturalHeight);
@@ -766,7 +762,7 @@ export class SingRenderer {
   private drawGutter(lane: LaneGeom, fx: LaneFx, track: Track | undefined, t: number, now: number, level: string): void {
     const ctx = this.ctx;
     const u = this.u;
-    const { rect, player, look, gecko: g } = lane;
+    const { rect, player, gecko: g } = lane;
     const m = player.mic;
     // The gecko: asleep without a mic or while it stays silent; otherwise listening, and
     // singing (mouth open) while its mic hears a voice, held a moment so consonants and
@@ -777,7 +773,7 @@ export class SingRenderer {
     const singing = !asleep && now < fx.singUntil;
     const pose = fx.pose.update(now, asleep, singing, player.run, singing && !!track && this.goldenHit(player, track, t));
     this.poses[this.lanes.indexOf(lane)] = pose;
-    const img = geckoImage(look.art[pose]);
+    const img = geckoImage(pose, player.gecko);
     if (img.complete && img.naturalWidth) {
       const k = Math.min(g.w / img.naturalWidth, g.h / img.naturalHeight);
       const iw = img.naturalWidth * k;
@@ -785,7 +781,7 @@ export class SingRenderer {
       const ix = g.x + (g.w - iw) / 2;
       const iy = g.y + (g.h - ih) / 2;
       if (!asleep && fx.glow > 0.05) {
-        const base = geckoImage(look.art.listening);
+        const base = geckoImage("listening", player.gecko);
         const halo = base.complete && base.naturalWidth ? imageGlow(base, player.color, iw, ih, this.dpr) : null;
         if (halo) {
           const pad = (halo.width / this.dpr - iw) / 2;
@@ -812,7 +808,7 @@ export class SingRenderer {
     // Name with the player's shape (players stay apart without colour).
     const sr = nameSize * 0.32;
     ctx.fillStyle = player.color;
-    shapePath(ctx, look.shape, x + sr, top + nameSize * 0.62, sr);
+    shapePath(ctx, shapeOf(player.slot), x + sr, top + nameSize * 0.62, sr);
     ctx.fill();
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";

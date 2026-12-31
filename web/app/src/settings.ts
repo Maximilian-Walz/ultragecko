@@ -14,6 +14,8 @@
  * failure is reported (`problem`) with a retry. Saves are serialised: one PUT at a time, each
  * sending the latest state, so the last change always wins.
  */
+import { parseAvatar } from "@ultragecko/pitch/gecko/avatar.ts";
+import type { GeckoAvatar } from "@ultragecko/pitch/gecko/svg.ts";
 import { api } from "./api";
 
 export type Difficulty = "easy" | "medium" | "hard";
@@ -34,7 +36,7 @@ const SOUNDS: SoundLevel[] = ["off", "subtle", "normal"];
 export type MicChannels = "L" | "R" | "both";
 const CHANNELS: MicChannels[] = ["L", "R", "both"];
 
-/** Singers of one song at most (the four geckos). */
+/** Singers of one song at most (the four places). */
 export const MAX_SINGERS = 4;
 
 /** Result of the last automatic latency calibration of a mic. */
@@ -56,12 +58,17 @@ export interface MicSettings {
   /** "Active": this mic is a player. Phones are unless switched off, inputs once switched on. */
   player: boolean;
   /**
-   * "Always sings": this player sings every song, as this gecko (0–3), without being asked;
+   * "Always sings": this player sings every song, in this place (0–3), without being asked;
    * null: joins songs. Only players have one, and never the same.
    */
   place: number | null;
   /** The player's name (local inputs; a phone's player has the name entered on the phone). */
   name: string;
+  /**
+   * The player's own gecko; null: the one their name gets. A phone's is chosen on the phone;
+   * this remembers it for while the phone is away.
+   */
+  gecko: GeckoAvatar | null;
   difficulty: Difficulty;
   /** Last seen name, for display while the mic is absent. */
   label: string;
@@ -102,7 +109,7 @@ export interface Settings {
   /** A small encouraging line under every end title on the results screen. */
   rankSublines: boolean;
   /**
-   * Ask GitHub once a day whether a newer release is out (the shell does the request, see
+   * Ask GitHub at every start whether a newer release is out (the shell does the request, see
    * shell/src/update-check.ts); song select then shows "Update available".
    */
   checkForUpdates: boolean;
@@ -141,7 +148,7 @@ export function isPhoneKey(key: string): boolean {
 }
 
 function defaultMic(key: string, label = key): MicSettings {
-  return { player: isPhoneKey(key), place: null, name: "", difficulty: "medium", label, offsetMs: 0, calibration: null };
+  return { player: isPhoneKey(key), place: null, name: "", gecko: null, difficulty: "medium", label, offsetMs: 0, calibration: null };
 }
 
 function sanitizeMics(raw: unknown): Record<string, MicSettings> {
@@ -161,6 +168,7 @@ function sanitizeMics(raw: unknown): Record<string, MicSettings> {
       place,
       // Empty names are allowed while typing; screens show "Player" for them.
       name: typeof r.name === "string" ? r.name.slice(0, NAME_MAX) : d.name,
+      gecko: parseAvatar(r.gecko),
       difficulty: oneOf(r.difficulty, DIFFICULTIES, d.difficulty),
       label: typeof r.label === "string" ? r.label : key,
       offsetMs: Math.round(clamp(num(r.offsetMs, 0), -MIC_OFFSET_LIMIT_MS, MIC_OFFSET_LIMIT_MS)),
@@ -303,7 +311,7 @@ class SettingsStore {
 
   /**
    * Switches a mic on (a player) or off. A new local player gets the first free "Player N"
-   * as its name; one switched off gives its gecko back.
+   * as its name; one switched off gives its place back.
    */
   setPlayer(key: string, label: string, player: boolean): void {
     const m = this.mic(key, label);
@@ -319,7 +327,7 @@ class SettingsStore {
     });
   }
 
-  /** Lets a player sing every song, as the first gecko nobody else has; false: all four are taken. */
+  /** Lets a player sing every song, in the first place nobody else has; false: all four are taken. */
   setAlways(key: string, label: string, always: boolean): boolean {
     let place: number | null = null;
     if (always) {

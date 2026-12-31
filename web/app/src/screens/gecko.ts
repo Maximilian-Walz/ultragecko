@@ -1,23 +1,22 @@
 /**
- * Settings → Preview geckos: one customisable gecko in every pose, to try out its colour,
- * pattern, pattern colour and crest. A typed name gives the look that name gets
- * (theme/gecko-avatar.ts), Shuffle (or Ctrl+R) any look. The big gecko sings along: it swaps
- * listening, singing and streak in place as on the sing screen, or holds one pose. Nothing
- * is saved.
+ * One gecko in every pose, with its colour, pattern, pattern colour and crest; Shuffle (or
+ * Ctrl+R) gives any look. The big gecko sings along: it swaps listening, singing and streak in
+ * place as on the sing screen, or holds one pose.
+ *
+ * Opened from a player in the mic setup it is that player's gecko, saved as it changes.
+ * Settings → Preview geckos only tries looks out: a typed name shows the gecko it gets, and
+ * nothing is saved.
  */
+import { avatarFromName, COLORS, contrast, MIN_CONTRAST, PATTERN_COLORS, PATTERNS, randomAvatar } from "@ultragecko/pitch/gecko/avatar.ts";
+import { geckoSprite } from "@ultragecko/pitch/gecko/picture.ts";
+import { GECKO_COLORS, GECKO_POSES as POSES, type GeckoAvatar, type GeckoPose } from "@ultragecko/pitch/gecko/svg.ts";
 import type { InputEvent } from "../input";
 import { mics } from "../mics/manager";
 import { NAME_MAX } from "../settings";
-import { avatarFromName, COLORS, contrast, MIN_CONTRAST, PATTERN_COLORS, PATTERNS, randomAvatar } from "../theme/gecko-avatar";
-import { GECKO_ART } from "../theme/gecko-paths";
-import { geckoSprite } from "../theme/gecko-sprite";
-import { GECKO_COLORS, type GeckoAvatar, type GeckoPose } from "../theme/gecko-svg";
 import type { SoundName } from "../theme/sfx";
 import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
 import type { Screen } from "./screen";
-
-const POSES = Object.keys(GECKO_ART) as GeckoPose[];
 
 /** A made-up line of a song, repeated: pose and how long it holds. */
 const SONG: readonly [GeckoPose, number][] = [
@@ -62,10 +61,18 @@ interface Row {
   swatches?: Swatch[];
 }
 
-export class GeckoPreviewScreen implements Screen {
+/** The player whose gecko it is. */
+export interface GeckoOwner {
+  name: string;
+  /** null: the one the name gets. */
+  gecko: GeckoAvatar | null;
+  save(gecko: GeckoAvatar | null): void;
+}
+
+export class GeckoScreen implements Screen {
   readonly el: HTMLElement;
-  private name = (mics().players()[0]?.name ?? "Player 1").slice(0, NAME_MAX);
-  private avatar: GeckoAvatar = avatarFromName(this.name);
+  private name: string;
+  private avatar: GeckoAvatar;
   private stage: Stage = "sing";
   private index = 0;
   private readonly rows: Row[];
@@ -83,13 +90,25 @@ export class GeckoPreviewScreen implements Screen {
   /** The look changed since the drawing started. */
   private stale = false;
 
-  constructor(private readonly onBack: () => void) {
+  constructor(
+    private readonly onBack: () => void,
+    private readonly owner?: GeckoOwner,
+  ) {
+    this.name = owner?.name ?? (mics().players()[0]?.name ?? "Player 1").slice(0, NAME_MAX);
+    this.avatar = owner?.gecko ?? avatarFromName(this.name);
+    const nameRow: Row = {
+      label: "Name",
+      help: "Type a name to see the gecko it gets (Backspace deletes). The same name always gets the same gecko.",
+      value: () => this.name,
+    };
+    const resetRow: Row = {
+      label: "From the name",
+      help: "Back to the gecko the name gets. It then changes with the name until you choose one here again.",
+      value: () => (this.owner?.gecko ? "Use it ›" : "In use"),
+      action: () => this.reset(),
+    };
     this.rows = [
-      {
-        label: "Name",
-        help: "Type a name to see the gecko it gets (Backspace deletes). The same name always gets the same gecko.",
-        value: () => this.name,
-      },
+      ...(owner ? [] : [nameRow]),
       {
         label: "Colour",
         help: "The gecko's skin and its neon outline.",
@@ -141,6 +160,7 @@ export class GeckoPreviewScreen implements Screen {
         value: () => "Surprise me ›",
         action: () => this.shuffle(),
       },
+      ...(owner ? [resetRow] : []),
     ];
     this.rowEls = this.rows.map((row, i) => this.rowEl(row, i));
     for (const pose of POSES) {
@@ -151,7 +171,7 @@ export class GeckoPreviewScreen implements Screen {
     this.el = h(
       "div",
       "screen settings geckos",
-      h("header", "screen-head", h("h1", {}, "Preview geckos")),
+      h("header", "screen-head", h("h1", {}, owner ? `${owner.name}’s gecko` : "Preview geckos")),
       h(
         "div",
         "settings-body",
@@ -166,8 +186,7 @@ export class GeckoPreviewScreen implements Screen {
         " Select  ",
         h("kbd", {}, "←→"),
         " Change  ",
-        h("kbd", {}, "A–Z"),
-        " Type the name  ",
+        ...(owner ? [] : [h("kbd", {}, "A–Z"), " Type the name  "]),
         h("kbd", {}, "Ctrl R"),
         " Shuffle  ",
         h("kbd", {}, "Esc"),
@@ -182,8 +201,8 @@ export class GeckoPreviewScreen implements Screen {
     return h(
       "li",
       {
-        class: `settings-row${i ? "" : " gecko-name"}${row.adjust ? "" : " fixed"}${row.swatches ? " with-swatches" : ""}`,
-        "data-sfx": row.action ? "random" : "move",
+        class: `settings-row${row.label === "Name" ? " gecko-name" : ""}${row.adjust ? "" : " fixed"}${row.swatches ? " with-swatches" : ""}`,
+        "data-sfx": rowSound(row) ?? "move",
         onclick: () => {
           this.focus(i);
           row.action?.();
@@ -218,6 +237,7 @@ export class GeckoPreviewScreen implements Screen {
 
   private change(to: Partial<GeckoAvatar>): void {
     this.avatar = { ...this.avatar, ...to };
+    if (this.owner) this.owner.save((this.owner.gecko = this.avatar));
     this.render();
     void this.draw();
   }
@@ -230,6 +250,14 @@ export class GeckoPreviewScreen implements Screen {
 
   private shuffle(): void {
     this.change(randomAvatar());
+  }
+
+  private reset(): void {
+    if (!this.owner?.gecko) return refuse();
+    this.owner.save((this.owner.gecko = null));
+    this.avatar = avatarFromName(this.name);
+    this.render();
+    void this.draw();
   }
 
   private setStage(stage: Stage): void {
@@ -300,14 +328,14 @@ export class GeckoPreviewScreen implements Screen {
     this.rowEls[this.index].scrollIntoView({ block: "nearest" });
   }
 
-  /** Enter on Shuffle sounds like Ctrl+R. */
+  /** Enter on a row sounds like the click on it. */
   inputSound(e: InputEvent): SoundName | undefined {
-    return e.action === "confirm" && this.rows[this.index].action ? "random" : undefined;
+    return e.action === "confirm" ? rowSound(this.rows[this.index]) : undefined;
   }
 
   handleInput(e: InputEvent): boolean {
     const row = this.rows[this.index];
-    if (this.index === 0 && (e.text !== undefined || e.action === "backspace")) {
+    if (row.label === "Name" && (e.text !== undefined || e.action === "backspace")) {
       this.setName(e.text !== undefined ? (this.name + e.text).slice(0, NAME_MAX) : this.name.slice(0, -1));
       return true;
     }
@@ -340,6 +368,10 @@ export class GeckoPreviewScreen implements Screen {
         return false;
     }
   }
+}
+
+function rowSound(row: Row): SoundName | undefined {
+  return row.label === "Shuffle" ? "random" : row.action ? "confirm" : undefined;
 }
 
 function paint(canvas: HTMLCanvasElement, sprite: HTMLCanvasElement): void {

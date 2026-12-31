@@ -1,9 +1,9 @@
 /**
- * Which gecko a player gets: the choices an avatar is made of (drawn by gecko-svg.ts) and a
+ * Which gecko a player gets: the choices an avatar is made of (drawn by svg.ts) and a
  * look picked from a name, so everybody has their own gecko without choosing one. The same
  * name always gives the same gecko: changing the lists or `pick` changes everyone's.
  */
-import { GECKO_COLORS, type GeckoAvatar, type GeckoColor, type GeckoPattern } from "./gecko-svg";
+import { GECKO_COLORS, type GeckoAvatar, type GeckoColor, type GeckoPattern } from "./svg.ts";
 
 export const COLORS = Object.keys(GECKO_COLORS) as GeckoColor[];
 export const PATTERNS: readonly GeckoPattern[] = ["dots", "leopard", "bands", "stripe"];
@@ -81,4 +81,23 @@ export function avatarFromName(name: string): GeckoAvatar {
 /** Any gecko, with a pattern that shows. */
 export function randomAvatar(): GeckoAvatar {
   return pick(Math.random);
+}
+
+/** A stored or received gecko, or null if it is not one of the choices offered. */
+export function parseAvatar(raw: unknown): GeckoAvatar | null {
+  const { color, pattern, patternColor, crest } = (raw ?? {}) as Partial<Record<keyof GeckoAvatar, unknown>>;
+  const c = COLORS.find((x) => x === color);
+  const p = PATTERNS.find((x) => x === pattern);
+  const pc = PATTERN_COLORS.find((x) => x.hex === patternColor);
+  return c && p && pc ? { color: c, pattern: p, patternColor: pc.hex, crest: crest === true } : null;
+}
+
+/** The colour that stands for a player with this gecko: lane, bars, cards. */
+export function geckoColor(avatar: GeckoAvatar): string {
+  return GECKO_COLORS[avatar.color].line;
+}
+
+/** "blue gecko", as in "You are the blue gecko". */
+export function geckoName(avatar: GeckoAvatar): string {
+  return `${avatar.color} gecko`;
 }

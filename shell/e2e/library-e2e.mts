@@ -29,7 +29,7 @@
  *     given through ULTRAGECKO_TEST_LATEST_VERSION, hidden while Settings → Check for updates
  *     is Off, Ctrl+U opens the fixed releases page (openExternal stubbed). Against a local
  *     releases API (ULTRAGECKO_TEST_UPDATE_API): a plain GET with the generic User-Agent, the
- *     answer cached for a day; an error answer, a closed port or an older release show nothing.
+ *     asked again at every start; an error answer, a closed port or an older release show nothing.
  *
  *   --app PATH runs a packaged build instead of this checkout's shell (lib.mts gameLaunch).
  */
@@ -493,9 +493,9 @@ async function updateNotes(): Promise<void> {
       req,
     );
     const cache = path.join(dir, "electron", "update-check.json");
-    check(existsSync(cache) && JSON.parse(readFileSync(cache, "utf8")).latest === "99.1.0", "the answer is cached in the profile", existsSync(cache) ? readFileSync(cache, "utf8") : "missing");
+    check(existsSync(cache) && JSON.parse(readFileSync(cache, "utf8")).latest === "99.1.0", "the answer is kept in the profile", existsSync(cache) ? readFileSync(cache, "utf8") : "missing");
     const n2 = await noteWith({ ULTRAGECKO_TEST_UPDATE_API: api.url }, dir);
-    check(n2 === n1 && api.requests.length === 1, "the next start within a day uses the cache (no request)", { requests: api.requests.length });
+    check(n2 === n1 && (api.requests.length as number) === 2, "the next start asks again", { requests: api.requests.length });
   } finally {
     await api.close();
   }

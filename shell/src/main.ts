@@ -330,7 +330,7 @@ async function main(): Promise<void> {
 }
 
 let updateCheck: Promise<UpdateInfo | null> | null = null;
-/** At most one check per run (and update-check.ts asks GitHub at most once a day). */
+/** One check per run, so GitHub is asked once at every start. */
 function checkUpdate(): Promise<UpdateInfo | null> {
   return (updateCheck ??= (async () => {
     const fake = process.env.ULTRAGECKO_TEST_LATEST_VERSION;

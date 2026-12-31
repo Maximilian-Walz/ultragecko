@@ -25,8 +25,9 @@ import type { InputEvent } from "../input";
 import { runCalibration, type CalibrationResult, type CalibrationRun } from "../mics/calibration";
 import { mics } from "../mics/manager";
 import { SILENCE_LEVEL, type MicInfo } from "../mics/types";
-import { playerLook } from "../theme/geckos";
 import { sfx } from "../theme/sfx";
+import { geckoColor, geckoName } from "@ultragecko/pitch/gecko/avatar.ts";
+import { geckoPicture } from "@ultragecko/pitch/gecko/picture.ts";
 import { refuse } from "../theme/ui-sounds";
 import { DIFFICULTIES, MIC_OFFSET_LIMIT_MS, NAME_MAX, settings, type MicChannels, type MicSettings } from "../settings";
 import { h } from "../ui/dom";
@@ -43,7 +44,7 @@ type Item =
   | { kind: "offset"; key: string }
   | { kind: "showAll" };
 
-type MicField = "player" | "name" | "difficulty" | "always";
+type MicField = "player" | "name" | "gecko" | "difficulty" | "always";
 
 const DIFF_LABEL = { easy: "Easy", medium: "Medium", hard: "Hard" } as const;
 /** What each difficulty accepts (crates/core scoring: `Difficulty::tolerance`, octave ignored). */
@@ -119,7 +120,13 @@ export class MicSetupScreen implements Screen {
   /** The list keeps the focused row in view (off after scrolling with the mouse). */
   private followFocus = true;
 
-  constructor(private readonly onBack: () => void) {
+  /** `onGecko`: opens the look of this mic's player; `at`: coming back from that. */
+  constructor(
+    private readonly onBack: () => void,
+    private readonly onGecko: (key: string) => void,
+    at?: string,
+  ) {
+    if (at) this.focusKey = JSON.stringify({ kind: "gecko", key: at } satisfies Item);
     this.el = h("div", "screen mics", h("header", "screen-head", h("h1", {}, "Microphones & players")), this.body, this.keys);
   }
 
@@ -217,10 +224,10 @@ export class MicSetupScreen implements Screen {
     return this.devices.find((d) => d.all.some((m) => m.key === key));
   }
 
-  /** The fields of a mic's line: an inactive mic only has its switch; phones name themselves. */
+  /** The fields of a mic's line: an inactive mic only has its switch; phones have their name and gecko. */
   private fieldsOf(m: MicInfo): MicField[] {
     if (!settings.mic(m.key).player) return ["player"];
-    return ["player", ...(m.kind === "phone" ? [] : (["name"] as const)), "difficulty", "always"];
+    return ["player", ...(m.kind === "phone" ? [] : (["name", "gecko"] as const)), "difficulty", "always"];
   }
 
   /** Rows in visual order: calibrate; each input's mics, then its own values. */
@@ -297,7 +304,7 @@ export class MicSetupScreen implements Screen {
         if (settings.mic(item.key).player !== dir > 0) settings.setPlayer(item.key, this.m.info(item.key)?.label ?? item.key, dir > 0);
         break;
       case "always":
-        // Four geckos: a fifth player is refused.
+        // Four places: a fifth player is refused.
         if ((settings.mic(item.key).place !== null) !== dir > 0) settings.setAlways(item.key, this.m.info(item.key)?.label ?? item.key, dir > 0);
         break;
       case "difficulty": {
@@ -349,7 +356,7 @@ export class MicSetupScreen implements Screen {
     if (!to || !from) return {};
     const old = settings.mic(from.key, from.label);
     const own = settings.mic(to.key, to.label);
-    const moved = own.player ? own : { ...own, player: true, name: old.name, difficulty: old.difficulty, place: old.place };
+    const moved = own.player ? own : { ...own, player: true, name: old.name, gecko: old.gecko, difficulty: old.difficulty, place: old.place };
     return { mics: { ...settings.value.mics, [from.key]: { ...old, player: false, place: null }, [to.key]: moved } };
   }
 
@@ -447,7 +454,7 @@ export class MicSetupScreen implements Screen {
     const value = (it: Item, label: string, text: HTMLElement | string, note?: string, withArrows = true) =>
       h(
         "div",
-        { class: `mic-value ${it.kind}${isFocused(it) ? " focused" : ""}`, "data-sfx": "move", onclick: (e: Event) => (e.stopPropagation(), this.focus(itemIndex(it))) },
+        { class: `mic-value ${it.kind}${isFocused(it) ? " focused" : ""}`, "data-sfx": "move", onclick: (e: Event) => (e.stopPropagation(), this.focus(itemIndex(it)), it.kind === "gecko" && this.onGecko(it.key)) },
         h("span", "mic-field-label", label),
         withArrows ? arrows(it, text) : h("span", "settings-value", h("span", "value-text", text)),
         note ? h("small", {}, note) : null,
@@ -481,19 +488,21 @@ export class MicSetupScreen implements Screen {
       h("span", {}, "Plays short test tones through the speakers; every connected mic measures its delay."),
     );
 
+    const players = new Map(this.m.players().map((p) => [p.key, p]));
     const micLine = (d: Device, m: MicInfo) => {
       const ms = settings.mic(m.key, m.label);
-      const look = ms.place === null ? null : playerLook(ms.place);
+      const gecko = players.get(m.key)?.gecko;
       const fields: Record<MicField, () => HTMLElement> = {
         player: () => toggle({ kind: "player", key: m.key }, "Active", ms.player),
         name: () => value({ kind: "name", key: m.key }, "Name", h("span", ms.name ? "name-text" : "name-text empty", ms.name || "Player"), undefined, false),
+        gecko: () => value({ kind: "gecko", key: m.key }, "Gecko", gecko ? geckoName(gecko).replace(/^./, (c) => c.toUpperCase()) : "", undefined, false),
         difficulty: () => value({ kind: "difficulty", key: m.key }, "Difficulty", DIFF_LABEL[ms.difficulty]),
-        always: () => toggle({ kind: "always", key: m.key }, "Always sings", !!look, look ? `as the ${look.name}` : undefined),
+        always: () => toggle({ kind: "always", key: m.key }, "Always sings", ms.place !== null, ms.place === null ? undefined : `as player ${ms.place + 1}`),
       };
       return h(
         "div",
-        { class: `mic-line${ms.player ? " is-player" : ""}`, "data-mic": m.key, style: look ? `--player:${look.color}` : undefined },
-        h("div", "mic-look", look ? h("img", { src: look.art.idle, alt: "" }) : micIcon()),
+        { class: `mic-line${ms.player ? " is-player" : ""}`, "data-mic": m.key, style: gecko && `--player:${geckoColor(gecko)}` },
+        h("div", "mic-look", gecko ? geckoPicture("idle", gecko) : micIcon()),
         h(
           "div",
           { class: "mic-live", "data-key": m.key },
@@ -656,6 +665,7 @@ export class MicSetupScreen implements Screen {
     const lr: Record<Item["kind"], (HTMLElement | string)[]> = {
       player: k("Enter", "Active on / off"),
       name: [...k("A–Z", "Type the name"), ...k("⌫", "Delete")],
+      gecko: k("Enter", "Change the gecko"),
       difficulty: k("←→", "Change difficulty"),
       always: k("Enter", "Always sings on / off"),
       calibrate: k("Enter", "Start calibration"),
@@ -679,10 +689,12 @@ export class MicSetupScreen implements Screen {
         return "Active microphones are players: before each song up to four of them join, on their phone or on this computer. Hum into a mic to find it: its line lights up. Phones are active as soon as they connect; they have the same switch.";
       case "name":
         return "Type to change the name (Backspace deletes).";
+      case "gecko":
+        return "How this player looks: colour, pattern and crest. Until you change it, the name decides. On a phone it is chosen there.";
       case "difficulty":
         return `How close a sung note must be to count; the octave never matters. ${DIFF_LABEL[settings.mic(it.key).difficulty]}: ${DIFF_NOTE[settings.mic(it.key).difficulty]}.`;
       case "always":
-        return "Sings every song without being asked, always as the same gecko. The others can still join the places left. Up to four players.";
+        return "Sings every song without being asked, always in the same place. The others can still join the places left. Up to four players.";
       case "calibrate":
         return "Measures each mic's delay (speakers/TV, room, phone) and applies it when the measurement is consistent. Turn the volume up to normal singing level.";
       case "channel":
@@ -757,14 +769,15 @@ export class MicSetupScreen implements Screen {
         return true;
       case "left":
       case "right":
-        // Names and the calibrate button have no value: ←/→ are refused there.
-        if (it.kind !== "name" && it.kind !== "calibrate") this.change(it, e.action === "left" ? -1 : 1, e.fine);
+        // These have no value: ←/→ are refused there.
+        if (it.kind !== "name" && it.kind !== "gecko" && it.kind !== "calibrate") this.change(it, e.action === "left" ? -1 : 1, e.fine);
         else refuse();
         return true;
       case "confirm":
         if (it.kind === "calibrate" || it.kind === "offset" || it.kind === "channel") this.startCalibration();
         else if (it.kind === "showAll") this.toggleShowAll();
-        // Enter on a name finishes it: on to the difficulty.
+        else if (it.kind === "gecko") this.onGecko(it.key);
+        // Enter on a name finishes it: on to the gecko.
         else if (it.kind === "name") this.moveField(1);
         else if (!e.repeat) this.flip(it);
         return true;

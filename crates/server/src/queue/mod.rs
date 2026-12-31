@@ -32,6 +32,7 @@ use tokio::sync::{Notify, watch};
 
 use crate::{
     api::types::{SongSummary, SongTag},
+    gecko::{self, Gecko},
     library::tags,
 };
 use lineup::{Lineup, LineupPlayer, LineupView};
@@ -171,12 +172,15 @@ struct Playing {
 /// A player lane of the song playing now, as reported by the game UI.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Lane {
-    /// 1-based player number (the gecko); missing: the lane's position.
+    /// 1-based player number (the place); missing: the lane's position.
     #[serde(default)]
     pub player: Option<u8>,
     pub name: String,
     pub color: Option<String>,
     pub score: Option<u32>,
+    /// The singer's gecko.
+    #[serde(default, deserialize_with = "gecko::lenient")]
+    pub gecko: Option<Gecko>,
     /// The game's mic key (`phone:<device id>` for phones).
     #[serde(default)]
     pub mic_key: Option<String>,
@@ -282,6 +286,7 @@ pub struct LaneView {
     pub name: String,
     pub color: Option<String>,
     pub score: Option<u32>,
+    pub gecko: Option<Gecko>,
     /// This lane is sung with the viewing guest's phone.
     pub mine: bool,
 }
@@ -618,6 +623,7 @@ impl Queue {
                     name: l.name.clone(),
                     color: l.color.clone(),
                     score: l.score,
+                    gecko: l.gecko.clone(),
                     mine: my_mic.is_some() && l.mic_key == my_mic,
                 })
                 .collect(),
@@ -981,6 +987,7 @@ impl Queue {
                 name: l.name.chars().take(32).collect(),
                 color: l.color.filter(|c| valid_color(c)),
                 score: l.score.map(|s| s.min(10_000)),
+                gecko: l.gecko,
                 mic_key: l.mic_key.filter(|k| k.len() <= MIC_KEY_MAX_LEN),
             })
             .collect();

@@ -13,7 +13,7 @@
  * lanes are the singers in joining order; joining the next song on the results; a queued song
  * leaves the queue when it starts, not when the overlay opens; Esc keeps it. Phones: the card
  * on every tab, joining turns the microphone on (and asks for a name), at most four, leaving,
- * "You sing as the yellow gecko", a phone the host switched off; a phone that drops out keeps
+ * "You sing as the orange gecko" (the one the name gets), changing the gecko, a phone the host switched off; a phone that drops out keeps
  * its place. Who always sings is in from the start; when nobody
  * else could join, nobody is asked. The switch on the phone and the one in the game are the
  * same: off, the phone lets go of its microphone and sends nothing.
@@ -187,13 +187,13 @@ async function phones(game: Page, browser: Browser, url: string, songs: string[]
   await anna.click(".tabbar a[data-tab=songs]");
   check(!!(await cardShows(anna, /Sing this song/)), "the card shows on the Songs tab", await card(anna));
   await anna.click(JOIN);
-  check(!!(await cardShows(anna, /you are the blue gecko/)), "Anna joins", await card(anna));
+  check(!!(await cardShows(anna, /you are the red gecko/)), "Anna joins", await card(anna));
   await shot(anna, "5-phone-joined");
   // Ben never started the microphone nor gave a name.
   await ben.click(JOIN);
   await ben.fill("#guest-name", "Ben");
   await ben.click("#sheet button[type=submit]");
-  check(!!(await cardShows(ben, /you are the yellow gecko/)), "joining asks for a name and turns the microphone on", await card(ben));
+  check(!!(await cardShows(ben, /you are the orange gecko/)), "joining asks for a name and turns the microphone on", await card(ben));
   await places(game, "Anna,Ben,Free", "the game shows both, and a place for its own player");
   await game.keyboard.press("1");
   check(!!(await waitFor(game, "/Starting in [45] s/.test(document.querySelector('.join-status').textContent)", 3000)), "phones that only browse do not count: everyone is in", await status(game));
@@ -214,7 +214,7 @@ async function phones(game: Page, browser: Browser, url: string, songs: string[]
   await waitOrFail(game, PLAYING, "the song playing", 30_000);
   const lanes = await game.evaluate("window.ugApp.current.players.map((p) => p.name).join()");
   check(lanes === "Anna,Ben,Player 1", "the lanes are who joined", lanes);
-  const sings = await waitFor(ben, "/You sing as the yellow gecko/.test(document.getElementById('now').textContent) && /yellow gecko/.test(document.getElementById('seat').textContent)", 8000);
+  const sings = await waitFor(ben, "/You sing as the orange gecko/.test(document.getElementById('now').textContent) && /orange gecko/.test(document.getElementById('seat').textContent)", 8000);
   check(!!sings && (await card(ben)) === null, "Ben's phone says who he sings as; the card is gone");
   await shot(ben, "6-phone-singing");
   await quitSong(game);
@@ -245,6 +245,15 @@ async function phones(game: Page, browser: Browser, url: string, songs: string[]
   check(!!(await switchShows(false)) && !(await capturing()) && !(await game.evaluate(benOn)), "still off after a reconnect");
   await ben.click("#active");
   check(!!(await waitFor(game, benOn, 5000)) && (await benHeard()) < 500, "switched on again: a player, and heard");
+
+  const bensGecko = "window.ugMics().players().find((p) => p.name === 'Ben').gecko.color";
+  await ben.click("#seat-edit");
+  await ben.click("#sheet .swatch[aria-label=Violet]");
+  await ben.click("#sheet button[type=submit]");
+  check(!!(await waitFor(game, `${bensGecko} === 'violet'`, 3000)), "a gecko changed on the phone changes in the game", await game.evaluate(bensGecko));
+  await ben.evaluate("window.ugMic.drop()");
+  await sleep(1500);
+  check(!!(await waitFor(game, `${bensGecko} === 'violet'`, 5000)), "and stays after a reconnect");
   const inMenu = (on: boolean) => game.evaluate(`(() => { const b = window.ugMics().list().find((m) => m.label === 'Ben'); window.ugSettings.setPlayer(b.key, b.label, ${on}); })()`);
   await inMenu(false);
   check(!!(await switchShows(false)) && !(await capturing()), "switched off in the game: the phone stops too");
@@ -255,14 +264,14 @@ async function phones(game: Page, browser: Browser, url: string, songs: string[]
   await game.evaluate(`window.ugApp.sing(${JSON.stringify(songs[1])})`);
   await cardShows(ben, /Sing this song/);
   await ben.click(JOIN);
-  check(!!(await cardShows(ben, /you are the blue gecko/)) && !!(await game.evaluate(benOn)), "joining switches the phone on");
+  check(!!(await cardShows(ben, /you are the violet gecko/)) && !!(await game.evaluate(benOn)), "joining switches the phone on");
   const over = (await ben.evaluate("document.documentElement.scrollHeight - innerHeight")) as number;
   check(over <= 0, "it does not scroll with the card either (360x640)", over);
   await game.evaluate(SELECT);
 
   await game.evaluate("(() => { const s = window.ugSettings, p = window.ugMics().players(); s.setAlways(p.find((m) => m.name === 'Anna').key, 'Anna', true); window.ugApp.micSetup(() => {}); })()");
   await anna.click(".tabbar a[data-tab=mic]");
-  check(!!(await waitFor(anna, "/You are the blue gecko/.test(document.getElementById('seat').textContent)", 5000)), "who always sings sees their gecko before any song");
+  check(!!(await waitFor(anna, "/You are the red gecko/.test(document.getElementById('seat').textContent)", 5000)), "who always sings sees their gecko before any song");
   await sleep(1500);
   await shot(game, "10-menu");
 }

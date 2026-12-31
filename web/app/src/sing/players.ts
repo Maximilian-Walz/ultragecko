@@ -8,8 +8,9 @@
  *  - `mic` is the live input state for the lane's indicator.
  * The highway and lane labels only read this structure; they never talk to inputs.
  */
+import { avatarFromName, geckoColor } from "@ultragecko/pitch/gecko/avatar.ts";
+import type { GeckoAvatar } from "@ultragecko/pitch/gecko/svg.ts";
 import type { Difficulty } from "../settings";
-import { PLAYER_LOOKS } from "../theme/geckos";
 import type { LivePitch } from "./pitch-dot";
 
 /** A stretch of sung pitch, already judged against the target note. */
@@ -60,10 +61,11 @@ export interface MicIndicator {
 }
 
 export interface PlayerState {
-  /** 0-based player slot. */
+  /** 0-based player slot: the order of the lanes, and the player's shape. */
   slot: number;
   name: string;
-  /** CSS colour of the player's lane accents. */
+  gecko: GeckoAvatar;
+  /** CSS colour of the player's lane accents: the gecko's. */
   color: string;
   /** Index into the song's tracks (duets: which voice this player sings). */
   track: number;
@@ -96,31 +98,31 @@ export interface LineGrade {
   rating: number;
 }
 
-/** Who sings a song: a player and the place (gecko and colour) they took. */
+/** Who sings a song: a player and the place they took. */
 export interface Singer {
   /** 0-based place. */
   slot: number;
   /** Mic key; null: nobody has a microphone (the song plays unscored). */
   key: string | null;
   name: string;
+  /** Default: the one the name gets. */
+  gecko?: GeckoAvatar;
   difficulty: Difficulty;
 }
 
 /** The lane of a song played without any microphone. */
 export const UNSCORED_SINGER: Singer = { slot: 0, key: null, name: "Player 1", difficulty: "medium" };
 
-/** Lane colours: from the player geckos (theme/geckos.ts). */
-export const PLAYER_COLORS = PLAYER_LOOKS.map((l) => l.color);
-
 /**
  * The lanes of the song's singers. `tracks` gives each one's voice (duets); by default they
  * alternate between the voices.
  */
 export function createPlayers(singers: Singer[], trackCount: number, tracks?: number[]): PlayerState[] {
-  return singers.map((s, i) => ({
+  return singers.map((s) => ({ ...s, gecko: s.gecko ?? avatarFromName(s.name) })).map((s, i) => ({
     slot: s.slot,
     name: s.name,
-    color: PLAYER_COLORS[s.slot % PLAYER_COLORS.length],
+    gecko: s.gecko,
+    color: geckoColor(s.gecko),
     track: tracks?.[i] ?? (trackCount > 0 ? i % trackCount : 0),
     difficulty: s.difficulty,
     micKey: s.key,

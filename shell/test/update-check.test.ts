@@ -1,12 +1,11 @@
 // Update check (src/update-check.ts): version precedence, picking the newest release, the
-// daily cache, and "offline or any error → no update shown".
+// kept answer, and "offline or any error → no update shown".
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import {
-  CHECK_INTERVAL_MS,
   checkForUpdate,
   compareVersions,
   isNewer,
@@ -122,7 +121,7 @@ test("offline or any error: no update, never a throw", async () => {
   });
 });
 
-test("cache: at most one request a day; a failed request keeps the last answer", async () => {
+test("every check asks; a failed request keeps the last answer", async () => {
   const file = cacheFile();
   let calls = 0;
   let answer: () => Response = () => Response.json([{ tag_name: "v0.2.0" }]);
@@ -136,26 +135,19 @@ test("cache: at most one request a day; a failed request keeps the last answer",
   assert.deepEqual(await check(), { current: "0.1.0", latest: "0.2.0" });
   assert.equal(calls, 1);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { checkedAt: now, latest: "0.2.0" });
-  // Within a day: from the cache, also after an update of the game itself.
-  now += CHECK_INTERVAL_MS - 1;
-  assert.deepEqual(await check(), { current: "0.1.0", latest: "0.2.0" });
-  assert.equal(await check("0.2.0"), null);
-  assert.equal(calls, 1);
-  // A day later the request fails: the known answer stays, and the attempt counts.
+  // Right after: asked again, so a release published in between is found.
   now += 1;
-  answer = () => new Response("", { status: 502 });
-  assert.deepEqual(await check(), { current: "0.1.0", latest: "0.2.0" });
-  assert.equal(calls, 2);
-  assert.deepEqual(await check(), { current: "0.1.0", latest: "0.2.0" });
-  assert.equal(calls, 2);
-  // A cache from the future (the clock was turned back) is stale.
-  now -= 10 * CHECK_INTERVAL_MS;
   answer = () => Response.json([{ tag_name: "v0.3.0" }]);
   assert.deepEqual(await check(), { current: "0.1.0", latest: "0.3.0" });
-  assert.equal(calls, 3);
-  // A corrupt cache file is ignored.
-  writeFileSync(file, "{not json");
-  now += 1;
+  assert.equal(calls, 2);
+  // The request fails: the known answer stays, also after an update of the game itself.
+  answer = () => new Response("", { status: 502 });
   assert.deepEqual(await check(), { current: "0.1.0", latest: "0.3.0" });
+  assert.equal(await check("0.3.0"), null);
   assert.equal(calls, 4);
+  // A corrupt file is ignored.
+  writeFileSync(file, "{not json");
+  assert.equal(await check(), null);
+  answer = () => Response.json([{ tag_name: "v0.3.0" }]);
+  assert.deepEqual(await check(), { current: "0.1.0", latest: "0.3.0" });
 });

@@ -12,6 +12,7 @@
 //! - [`settings`]: `/api/v1/settings`, the game UI's persisted settings.
 //! - [`highscores`]: `/api/v1/highscores`, per-song highscores.
 //! - [`consolidate`]: `ultragecko library plan|apply`, merging song libraries.
+//! - [`gecko`]: how a player looks, passed between phones and game UI.
 //! - [`queue`]: the party song queue (`/api/v1/queue` for the game UI,
 //!   `/guest/v1` for phones on the LAN).
 
@@ -19,6 +20,7 @@ pub mod api;
 pub mod consolidate;
 pub mod data_dir;
 pub mod fsutil;
+pub mod gecko;
 pub mod highscores;
 pub mod library;
 pub mod library_host;

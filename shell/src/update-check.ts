@@ -3,10 +3,11 @@
  *
  * One plain, unauthenticated GET of the repository's public releases list
  * (`api.github.com/repos/<repo>/releases`) with a generic User-Agent and no identifiers
- * (no version, no machine or user id, no cookies). At most one request a day: the answer is
- * cached in the Electron profile directory (`update-check.json`). Every failure (offline,
- * timeout, rate limit, unexpected JSON, unreadable cache) ends in "no update known", never
- * in an error. Nothing is downloaded or installed: the game only shows a note with a way to
+ * (no version, no machine or user id, no cookies). One request per start of the game; the
+ * last answer is kept in the Electron profile directory (`update-check.json`) for starts
+ * without a connection. Every failure (offline,
+ * timeout, rate limit, unexpected JSON, unreadable cache) ends in the last known answer or "no update
+ * known", never in an error. Nothing is downloaded or installed: the game only shows a note with a way to
  * open the releases page.
  *
  * The game asks for the check only while Settings → Check for updates is On; main.ts decides
@@ -26,7 +27,6 @@ export const RELEASES_PAGE = `https://github.com/${REPO}/releases`;
 export const RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=10`;
 /** Generic on purpose: GitHub requires a User-Agent, and this one says nothing about the user. */
 export const USER_AGENT = "ultragecko-update-check";
-export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const TIMEOUT_MS = 10_000;
 /** Larger answers are not a releases list we understand. */
 const MAX_BODY_BYTES = 4 << 20;
@@ -115,7 +115,7 @@ async function writeCache(file: string, c: Cache): Promise<void> {
     await writeFile(tmp, JSON.stringify(c));
     await rename(tmp, file);
   } catch {
-    // Not cached: the next start asks again. Harmless.
+    // Not kept: only a later start without a connection misses it. Harmless.
   }
 }
 
@@ -140,7 +140,7 @@ export async function fetchNewest(url: string, fetchFn: typeof fetch = fetch, ti
 export interface CheckOptions {
   /** The running version (app.getVersion()). */
   current: string;
-  /** Where the last answer is kept; without one every call asks. */
+  /** Where the last answer is kept, used when a request fails. */
   cacheFile?: string;
   apiUrl?: string;
   fetch?: typeof fetch;
@@ -149,21 +149,17 @@ export interface CheckOptions {
 }
 
 /**
- * The newer release, or null (none, or not known: offline, error, rate limit). Never throws.
- * Asks GitHub only if the cached answer is older than a day.
+ * The newer release, or null (none, or not known). Never throws. Asks GitHub on every call;
+ * if that fails (offline, error, rate limit), the last known answer counts.
  */
 export async function checkForUpdate(opts: CheckOptions): Promise<UpdateInfo | null> {
   try {
     const now = (opts.now ?? Date.now)();
     const cached = opts.cacheFile ? await readCache(opts.cacheFile) : null;
     let latest = cached?.latest ?? null;
-    // A cache from the future (clock changed) counts as stale.
-    const fresh = cached !== null && cached.checkedAt <= now && now - cached.checkedAt < CHECK_INTERVAL_MS;
-    if (!fresh) {
-      const found = await fetchNewest(opts.apiUrl ?? RELEASES_API, opts.fetch, opts.timeoutMs);
-      if (found) latest = found;
-      if (opts.cacheFile) await writeCache(opts.cacheFile, { checkedAt: now, latest });
-    }
+    const found = await fetchNewest(opts.apiUrl ?? RELEASES_API, opts.fetch, opts.timeoutMs);
+    if (found) latest = found;
+    if (opts.cacheFile) await writeCache(opts.cacheFile, { checkedAt: now, latest });
     return latest && isNewer(latest, opts.current) ? { current: opts.current, latest } : null;
   } catch {
     return null;

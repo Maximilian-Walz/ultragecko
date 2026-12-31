@@ -60,10 +60,10 @@ electron (shell/)  ──spawn──▶  ultragecko serve --http-port 0 --https-
   → IPC `update:check`, only while Settings → Check for updates is On) the shell GETs
   `https://api.github.com/repos/<repo>/releases?per_page=10` with the User-Agent
   `ultragecko-update-check`, no credentials, cookies or identifiers, a 10 s timeout and no
-  redirects, at most once a day (the answer is cached in the Electron profile,
-  `update-check.json`; a failed request counts and keeps the last answer). The newest
+  redirects, once at every start (the answer is kept in the Electron profile,
+  `update-check.json`, and counts when a later request fails). The newest
   non-draft release (pre-releases count: ours are) is compared with `app.getVersion()` by
-  semantic-versioning precedence. Any failure means "no update known". Only packaged apps ask
+  semantic-versioning precedence. Any failure without a kept answer means "no update known". Only packaged apps ask
   GitHub; a checkout, `--automation` and `--sync-check` never do, except with the test hooks
   `ULTRAGECKO_TEST_LATEST_VERSION=X.Y.Z` (that is the newest release, no request) or
   `ULTRAGECKO_TEST_UPDATE_API=<loopback URL>` (asks that instead). "Update available" opens
@@ -194,12 +194,13 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   other list of players. Calibrate latency on top, then the mics: phones first (own "Phones"
   section), then "Inputs on this computer", **one row per device** with a line per used
   channel: live level and note, the *Active* switch and, for an active mic, *Name* (type; a
-  phone's is the one entered on it), *Difficulty* and the *Always sings* switch. An active
-  mic is a player and its line is lit. Inputs of this computer are inactive until switched
+  phone's is the one entered on it), *Gecko* (Enter opens its look, `screens/gecko.ts`; a
+  phone's is chosen on it), *Difficulty* and the *Always sings* switch. An active
+  mic is a player: its line is lit in its gecko's colour. Inputs of this computer are inactive until switched
   on, phones active as soon as they connect; a phone has the same switch on its page
-  (`docs/queue-api.md`, seats). *Always sings*: in every song without being asked, always as
-  the same gecko (the first nobody else has, four at most), whose picture and colour the
-  line then has; the others join the places left. Switching a mic off gives its gecko back.
+  (`docs/queue-api.md`, seats). *Always sings*: in every song without being asked, always in
+  the same place (the first nobody else has, four at most); the others join the places left.
+  Switching a mic off gives its place back.
   The difficulty's help states its meaning from
   `Difficulty::tolerance` (the sung pitch is rounded to the nearest semitone first): Easy
   "Up to 2 semitones off still counts" (±2), Medium "Up to 1 semitone off still counts"
@@ -281,7 +282,7 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   (10,000 points in 2.6 s, subtle 1.4 s), so higher scores keep climbing after lower
   ones stop; the leader's tube flares when it stops, then the signs light up and the
   winner (2+ scored players, highest total, never hibernating) gets a crown hovering a
-  little above its gecko's head (placed per gecko from the art, `HEAD_X` in results.ts;
+  little above its gecko's head (placed from the art, `HEAD_X` in results.ts;
   all stages keep room for it; a gentle bob with effects on). Poses: triumph for the
   winner and for Neon legend / Ultragecko, asleep when hibernating, idle otherwise; with
   2+ scored players, last place (lowest total; everyone tied for it, unless all players
@@ -313,12 +314,10 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   neighbouring titles); Enter replays; Esc returns to Settings. Nothing is saved. The
   sound list plays each interface sound and each results resolve; ←/→ change the
   Interface sounds level there.
-- **Preview geckos** (Settings → Advanced; `screens/gecko-preview.ts`): one customisable gecko
-  in every pose, with its colour, pattern, pattern colour and crest, and the look a name gives.
-  Nothing is saved, and the players do not use these geckos yet. Shapes:
-  `node scripts/draw-geckos.mjs` (from `assets/geckos`) writes `theme/gecko-paths.ts`; drawn by
-  `theme/gecko-svg.ts`, turned into a picture once by `theme/gecko-sprite.ts`; looks from names:
-  `theme/gecko-avatar.ts`.
+- **Geckos** (`screens/gecko.ts`): one gecko in every pose, with its colour, pattern, pattern
+  colour, crest and Shuffle. Opened from *Gecko* in the mic setup it is that player's, saved
+  as it changes; "From the name" goes back to the one the name gets. Settings → Advanced →
+  Preview geckos only tries looks out, also what a typed name gets; nothing is saved.
 - **Settings** (`screens/settings.ts`), in groups: *Library* (song folder: Enter opens the
   native dialog and switches at once; song count or scan progress; Rescan now), *Game* (A/V
   offset, 5 ms steps, Shift for 1 ms; preview volume; even out song volume, with "Measuring
@@ -353,23 +352,22 @@ A blacklight terrarium at night: night violet, neon-tube light, glass. Code in
 - Key caps (`kbd`, everywhere): a quiet, borderless dim violet chip (12 % violet fill),
   the key name in soft lavender (softer than the hint's words), no cyan; the hint line is
   the quietest thing on screen. On the song's Sing button they take the button's colour.
-- `geckos.ts`: the four players: P1 tokay (blue, circle), P2 leopard (yellow, diamond),
-  P3 day gecko (green, triangle), P4 crested (orange, square). Colour and shape are used
-  together everywhere (lanes, cards, results), so players are told apart without colour.
-  Art in `src/assets/geckos/<pose>-<gecko>.webp` (idle: top-down, menus / asleep /
-  triumph / disappointed (sheepish, last place): results / listening, singing and
-  streak: upright, mouth closed, open, and head thrown back with eyes shut (belting it
-  out), the sing lanes; these three are sliced from
-  `assets/geckos/{listening,singing,streak}/sheet.png` with identical boxes and crops, so
-  swapping them never moves the figure; the boxes and crop come from listening and
-  singing, and streak is checked to fit inside), generated from `assets/geckos/` by
-  `python3 scripts/build-geckos.py` (alpha from the black background, crops, sizes; the
-  disappointed sheet is sliced there too; the app/phone icons and favicons come from
-  scripts/build-icon.mts). The sheets were drawn separately and their bodies differ, so
-  the singing and streak sprites are the listening body with only their own head (seam
-  feathered at the neck, per gecko; lossless sprites): below the neck the three are
-  pixel-identical. Song select shows no gecko, so start-up does not load them: they are
-  all requested once the first grid is up and the page is idle (`preloadGeckosLater`).
+- The players' geckos (shared with the phone page: `web/pitch/src/gecko/`). Every player has
+  their own: colour, pattern, pattern colour and crest (`GeckoAvatar`). Until they choose one,
+  their name decides (`avatarFromName`; a phone keeps the one its first name got). A phone's is
+  chosen and kept on the phone and sent with its microphone (`docs/mic-protocol.md`); that of a
+  player on this computer is `mics[].gecko` in the settings. `MicManager.players()` is the one
+  place that decides; everything else gets it from there. The gecko's colour is the player's
+  colour everywhere (lanes, cards, results). Two players may have the same: names, and a shape
+  per place (`theme/geckos.ts`: circle, diamond, triangle, square) tell them apart, also without
+  colour; the rows of the song overview are in the order of the lanes.
+  `svg.ts` draws them as SVG; `picture.ts` turns each look and pose into an image once, since the
+  blurs behind the glow are too slow per frame (the sing screen waits for its singers'). The
+  shapes, one file per pose in `art/`, come from the illustrations in `assets/geckos/` with
+  `node scripts/draw-geckos.mjs`; listening, singing and streak share one body and frame, so
+  swapping them never moves the figure. The older fixed sprites
+  (`src/assets/geckos/`, `python3 scripts/build-geckos.py`) are only used for the README's
+  picture (`shell/e2e/hero.mts`).
   The sing screen does not rely on that: it loads and decodes its players' lane sprites
   (`loadGeckos`) alongside the audio and creates the lanes only then, and starts loading
   the results poses at the same time.
@@ -521,8 +519,8 @@ for the results screen. Everything else lives in `queue/`:
 `settings.ts`, persisted through `PUT /api/v1/settings` into `<data-dir>/settings.json`.
 Not localStorage: the UI origin includes the server's port, which the shell picks freely,
 so browser storage would be lost between runs; the server is also where future mic
-configuration lives (`mics`: per mic whether it is a player ("Active"), its gecko if it always
-sings (`place`), name, difficulty, offset and calibration result). Settings of version 1, with four player
+configuration lives (`mics`: per mic whether it is a player ("Active"), its place if it always
+sings (`place`), name, gecko, difficulty, offset and calibration result). Settings of version 1, with four player
 `slots`, are migrated on load. The UI owns the schema (sanitised, defaults filled in, unknown
 keys kept except those of retired settings, `RETIRED_KEYS`, which are dropped on load) and saves
 debounced (400 ms), one PUT at a time with the latest state (the last change wins). Nothing
@@ -802,7 +800,7 @@ hooks.
   settings sanitising, migration and the settings store (no save before a successful load,
   serialised saves), the preview start, the line-quality mapping of the song overview and
   results strip, phone pruning, the ordering of queue commands and the pitch dot (reference note, octave folding, tolerance mapping, smoothing); in `shell/test` the
-  update check (version precedence, newest release, the daily cache, offline and errors →
+  update check (version precedence, newest release, the kept answer, offline and errors →
   nothing). `web/app/test/setup.ts` lets Node load the app's extensionless imports. The scoring wasm has its own tests
   (`pnpm --dir web/game-wasm test`, after `pnpm wasm`).
 - `pnpm e2e` (`shell/e2e/smoke.mts`): launches the real app via playwright's Electron

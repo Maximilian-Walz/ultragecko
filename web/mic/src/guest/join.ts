@@ -1,11 +1,13 @@
 // "Sing this song?": the card under the header, on every tab, while the game lets players
 // join a song. Joining turns the microphone on first if it is off, or was
 // switched off.
+import { geckoColor, geckoName } from "@ultragecko/pitch/gecko/avatar.ts";
+import { geckoPicture } from "@ultragecko/pitch/gecko/picture.ts";
 import { artistOf, shownTitle, type Lineup, type QueueView } from "@ultragecko/pitch/queue.ts";
+import { guestGecko, onGeckoChange } from "../identity.ts";
 import { micActive, micStarted, setMicActive, startMic } from "../mic.ts";
 import { guestApi } from "./api.ts";
 import { h } from "./dom.ts";
-import { geckoOf } from "./geckos.ts";
 import { askName, toast } from "./sheet.ts";
 import { store } from "./store.ts";
 
@@ -26,7 +28,8 @@ function render(v: QueueView | null): void {
   const mine = myPlace(l);
   const free = l?.places.filter((p) => !p).length ?? 0;
   // Only rebuilt when something in it changed: a tap must not lose its button.
-  const key = JSON.stringify(l ? [l.id, mine, free, busy] : null);
+  const g = mine >= 0 ? guestGecko() : null;
+  const key = JSON.stringify(l ? [l.id, mine, free, busy, g] : null);
   if (key === shown) return;
   shown = key;
   card.hidden = !l;
@@ -34,12 +37,11 @@ function render(v: QueueView | null): void {
     card.replaceChildren();
     return;
   }
-  const g = mine >= 0 ? geckoOf(mine + 1) : null;
-  if (g) card.style.setProperty("--player", g.colorVar);
+  if (g) card.style.setProperty("--player", geckoColor(g));
   else card.style.removeProperty("--player");
   card.classList.toggle("in", !!g);
   const text = g
-    ? `You're in, you are the ${g.name}.`
+    ? `You're in, you are the ${geckoName(g)}.`
     : free
       ? "Sing this song?"
       : "All places taken";
@@ -53,7 +55,7 @@ function render(v: QueueView | null): void {
   }
   card.replaceChildren(
     ...[
-      g ? h("img", { class: "join-gecko", src: g.idle, alt: "" }) : null,
+      g ? geckoPicture("idle", g, "join-gecko") : null,
       h(
         "div",
         "join-text",
@@ -94,3 +96,4 @@ async function act(l: Lineup, join: boolean): Promise<void> {
 }
 
 store.subscribe(render);
+onGeckoChange(() => render(store.view));

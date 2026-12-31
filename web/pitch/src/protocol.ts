@@ -1,6 +1,8 @@
 // Wire types for /ws/mic and /ws/host. Mirrors crates/server/src/protocol.rs
 // (the source of truth) and docs/mic-protocol.md.
 
+import type { GeckoAvatar } from "./gecko/svg.ts";
+
 /** Host-clock milliseconds since server start. */
 export type HostMs = number;
 
@@ -13,7 +15,9 @@ export interface PitchFrame {
 }
 
 export type MicToServer =
-  | { type: "hello"; name: string; user_agent: string; sample_rate: number; device_id?: string }
+  | { type: "hello"; name: string; user_agent: string; sample_rate: number; device_id?: string; gecko?: GeckoAvatar }
+  /** The singer changed their gecko. */
+  | { type: "gecko"; gecko: GeckoAvatar }
   | { type: "ping"; id: number; t0: number }
   | { type: "sync"; rtt_ms: number; offset_ms: number }
   | { type: "frames"; frames: PitchFrame[] }
@@ -39,6 +43,8 @@ export interface MicInfo {
   remote_addr: string;
   /** Stable per-phone id (local storage on the phone); null for older pages. */
   device_id: string | null;
+  /** The player's gecko as the phone sent it (check with `parseAvatar`); null: none sent. */
+  gecko: GeckoAvatar | null;
   rtt_ms: number | null;
   offset_ms: number | null;
 }

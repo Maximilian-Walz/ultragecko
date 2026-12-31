@@ -7,7 +7,7 @@ import { createPitchNode, pitchWasm } from "@ultragecko/pitch/detector.ts";
 import { hzToMidi, noteName } from "@ultragecko/pitch/notes.ts";
 import type { MicToServer, PitchFrame, ServerToMic } from "@ultragecko/pitch/protocol.ts";
 import { FRAME_STRIDE, type WorkletMessage } from "@ultragecko/pitch/worklet-types.ts";
-import { deviceId, guestName, onNameChange, setGuestName } from "./identity.ts";
+import { deviceId, guestGecko, guestName, onGeckoChange, onNameChange, setGuestName } from "./identity.ts";
 
 const SEND_INTERVAL_MS = 50;
 
@@ -352,7 +352,10 @@ async function start(): Promise<void> {
     user_agent: navigator.userAgent,
     sample_rate: ctx.sampleRate,
     device_id: deviceId(),
+    gecko: guestGecko(),
   }), tell);
+  // Not connected right now: the next hello has it.
+  onGeckoChange((gecko) => socket.send({ type: "gecko", gecko }));
   socket.connect();
   exposeForAutomation("ugMic", { drop: () => socket.drop() });
 

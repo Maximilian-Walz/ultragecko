@@ -112,6 +112,7 @@ export function installQueue(app: QueueApp): void {
       name: p.name,
       color: p.color,
       score: p.score === null ? null : Math.round(p.score),
+      gecko: p.gecko,
       mic_key: p.micKey,
     }));
     const key = JSON.stringify(lanes);
@@ -138,13 +139,13 @@ function syncConfig(): void {
 }
 
 /**
- * Tells the phones, through the server, which player they are ("You are the blue gecko") and
+ * Tells the phones, through the server, which player they are ("Player 2") and
  * whether they are switched on. From the settings, not from who is connected: a phone that
  * comes back must not hear that it is on when it was switched off.
  */
 function pushSeats(): void {
   const phones = Object.entries(settings.value.mics).filter(([key]) => key.startsWith("phone:"));
-  // Only who sings every song has a gecko before a song: the others get one when they join.
+  // Only who sings every song has a place before a song: the others get one when they join.
   const seats: SeatReport[] = phones.flatMap(([key, m]) => (m.place !== null ? [{ player: m.place + 1, mic_key: key }] : []));
   const inactive = phones.flatMap(([key, m]) => (m.player ? [] : [key])).slice(-MAX_INACTIVE);
   const key = JSON.stringify([seats, inactive]);

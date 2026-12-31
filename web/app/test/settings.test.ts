@@ -85,7 +85,7 @@ test("migrate: player slots become players of their mics, keeping name, difficul
   const m = migrate(raw);
   assert.ok(!("slots" in m) && !("players" in m));
   const s = sanitize(m);
-  assert.deepEqual(s.mics["local:X#L"], { label: "X · Left", offsetMs: 42, calibration: null, player: true, place: null, name: "Ann", difficulty: "hard" }, "the first slot wins on a shared mic");
+  assert.deepEqual(s.mics["local:X#L"], { label: "X · Left", offsetMs: 42, calibration: null, player: true, place: null, name: "Ann", gecko: null, difficulty: "hard" }, "the first slot wins on a shared mic");
   assert.equal(s.mics["local:Z#mono"].player, false);
   assert.equal(s.mics["local:Z#mono"].offsetMs, 7);
   assert.equal(s.mics["local:Y#mono"], undefined, "a slot beyond the number of players was not in the game");

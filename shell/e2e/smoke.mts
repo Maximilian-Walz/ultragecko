@@ -1068,7 +1068,16 @@ async function main(): Promise<void> {
     await page.keyboard.type("Ann", { delay: 20 });
     await step(["ArrowRight"], (f) => f.label === "Name", "→ on a name does nothing (no value to change)");
     check((await mic(m0)).name === "Ann", "typing edits the player's name", (await mic(m0)).name);
-    await step(["Enter"], (f) => f.label === "Difficulty" && keyOf(f) === m0, "Enter finishes the name: on to the difficulty");
+    await step(["Enter"], (f) => f.label === "Gecko" && keyOf(f) === m0, "Enter finishes the name: on to the gecko");
+    await page.keyboard.press("Enter");
+    await waitOrFail(page, "/Ann.s gecko/.test(document.querySelector('.geckos h1')?.textContent)", "the player's gecko");
+    await page.keyboard.press("ArrowRight");
+    const chosen = (await mic(m0)).gecko;
+    check(!!chosen, "→ changes its colour, saved with the player", chosen);
+    await page.keyboard.press("Escape");
+    await sleep(500);
+    await step([], (f) => f.label === "Gecko" && keyOf(f) === m0, "Esc goes back to the same field");
+    await step(["Tab"], (f) => f.label === "Difficulty" && keyOf(f) === m0, "Tab goes on to the difficulty");
     await step(["ArrowLeft"], (f) => f.label === "Difficulty", "← changes the difficulty");
     check((await mic(m0)).difficulty === "easy", "← on Difficulty: Medium -> Easy", (await mic(m0)).difficulty);
     checkDenied(
@@ -1080,7 +1089,7 @@ async function main(): Promise<void> {
     );
     const helpText = (await page.evaluate("document.querySelector('.mics-help-card')?.textContent")) as string;
     check(/Up to 2 semitones off still counts/.test(helpText), "the help says what the difficulty means", helpText);
-    await step(["Shift+Tab", "Shift+Tab"], (f) => f.label === "Active" && keyOf(f) === m0, "Shift+Tab goes back field by field");
+    await step(["Shift+Tab", "Shift+Tab", "Shift+Tab"], (f) => f.label === "Active" && keyOf(f) === m0, "Shift+Tab goes back field by field");
     await step(["ArrowDown"], (f) => f.label === "Channel", "↓ goes to the input's own values");
     const dev = (JSON.parse((await page.evaluate("window.ugApp.current.focusKey")) as string) as { device: string }).device;
     await step(["ArrowRight"], (f) => f.label === "Channel", "→ on Channel: Right");
@@ -1106,9 +1115,9 @@ async function main(): Promise<void> {
       }),
       "→ on a switch that is on",
     );
-    await step(["Tab", "Tab", "Tab"], (f) => f.label === "Always sings" && keyOf(f) === m1, "Tab to Always sings");
+    await step(["Tab", "Tab", "Tab", "Tab"], (f) => f.label === "Always sings" && keyOf(f) === m1, "Tab to Always sings");
     await step(["Enter"], (f) => f.label === "Always sings", "Enter switches it on");
-    check((await mic(m0)).place === 0 && (await mic(m1)).place === 1, "it sings every song as the next free gecko", [(await mic(m0)).place, (await mic(m1)).place]);
+    check((await mic(m0)).place === 0 && (await mic(m1)).place === 1, "it sings every song in the next free place", [(await mic(m0)).place, (await mic(m1)).place]);
     await shot(page, "03f-mics-always-sings");
     await page.click(`.mic-line[data-mic=${JSON.stringify(m1)}] .toggle.always`);
     check((await mic(m1)).place === null && (await mic(m1)).player, "one click switches it off again");

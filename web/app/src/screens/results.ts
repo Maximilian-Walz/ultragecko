@@ -24,13 +24,15 @@
 import { api, type Highscore, type NewHighscore } from "../api";
 import type { InputEvent } from "../input";
 import { settings } from "../settings";
-import { playerLook, shapeSvg, type Pose } from "../theme/geckos";
+import { shapeOf, shapeSvg } from "../theme/geckos";
 import { END_TITLES, endRank, endTitle, HIBERNATING, isHibernating, lastPlace, resultPose, subline } from "../theme/ranks";
 import { sfx } from "../theme/sfx";
 import { lineInks, qualityStep, STEP_FILL } from "../sing/overview";
 import { ResultsMusic } from "./results-music";
 import { h } from "../ui/dom";
 import { tagChips } from "../ui/tags";
+import { geckoPicture } from "@ultragecko/pitch/gecko/picture.ts";
+import type { GeckoAvatar, GeckoPose } from "@ultragecko/pitch/gecko/svg.ts";
 import { artistOf, shownTitle } from "@ultragecko/pitch/queue.ts";
 import type { PlayerResult, SingResult } from "./sing";
 import type { Screen } from "./screen";
@@ -43,14 +45,11 @@ const FLARE_MS = { full: 450, subtle: 250 } as const;
 /** Top of the tubes' scale. */
 const SCALE = 10_000;
 /**
- * Where each gecko's head is in a pose's art (fraction of width), for what sits above it
- * (the crown): P1–P4. Only the crowned pose and the one that stands at the bottom of the
- * podium are measured (the others default to the middle).
+ * Where the gecko's head is in a pose's picture (fraction of width), for what sits above it
+ * (the crown). Only the crowned pose and the one that stands at the bottom of the podium are
+ * measured (the others default to the middle).
  */
-const HEAD_X: Partial<Record<Pose, readonly number[]>> = {
-  triumph: [0.514, 0.447, 0.379, 0.394],
-  disappointed: [0.66, 0.65, 0.6, 0.55],
-};
+const HEAD_X: Partial<Record<GeckoPose, number>> = { triumph: 0.45, disappointed: 0.58 };
 /** Highscores listed on the board. */
 export const BOARD_SIZE = 5;
 
@@ -96,7 +95,7 @@ interface CardState {
 interface Mine {
   id: number;
   rank: number;
-  slot: number;
+  player: PlayerResult;
   entry: NewHighscore;
 }
 
@@ -228,9 +227,8 @@ export class ResultsScreen implements Screen {
 
   private card(p: PlayerResult, winner: boolean, last = false): CardState {
     const s = p.summary;
-    const look = playerLook(p.slot);
     const name = h("p", "result-name", h("span", "player-shape"), h("span", {}, p.name));
-    name.firstElementChild!.innerHTML = shapeSvg(look.shape);
+    name.firstElementChild!.innerHTML = shapeSvg(shapeOf(p.slot));
     const head = h(
       "div",
       "result-top",
@@ -241,7 +239,7 @@ export class ResultsScreen implements Screen {
       const el = h(
         "div",
         { class: "result-card nomic", style: `--player:${p.color}` },
-        this.stage(look.art.asleep, "asleep", false, false),
+        this.stage(p.gecko, "asleep", false, false),
         head,
         h("p", "result-score dim", "—"),
         h("p", "result-note", "No microphone assigned"),
@@ -251,7 +249,7 @@ export class ResultsScreen implements Screen {
     const total = s.score.total;
     const hibernating = isHibernating(total, p.voicedShare);
     const rank = hibernating ? 0 : endRank(total);
-    const pose: Pose = resultPose(rank, hibernating, winner, last);
+    const pose = resultPose(rank, hibernating, winner, last);
     const title = hibernating ? HIBERNATING : endTitle(total);
     const sign = h("p", { class: `result-title sign sign-r${rank}`, "data-rank": rank });
     // One span per letter: a broken sign flickers letter by letter.
@@ -284,7 +282,7 @@ export class ResultsScreen implements Screen {
       "div",
       { class: `result-card${winner ? " winner" : ""}${hibernating ? " hibernating" : ""}`, style: `--player:${p.color}` },
       tube,
-      this.stage(look.art[pose], pose, winner, hibernating, rank, p.slot),
+      this.stage(p.gecko, pose, winner, hibernating, rank),
       head,
       score,
       sign,
@@ -304,11 +302,11 @@ export class ResultsScreen implements Screen {
   }
 
   /** The gecko with its neon extras (crown, zzz, sparks), drawn in code over the art. */
-  private stage(src: string, pose: Pose, winner: boolean, hibernating: boolean, rank = 0, slot = 0): HTMLElement {
+  private stage(gecko: GeckoAvatar, pose: GeckoPose, winner: boolean, hibernating: boolean, rank = 0): HTMLElement {
     // The figure is exactly the drawn gecko, so the crown can sit on its head.
-    const figure = h("span", "result-figure", h("img", { class: "result-gecko", src, alt: "", draggable: "false" }));
+    const figure = h("span", "result-figure", geckoPicture(pose, gecko, "result-gecko"));
     const stage = h("div", `result-stage pose-${pose}`, figure);
-    const headX = HEAD_X[pose]?.[slot % 4];
+    const headX = HEAD_X[pose];
     if (headX !== undefined) figure.style.setProperty("--head-x", String(headX));
     if (winner) {
       const crown = h("div", "crown");
@@ -426,7 +424,7 @@ export class ResultsScreen implements Screen {
         let best = false;
         ranks.forEach((r, j) => {
           if (!scored[j]) return;
-          mine.push({ id: r.id, rank: r.rank, slot: scored[j].p.slot, entry: entries[j] });
+          mine.push({ id: r.id, rank: r.rank, player: scored[j].p, entry: entries[j] });
           const el = this.cards[scored[j].i].querySelector(".result-rank");
           if (!el) return;
           el.textContent = r.rank === 1 ? "New highscore!" : `#${r.rank} for this song`;
@@ -461,14 +459,14 @@ export class ResultsScreen implements Screen {
     const row = (pos: number, player: string, diff: Highscore["difficulty"], meta: string, score: number, at: number, m?: Mine) => {
       const li = h(
         "li",
-        { class: `board-row${m ? " mine" : ""}`, style: m ? `--player:${playerLook(m.slot).color}` : null },
+        { class: `board-row${m ? " mine" : ""}`, style: m ? `--player:${m.player.color}` : null },
         h("span", "board-pos", String(pos)),
         h("span", "board-player", m ? h("span", "player-shape") : null, h("span", "board-name", player), m ? h("span", "board-new", "New") : null),
         h("span", "board-meta", DIFF_LABEL[diff] + meta),
         digits("board-score", score),
         h("span", "board-date", playedOn(at)),
       );
-      if (m) li.querySelector(".player-shape")!.innerHTML = shapeSvg(playerLook(m.slot).shape);
+      if (m) li.querySelector(".player-shape")!.innerHTML = shapeSvg(shapeOf(m.player.slot));
       return li;
     };
     const rows = list.map((e, i) => row(i + 1, e.player, e.difficulty, e.same_chart ? "" : " · older chart", e.score, e.played_at, byId.get(e.id)));
@@ -509,12 +507,12 @@ export class ResultsScreen implements Screen {
           below.map((m) => {
             const chip = h(
               "span",
-              { class: "board-chip", style: `--player:${playerLook(m.slot).color}` },
+              { class: "board-chip", style: `--player:${m.player.color}` },
               h("span", "player-shape"),
               h("span", "board-name", m.entry.player),
               h("b", {}, `#${m.rank}`),
             );
-            chip.firstElementChild!.innerHTML = shapeSvg(playerLook(m.slot).shape);
+            chip.firstElementChild!.innerHTML = shapeSvg(shapeOf(m.player.slot));
             return chip;
           }),
         ),

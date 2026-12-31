@@ -120,7 +120,7 @@ export class Handoff {
 
   private joinRows(session: JoinSession): HTMLElement[] {
     return [
-      placesRow(session.lineup, session.players().length),
+      placesRow(session.lineup, session.players()),
       h(
         "div",
         "join-chips",

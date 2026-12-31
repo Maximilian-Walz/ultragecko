@@ -144,11 +144,11 @@ downloaded or installed by the game. To update, download the new version and
 
 Settings, highscores and the song index are kept.
 
-How the check works: once a day at start the game asks GitHub's public API for this
+How the check works: at every start the game asks GitHub's public API for this
 repository's list of releases (`https://api.github.com/repos/Maximilian-Walz/ultragecko/releases`),
 a plain request without an account, cookies or anything that identifies you, your computer
 or your songs (the User-Agent is just `ultragecko-update-check`). GitHub sees your IP address,
-as with any web request. Offline or on any error nothing is shown. Turn it off under
+as with any web request. Offline or on any error the last known answer counts. Turn it off under
 Settings → Advanced → **Check for updates**; then no request is made.
 
 ### Uninstall

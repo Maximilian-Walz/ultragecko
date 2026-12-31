@@ -1,10 +1,11 @@
 // Queue tab: what plays now, what comes next and who added it; the guest's own entries
 // can be moved (among their own songs) and removed.
+import { avatarFromName, parseAvatar } from "@ultragecko/pitch/gecko/avatar.ts";
+import { geckoPicture } from "@ultragecko/pitch/gecko/picture.ts";
 import { shownTitle, type NowPlaying, type QueueEntry, type QueueView } from "@ultragecko/pitch/queue.ts";
 import { guestName, onNameChange } from "../identity.ts";
 import { guestApi, GuestApiError } from "./api.ts";
 import { artistLine, cover, h } from "./dom.ts";
-import { geckoOf } from "./geckos.ts";
 import { askName, toast } from "./sheet.ts";
 import { store } from "./store.ts";
 
@@ -175,7 +176,7 @@ function nowPlayingCard(np: NowPlaying): HTMLElement {
             h(
               "li",
               { class: l.mine ? "lane mine" : "lane", style: l.color ? `--lane:${l.color}` : "" },
-              h("img", { class: "lane-gecko", src: geckoOf(l.player).idle, alt: "" }),
+              geckoPicture("idle", parseAvatar(l.gecko) ?? avatarFromName(l.name), "lane-gecko"),
               h("span", "lane-name", l.mine ? `${l.name} (you)` : l.name),
               h("b", "lane-score", l.score === null ? "–" : l.score.toLocaleString()),
             ),

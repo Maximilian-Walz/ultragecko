@@ -31,11 +31,6 @@
   --violet: #9d6bff;
   --amber: #ffb347;
   --danger: #ff5c7a;
-  /* Players: the four gecko mascots */
-  --p1: #4a86ff; /* tokay, blue gecko */
-  --p2: #ffe04a; /* leopard, yellow gecko */
-  --p3: #22d68a; /* day gecko, green gecko */
-  --p4: #ff6b2b; /* crested, orange gecko */
   /* Roles (guest.css uses these) */
   --accent: var(--cyan);
   --accent-ink: var(--cyan-ink);
@@ -192,27 +187,41 @@ button:disabled {
   background: linear-gradient(160deg, color-mix(in srgb, var(--player) 26%, var(--surface)), var(--surface) 75%);
   box-shadow: 0 0 1rem color-mix(in srgb, var(--player) 30%, transparent);
 }
-.seat-geckos {
-  display: flex;
-  justify-content: space-around;
-}
-.seat-geckos img {
+.seat-gecko {
+  width: 6rem;
   height: 6.5rem;
-  max-width: 7.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.seat-gecko:active {
+  background: none;
+}
+.seat-gecko img {
+  display: block;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
-}
-.seat.unassigned .seat-geckos {
-  flex-basis: 100%;
-}
-.seat.unassigned .seat-geckos img {
-  height: 4.2rem;
-  max-width: 24%;
 }
 .seat.unassigned:not(.on) {
   border-left-color: var(--glass-edge);
 }
-.seat.unassigned:not(.on) .seat-geckos img {
-  opacity: 0.4;
+.seat.unassigned:not(.on) .seat-gecko img {
+  opacity: 0.6;
+}
+.seat-edit {
+  width: auto;
+  min-height: 2.75rem;
+  margin: 0.1rem 0 -0.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--cyan);
+  font-size: 0.95rem;
+  text-decoration: underline;
 }
 .seat-text {
   flex: 1;
@@ -401,11 +410,8 @@ button:disabled {
   .seat {
     padding-block: 0.6rem;
   }
-  .seat-geckos img {
+  .seat-gecko {
     height: 5rem;
-  }
-  .seat.unassigned .seat-geckos img {
-    height: 3.4rem;
   }
   .live {
     margin-top: 0;

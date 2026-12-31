@@ -4,7 +4,7 @@ import type { Player } from "../mics/types";
 import { MAX_SINGERS } from "../settings";
 import { UNSCORED_SINGER, type Singer } from "./players";
 
-const toSinger = (p: Player, slot: number): Singer => ({ slot, key: p.key, name: p.name, difficulty: p.difficulty });
+const toSinger = (p: Player, slot: number): Singer => ({ slot, key: p.key, name: p.name, gecko: p.gecko, difficulty: p.difficulty });
 
 /**
  * The players who sing every song, when nobody else could join them (there is no other

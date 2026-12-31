@@ -6,6 +6,7 @@
  * measured) does not change between the setup screen and singing. The mic setup opens
  * every input to show its level; leaving it closes the ones no player uses.
  */
+import { avatarFromName } from "@ultragecko/pitch/gecko/avatar.ts";
 import { audioContext } from "../playback/clock";
 import { isPhoneKey, settings } from "../settings";
 import { LocalMics, localKey } from "./local";
@@ -44,6 +45,11 @@ export class MicManager {
     // The switch on the phone and the one in the mic setup are the same setting.
     this.phones.onActive = (key, name, active) => {
       if (settings.mic(key).player !== active) settings.setPlayer(key, name, active);
+    };
+    // Remembered for while the phone is away, if anything else is.
+    this.phones.onGecko = (key, gecko) => {
+      const m = settings.value.mics[key];
+      if (m && JSON.stringify(m.gecko) !== JSON.stringify(gecko)) settings.updateMic(key, m.label, { gecko });
     };
     // A refresh closes devices that went away or whose capture ended; a player's device that
     // is (back) in the list is opened again at once, not only at the next song or mic setup.
@@ -84,7 +90,8 @@ export class MicManager {
       const s = settings.mic(m.key, m.label);
       if (!s.player) return [];
       const name = m.kind === "phone" ? m.label : s.name.trim() || "Player";
-      return [{ key: m.key, kind: m.kind, name, difficulty: s.difficulty, connected: m.connected, place: s.place }];
+      const gecko = m.gecko ?? s.gecko ?? avatarFromName(name);
+      return [{ key: m.key, kind: m.kind, name, gecko, difficulty: s.difficulty, connected: m.connected, place: s.place }];
     });
   }
 

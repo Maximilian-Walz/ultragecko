@@ -446,10 +446,12 @@ async fn now_playing_lifecycle_and_lanes() {
     assert_eq!(s, StatusCode::CONFLICT);
 
     // Lanes: the guest whose phone sings lane 2 sees it as theirs.
+    let gecko =
+        json!({"color": "pink", "pattern": "stripe", "patternColor": "#3a1806", "crest": false});
     let (s, _) = call("PUT", "/api/v1/queue/playing/lanes")
         .json(json!({"lanes": [
-            {"name": "Player 1", "color": "#4fe3c1", "score": 1234, "mic_key": "local:x"},
-            {"name": "Ben", "color": "javascript:alert(1)", "score": 99999, "mic_key": format!("phone:{DEV_B}")},
+            {"name": "Player 1", "color": "#4fe3c1", "score": 1234, "mic_key": "local:x", "gecko": gecko},
+            {"name": "Ben", "color": "javascript:alert(1)", "score": 99999, "gecko": {"color": "blue"}, "mic_key": format!("phone:{DEV_B}")},
         ]}))
         .send(&host)
         .await;
@@ -460,6 +462,8 @@ async fn now_playing_lifecycle_and_lanes() {
         .await;
     let lanes = &v["now_playing"]["lanes"];
     assert_eq!(lanes[0]["mine"], false);
+    assert_eq!(lanes[0]["gecko"], gecko);
+    assert_eq!(lanes[1]["gecko"], Value::Null, "malformed: none");
     assert_eq!(lanes[1]["mine"], true);
     assert_eq!(lanes[1]["player"], 2);
     assert_eq!(lanes[1]["score"], 10000, "scores are clamped");

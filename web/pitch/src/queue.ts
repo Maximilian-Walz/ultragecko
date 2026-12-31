@@ -13,6 +13,7 @@ export interface QueueConfig {
 
 // Song tags (crates/server/src/api/types.rs `SongTag`, `TagKind`): generated.
 import type { SongTag, TagKind, ValueCount } from "./api-types.ts";
+import type { GeckoAvatar } from "./gecko/svg.ts";
 export type { SongTag, TagKind };
 
 /** The song fields a queue entry keeps. */
@@ -52,6 +53,8 @@ export interface QueueLane {
   name: string;
   color: string | null;
   score: number | null;
+  /** The singer's gecko (check with `parseAvatar`). */
+  gecko: GeckoAvatar | null;
   /** Sung with the viewing guest's phone. */
   mine: boolean;
 }
@@ -88,7 +91,7 @@ export interface Lineup {
   song: QueueSong;
   /** The queue entry it is for; null: a song picked in the game. */
   entry_id: number | null;
-  /** Always four places, in gecko order; null: free. */
+  /** Always four places, in order; null: free. */
   places: (LineupPlace | null)[];
   /** The places (0-based, in order) to show: the taken ones and as many free ones as connected players could take. */
   slots: number[];
@@ -112,7 +115,7 @@ export interface LineupPlayer {
   mic_key: string;
   name: string;
   connected: boolean;
-  /** Sings every song: joins by itself, as this gecko (0-based). */
+  /** Sings every song: joins by itself, in this place (0-based). */
   place?: number;
 }
 
@@ -193,11 +196,12 @@ export type OriginCount = ValueCount;
 
 /** A lane as the game reports it (`PUT /api/v1/queue/playing/lanes`). */
 export interface LaneReport {
-  /** 1-based player number (the gecko). */
+  /** 1-based player number (the place). */
   player: number;
   name: string;
   color: string | null;
   score: number | null;
+  gecko: GeckoAvatar;
   /** The game's mic key (`phone:<device id>` for phones). */
   mic_key: string | null;
 }

@@ -17,6 +17,8 @@
  * reconnects with ever new device ids cannot grow the list without bound.
  */
 import { ClockSync } from "@ultragecko/pitch/clock.ts";
+import { parseAvatar } from "@ultragecko/pitch/gecko/avatar.ts";
+import type { GeckoAvatar } from "@ultragecko/pitch/gecko/svg.ts";
 import type { HostToServer, MicInfo as WireMic, ServerToHost } from "@ultragecko/pitch/protocol.ts";
 import { audibleCtxAtPerf } from "../playback/clock";
 import type { MicFrame, MicInfo } from "./types";
@@ -79,6 +81,8 @@ export class PhoneHub {
   onForget: ((keys: string[]) => void) | null = null;
   /** Called when a singer switched their phone's microphone on or off on the phone. */
   onActive: ((key: string, name: string, active: boolean) => void) | null = null;
+  /** Called when a phone connected or changed its gecko. */
+  onGecko: ((key: string, gecko: GeckoAvatar) => void) | null = null;
   /** Called when a phone's sync detail (RTT) changed; that alone is no `onChange`. */
   onDetail: (() => void) | null = null;
 
@@ -151,10 +155,11 @@ export class PhoneHub {
     const key = phoneKey(m);
     const old = this.phones.get(key);
     if (old?.micId !== null && old?.micId !== undefined && old.micId !== m.mic_id) this.byMicId.delete(old.micId);
-    const info = { ...m, name: String(m.name ?? "").slice(0, NAME_MAX) };
+    const info = { ...m, name: String(m.name ?? "").slice(0, NAME_MAX), gecko: parseAvatar(m.gecko) };
     this.phones.set(key, { key, micId: m.mic_id, info, connected: true, goneAt: null });
     this.byMicId.set(m.mic_id, key);
     if (this.phones.size > MAX_PHONES) this.prune();
+    if (info.gecko) this.onGecko?.(key, info.gecko);
   }
 
   private markGone(p: Phone): void {
@@ -223,6 +228,7 @@ export class PhoneHub {
       kind: "phone" as const,
       label: p.info.name || "Phone",
       connected: p.connected,
+      gecko: p.info.gecko ?? undefined,
       detail: p.connected
         ? `phone, ${p.info.remote_addr.replace(/:\d+$/, "")}${p.info.rtt_ms !== null ? `, RTT ${p.info.rtt_ms.toFixed(0)} ms` : ""}`
         : "phone disconnected",

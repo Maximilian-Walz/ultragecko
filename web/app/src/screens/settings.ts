@@ -143,7 +143,7 @@ const ADVANCED_ITEMS: Item[] = [
   {
     group: "Advanced",
     label: "Check for updates",
-    help: "Once a day at start, ask GitHub whether a newer ultragecko is out; song select then shows a small note. The request carries nothing about you, this computer or your songs. Nothing is downloaded or installed: you get a link to the download page.",
+    help: "At every start, ask GitHub whether a newer ultragecko is out; song select then shows a small note. The request carries nothing about you, this computer or your songs. Nothing is downloaded or installed: you get a link to the download page.",
     value: (s) => (s.checkForUpdates ? "On" : "Off"),
     adjust: () => settings.update({ checkForUpdates: !settings.value.checkForUpdates }),
   },

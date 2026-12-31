@@ -333,6 +333,7 @@ impl Relay {
                     user_agent,
                     sample_rate,
                     device_id,
+                    gecko,
                 } => {
                     let name = clean_text(&name, self.limits.max_name_chars);
                     let name = if name.is_empty() {
@@ -366,6 +367,7 @@ impl Relay {
                         },
                         remote_addr: remote.to_string(),
                         device_id,
+                        gecko,
                         rtt_ms: None,
                         offset_ms: None,
                     };
@@ -374,6 +376,16 @@ impl Relay {
                     said_hello = true;
                     self.publish(&ServerToHost::MicConnected { mic });
                 }
+                MicToServer::Gecko { gecko: Some(gecko) } => {
+                    let mic = self.lock_mics().get_mut(&mic_id).map(|mic| {
+                        mic.gecko = Some(gecko);
+                        mic.clone()
+                    });
+                    if let Some(mic) = mic {
+                        self.publish(&ServerToHost::MicConnected { mic });
+                    }
+                }
+                MicToServer::Gecko { gecko: None } => {}
                 MicToServer::Sync { rtt_ms, offset_ms } => {
                     if !(rtt_ms.is_finite() && offset_ms.is_finite()) {
                         continue;
@@ -806,6 +818,40 @@ mod tests {
         let frames = m["frames"].as_array().unwrap();
         assert_eq!(frames.len(), 256);
         assert_eq!(frames.last().unwrap()["t_host_ms"], 2990.0);
+    }
+
+    #[tokio::test]
+    async fn a_phones_gecko_reaches_the_host_and_can_change() {
+        let (_relay, addr) = serve(Limits::default()).await;
+        let mut host = connect(addr, "/ws/host").await.unwrap();
+        next_json(&mut host).await; // snapshot
+        let mut phone = connect(addr, "/ws/mic").await.unwrap();
+        next_json(&mut phone).await; // welcome
+        let gecko = |color: &str| json!({"color": color, "pattern": "dots", "patternColor": "#ff6a14", "crest": true});
+        // Before hello there is no phone to change.
+        assert!(send(&mut phone, json!({"type": "gecko", "gecko": gecko("red")})).await);
+        let mut hi = hello("0123456789abcdef");
+        hi["gecko"] = gecko("blue");
+        assert!(send(&mut phone, hi).await);
+        let v = next_json(&mut host).await.unwrap();
+        assert_eq!(
+            (&v["type"], &v["mic"]["gecko"]),
+            (&json!("mic_connected"), &gecko("blue"))
+        );
+        // Malformed ones change nothing.
+        assert!(send(&mut phone, json!({"type": "gecko", "gecko": gecko("<b>")})).await);
+        assert!(send(&mut phone, json!({"type": "gecko", "gecko": gecko("pink")})).await);
+        let v = next_json(&mut host).await.unwrap();
+        assert_eq!(
+            (&v["mic"]["name"], &v["mic"]["gecko"]),
+            (&json!("Anna"), &gecko("pink"))
+        );
+        // A host that connects later sees the new one.
+        let mut later = connect(addr, "/ws/host").await.unwrap();
+        assert_eq!(
+            next_json(&mut later).await.unwrap()["mics"][0]["gecko"],
+            gecko("pink")
+        );
     }
 
     #[tokio::test]

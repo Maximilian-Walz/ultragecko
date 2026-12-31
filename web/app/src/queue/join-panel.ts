@@ -7,12 +7,12 @@
  * starts it by itself; any other key or click stops the countdown for good, joining and
  * leaving do not.
  */
+import { geckoColor, geckoName } from "@ultragecko/pitch/gecko/avatar.ts";
 import { artistOf, shownTitle } from "@ultragecko/pitch/queue.ts";
 import type { InputEvent } from "../input";
 import type { MicManager } from "../mics/manager";
 import type { SingerPrompt } from "../screens/sing";
 import type { Singer } from "../sing/players";
-import { playerLook } from "../theme/geckos";
 import type { SoundName } from "../theme/sfx";
 import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
@@ -72,7 +72,7 @@ export class JoinPanel implements SingerPrompt {
         "parts-panel join-panel",
         h("p", "pause-label", l ? `${shownTitle(l.song)} · ${artistOf(l.song)}` : "\u00a0"),
         h("p", "parts-title", "Who's singing?"),
-        placesRow(l, players.length),
+        placesRow(l, players),
         list,
         h(
           "div",
@@ -104,15 +104,15 @@ export class JoinPanel implements SingerPrompt {
   }
 
   private row(p: JoinPlayer, free: boolean): HTMLElement {
-    const look = p.place === null ? null : playerLook(p.place);
-    const state = look ? `The ${look.name}` : !p.connected ? "Not connected" : free ? "Join" : "All places taken";
+    const joined = p.place !== null;
+    const state = joined ? `The ${geckoName(p.gecko)}` : !p.connected ? "Not connected" : free ? "Join" : "All places taken";
     return h(
       "li",
       {
-        class: `menu-item join-row${p.key === this.focusKey ? " focused" : ""}${look ? " in" : ""}${p.connected ? "" : " offline"}`,
-        style: look ? `--player:${look.color}` : undefined,
+        class: `menu-item join-row${p.key === this.focusKey ? " focused" : ""}${joined ? " in" : ""}${p.connected ? "" : " offline"}`,
+        style: joined ? `--player:${geckoColor(p.gecko)}` : undefined,
         "data-key": p.key,
-        "data-sfx": look ? "back" : "confirm",
+        "data-sfx": joined ? "back" : "confirm",
       },
       p.number <= 9 ? h("kbd", {}, String(p.number)) : h("span"),
       h("span", "join-name", p.name),

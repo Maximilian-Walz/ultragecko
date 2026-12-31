@@ -76,7 +76,7 @@ The game reports what it plays:
   (a queued song started from song select counts as sung); otherwise the song plays
   without an entry.
 - While singing, about once a second, `PUT /api/v1/queue/playing/lanes` with each lane's
-  player name, colour, score and mic key. Guests see all lanes; the lane sung with their
+  player name, colour, gecko, score and mic key. Guests see all lanes; the lane sung with their
   phone (`mic_key` = `phone:<device id>`) has `mine: true`. Lanes are not persisted.
 - The game reports the **seats** of the players who sing every song (player number and
   microphone) and which phones are switched off (`inactive`) with
@@ -86,7 +86,7 @@ The game reports what it plays:
   way as `active` on `/ws/mic` (`docs/mic-protocol.md`); the game keeps the setting.
   A guest whose phone is a player's microphone (`mic_key` = `phone:<device id>`) gets
   `you.player` (the lowest player number if the phone is several players), so the phone
-  page can say "You are the blue gecko" before a song starts. Seats are not persisted.
+  page can say "Player 2" before a song starts; the gecko is the phone's own. Seats are not persisted.
 - When the song ends (finished, finished early or quit), `DELETE /api/v1/queue/playing`.
   When the game UI starts, it calls `DELETE /api/v1/queue/playing?requeue=true`: a song
   still marked as playing was interrupted (UI reload or crash) and goes back to the front
@@ -105,7 +105,7 @@ queue switched off and is not persisted.
   queue until the song starts.
 - The game sends the players again whenever one changes (`PUT /lineup/players`). A singer who
   is not connected keeps the place; one who is no player any more loses it.
-- There are four **places**, in gecko order. Joining takes the first free one, leaving frees
+- There are four **places**. Joining takes the first free one, leaving frees
   it and moves nobody. The server hands them out, so of two simultaneous joins for the last
   place exactly one gets it (`409 lineup_full`).
 - Only connected players can join (`409 not_a_player`). A guest can only be their own phone
@@ -190,7 +190,7 @@ Errors use the library API's body: `{"error": {"code", "message"}}`.
              "artist": "Saffron Echo", "display_artist": "Saffron Echo",
              "year": null, "duet": true, "has_cover": true, "cover_version": "41d0e7c2",
              "tags": [{"kind": "duet", "text": "Duet"}]},
-    "lanes": [{"player": 1, "name": "Anna", "color": "#4fe3c1", "score": 4320, "mine": true}]
+    "lanes": [{"player": 1, "name": "Anna", "color": "#4fe3c1", "score": 4320, "gecko": null, "mine": true}]
   },
   "entries": [
     {"id": 2, "song": {"id": "e1becfe1ca852dce46819223", "title": "Kettle Song", "display_title": "Kettle Song",
@@ -228,7 +228,7 @@ microphone (see `PUT /seats`).
 | `POST /{entry_id}/move` `{to}` | Move to position `to` (0 = next; clamped). |
 | `PUT /config` `{enabled, auto_advance, max_per_guest}` | Settings (the game UI pushes its settings here). |
 | `POST /playing` `{song_id, entry_id?}` | A song started (see above). Returns the now-playing view. |
-| `PUT /playing/lanes` `{lanes: [{player, name, color, score, mic_key}]}` | Live lanes (max 8; `player` is the gecko, default: the position; colour must be `#rgb`/`#rrggbb`/`#rrggbbaa`, scores are clamped to 10000). `204`. |
+| `PUT /playing/lanes` `{lanes: [{player, name, color, score, gecko, mic_key}]}` | Live lanes (max 8; `player` is the place, default: the position; colour must be `#rgb`/`#rrggbb`/`#rrggbbaa`, scores are clamped to 10000). `204`. |
 | `DELETE /playing?requeue=bool` | The song ended. |
 | `PUT /seats` `{seats: [{player, mic_key}], inactive?: [mic_key]}` | Players who sing every song and their microphones, and the phones switched off (max 256; seats: max 8, `player` 1–8, `mic_key` at most 96 bytes). Bumps the revision only when they changed. `204`. Not persisted. |
 | `PUT /lineup` `{song_id, entry_id?, players}` | Open the line-up for a song (max 64 players), see "Line-up". |

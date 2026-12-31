@@ -5,14 +5,23 @@
  *
  * The blurs are too slow to run per frame: turn the SVG into an image once and draw that.
  */
-import { GECKO_ART } from "./gecko-paths.ts";
-
 export type GeckoPattern = "dots" | "leopard" | "bands" | "stripe";
-export type GeckoPose = keyof typeof GECKO_ART;
+
+/**
+ * idle: top-down (menus); asleep: curled up (no mic, silent, a free place); triumph: results
+ * (winner, top titles); disappointed: sheepish, hand behind the head (results: last place);
+ * listening / singing / streak: upright, mouth closed / open / head thrown back with eyes
+ * shut (sing screen; same body and placement, so they swap without the figure moving).
+ */
+export const GECKO_POSES = ["listening", "singing", "streak", "idle", "triumph", "disappointed", "asleep"] as const;
+export type GeckoPose = (typeof GECKO_POSES)[number];
 
 /** Shapes of one pose, in pixels of the source art. */
 export interface GeckoArt {
+  /** Width and height of the source art. */
   size: number[];
+  /** The part the picture shows, closely around the figure and its glow: left, top, width, height. */
+  view: number[];
   /** The figure's one outline. */
   shape: string;
   patterns: Record<GeckoPattern, string>;
@@ -68,6 +77,7 @@ export const GECKO_COLORS = {
 
 export type GeckoColor = keyof typeof GECKO_COLORS;
 
+/** A gecko as it is stored (game settings, phone) and sent (docs/mic-protocol.md). */
 export interface GeckoAvatar {
   color: GeckoColor;
   pattern: GeckoPattern;
@@ -76,9 +86,8 @@ export interface GeckoAvatar {
   crest: boolean;
 }
 
-/** SVG markup of a gecko. `id` prefixes its internal ids: unique per SVG in a document. */
-export function geckoSvg(pose: GeckoPose, avatar: GeckoAvatar, id = "g"): string {
-  const art: GeckoArt = GECKO_ART[pose];
+/** SVG markup of a gecko in the pose of `art`. `id` prefixes its internal ids: unique per SVG in a document. */
+export function geckoSvg(art: GeckoArt, avatar: GeckoAvatar, id = "g"): string {
   const c: Neon = GECKO_COLORS[avatar.color];
   // Avatars come from phones: nothing but a plain colour may reach the markup.
   const mark = /^#[0-9a-f]{6}$/i.test(avatar.patternColor) ? avatar.patternColor : c.line;
@@ -120,7 +129,7 @@ export function geckoSvg(pose: GeckoPose, avatar: GeckoAvatar, id = "g"): string
     art.nostrils.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#0c0508"/>`).join("");
 
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><defs>` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${art.view.join(" ")}" width="${art.view[2]}" height="${art.view[3]}"><defs>` +
     `<path id="${id}-b" d="${art.shape}"/><clipPath id="${id}-c">${body("")}</clipPath>` +
     blur("far", 10) + blur("near", 3.5) + blur("soft", 0.8) + blur("skin", 5) + blur("round", 7) +
     `<radialGradient id="${id}-e" cy=".7"><stop offset=".5" stop-color="#9a4c16"/><stop offset="1" stop-color="#3a160a"/></radialGradient>` +

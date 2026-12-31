@@ -7,11 +7,11 @@
  * and ranks are made up too.
  */
 import type { LineResult } from "@ultragecko/game-wasm";
+import { avatarFromName, geckoColor } from "@ultragecko/pitch/gecko/avatar.ts";
 import { api, type Highscore, type SongDetail } from "../api";
 import type { InputEvent } from "../input";
 import { mics } from "../mics/manager";
 import { defaultSingers } from "../sing/singers";
-import { playerLook } from "../theme/geckos";
 import { END_TITLES, HIBERNATING } from "../theme/ranks";
 import { h } from "../ui/dom";
 import { BOARD_SIZE, ResultsScreen } from "./results";
@@ -51,6 +51,8 @@ function fakeSong(): SongDetail {
 
 function fakePlayer(slot: number, titleIndex: number): PlayerResult {
   const s = defaultSingers(mics())[slot];
+  const name = s?.name || `Player ${slot + 1}`;
+  const gecko = s?.gecko ?? avatarFromName(name);
   const total = TOTALS[titleIndex];
   const frac = total / 10_000;
   const golden = Math.round(total * 0.09);
@@ -62,8 +64,9 @@ function fakePlayer(slot: number, titleIndex: number): PlayerResult {
   }
   const totalBeats = 420;
   return {
-    name: s?.name || `Player ${slot + 1}`,
-    color: playerLook(slot).color,
+    name,
+    gecko,
+    color: geckoColor(gecko),
     difficulty: s?.difficulty ?? "medium",
     voice: null,
     voiceName: null,

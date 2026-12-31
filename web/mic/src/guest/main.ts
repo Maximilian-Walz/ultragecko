@@ -3,10 +3,13 @@
 // (mic.ts) runs independently; switching tabs only hides sections, so it keeps streaming,
 // keeps its wake lock and reconnects on its own.
 import { exposeForAutomation } from "@ultragecko/pitch/automation.ts";
+import { geckoColor, geckoName } from "@ultragecko/pitch/gecko/avatar.ts";
+import { geckoPicture } from "@ultragecko/pitch/gecko/picture.ts";
 import { artistOf, shownTitle, type QueueView } from "@ultragecko/pitch/queue.ts";
+import { guestGecko, onGeckoChange, onNameChange } from "../identity.ts";
 import { gameActive, micActive, micStarted, onMicActive } from "../mic.ts";
 import { h } from "./dom.ts";
-import { geckoOf } from "./geckos.ts";
+import { editGecko } from "./gecko-editor.ts";
 import { myPlace } from "./join.ts";
 import { QueueTab } from "./queue-tab.ts";
 import { closeSheet, sheetOpen } from "./sheet.ts";
@@ -57,7 +60,7 @@ function renderHeader(v: QueueView | null, connected: boolean): void {
     const lane = np.lanes.find((l) => l.mine);
     let sub: string;
     if (lane) {
-      sub = `You sing as the ${geckoOf(lane.player).name} (player ${lane.player})${lane.score !== null ? ` · ${lane.score.toLocaleString()} points` : ""}`;
+      sub = `You sing as the ${geckoName(guestGecko())} (player ${lane.player})${lane.score !== null ? ` · ${lane.score.toLocaleString()} points` : ""}`;
     }
     else if (np.mine) sub = "Your song!";
     else if (np.added_by && !np.by_host) sub = `Added by ${np.added_by}`;
@@ -66,7 +69,7 @@ function renderHeader(v: QueueView | null, connected: boolean): void {
       h("span", "now-label", "Now playing"),
       h("span", "now-song", h("b", {}, shownTitle(np.song)), np.song.artist ? ` · ${artistOf(np.song)}` : ""),
       sub
-        ? h("span", lane ? { class: "now-sub mine", style: `--player:${geckoOf(lane.player).colorVar}` } : "now-sub", sub)
+        ? h("span", lane ? { class: "now-sub mine", style: `--player:${geckoColor(guestGecko())}` } : "now-sub", sub)
         : null,
     );
   } else {
@@ -85,43 +88,41 @@ function wordmark(): HTMLElement {
   return h("span", { class: "now-brand", "aria-label": "ultragecko" }, h("span", "wm-ultra", "ultra"), h("span", "wm-gecko", "gecko"));
 }
 
-// ---------------------------------------------------------------- "You are the blue gecko"
+// ---------------------------------------------------------------- the guest's gecko: "You are the blue gecko"
 
 const seat = {
   card: document.getElementById("seat")!,
-  geckos: document.getElementById("seat-geckos")!,
+  gecko: document.getElementById("seat-gecko")!,
   player: document.getElementById("seat-player")!,
   title: document.getElementById("seat-title")!,
   sub: document.getElementById("seat-sub")!,
 };
+/** Until a name was entered, the gecko follows what is typed. */
+const nameInput = document.getElementById("name") as HTMLInputElement;
 let seatShown = "";
 
 function renderSeat(v: QueueView | null): void {
   const off = micStarted() && !micActive();
-  // The gecko of the song being sung, of the one joined, or of every song ("Always sings").
+  // The place in the song being sung, in the one joined, or in every song ("Always sings").
   const player = off ? null : (v?.now_playing?.lanes.find((l) => l.mine)?.player ?? ((myPlace(v?.lineup) + 1) || (v?.you?.player ?? null)));
   const on = !off && micActive();
-  const key = `${player} ${off} ${on}`;
+  const gecko = guestGecko(nameInput.value);
+  const key = JSON.stringify([player, off, on, gecko]);
   if (key === seatShown) return;
   seatShown = key;
-  const root = document.documentElement;
-  const g = player === null ? null : geckoOf(player);
-  seat.card.classList.toggle("unassigned", !g);
+  const color = geckoColor(gecko);
+  seat.card.classList.toggle("unassigned", player === null);
   seat.card.classList.toggle("on", on);
-  if (g) {
-    seat.card.style.setProperty("--player", g.colorVar);
-    root.style.setProperty("--player", g.colorVar);
-  } else {
-    seat.card.style.removeProperty("--player");
-    root.style.removeProperty("--player");
-  }
-  // Its own gecko; waiting for a song: all four, awake while the microphone is on.
-  const pictures = g ? [g.idle] : [1, 2, 3, 4].map((n) => (on ? geckoOf(n).idle : geckoOf(n).asleep));
-  seat.geckos.replaceChildren(...pictures.map((src) => h("img", { src, alt: "" })));
-  seat.player.textContent = g ? `Player ${player}` : "";
-  seat.player.hidden = !g;
-  seat.sub.hidden = !!g;
-  if (g) seat.title.textContent = `You are the ${g.name}`;
+  seat.card.style.setProperty("--player", color);
+  // The whole page takes the colour while singing.
+  if (player === null) document.documentElement.style.removeProperty("--player");
+  else document.documentElement.style.setProperty("--player", color);
+  // Awake while the microphone is on.
+  seat.gecko.replaceChildren(geckoPicture(on || player !== null ? "idle" : "asleep", gecko));
+  seat.player.textContent = player === null ? "" : `Player ${player}`;
+  seat.player.hidden = player === null;
+  seat.sub.hidden = player !== null;
+  if (player !== null) seat.title.textContent = `You are the ${geckoName(gecko)}`;
   else if (off) {
     seat.title.textContent = "Your microphone is off.";
     seat.sub.textContent = "Nothing is recorded or sent. Switch it on to sing.";
@@ -135,6 +136,17 @@ function renderSeat(v: QueueView | null): void {
 }
 renderSeat(null);
 onMicActive(() => renderSeat(store.view));
+onNameChange(() => renderSeat(store.view));
+onGeckoChange(() => {
+  renderSeat(store.view);
+  renderHeader(store.view, store.connected);
+});
+let typing = 0;
+nameInput.addEventListener("input", () => {
+  clearTimeout(typing);
+  typing = window.setTimeout(() => renderSeat(store.view), 250);
+});
+for (const id of ["seat-gecko", "seat-edit"]) document.getElementById(id)!.addEventListener("click", () => void editGecko());
 
 store.subscribe((v) => gameActive(v?.you?.active));
 store.subscribe((v) => renderSeat(v));

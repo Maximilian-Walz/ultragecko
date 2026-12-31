@@ -27,11 +27,12 @@
 
         <!-- Which player this phone is (guest/main.ts renderSeat). -->
         <div id="seat" class="seat glass unassigned" aria-live="polite">
-          <div id="seat-geckos" class="seat-geckos"></div>
+          <button id="seat-gecko" class="seat-gecko" type="button" aria-label="Change gecko"></button>
           <div class="seat-text">
             <p id="seat-player" class="seat-player" hidden></p>
             <p id="seat-title" class="seat-title">You're not singing right now.</p>
             <p id="seat-sub" class="seat-sub">Before each song this page asks who wants to sing.</p>
+            <button id="seat-edit" class="seat-edit" type="button">Change gecko</button>
           </div>
           <!-- On: a player. Off: this phone records and sends nothing (mic.ts setMicActive). -->
           <button id="active" class="active-switch" type="button" role="switch" aria-checked="true" hidden>

@@ -4,7 +4,7 @@
  * optional sublines under every title (positive, at most suspiciously so; never negative).
  */
 
-import type { Pose } from "./geckos";
+import type { GeckoPose } from "@ultragecko/pitch/gecko/svg.ts";
 
 /** Line popups, level 1 (worst) to 8 (best). */
 export const LINE_WORDS = [
@@ -75,7 +75,7 @@ export const TRIUMPH_RANK = 7;
  * the top two titles; last place (see `lastPlace`) is disappointed unless its title is one of
  * the top two; idle otherwise.
  */
-export function resultPose(rank: number, hibernating: boolean, winner: boolean, last: boolean): Pose {
+export function resultPose(rank: number, hibernating: boolean, winner: boolean, last: boolean): GeckoPose {
   if (hibernating) return "asleep";
   if (last && rank < TRIUMPH_RANK) return "disappointed";
   return winner || rank >= TRIUMPH_RANK ? "triumph" : "idle";

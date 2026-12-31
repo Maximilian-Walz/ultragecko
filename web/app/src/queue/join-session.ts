@@ -6,11 +6,14 @@
  * (handoff.ts); the line-up itself outlives a session, so who joined on the results screen
  * is still in when the overlay opens.
  */
+import { avatarFromName, geckoColor } from "@ultragecko/pitch/gecko/avatar.ts";
+import { geckoPicture } from "@ultragecko/pitch/gecko/picture.ts";
+import type { GeckoAvatar } from "@ultragecko/pitch/gecko/svg.ts";
 import type { Lineup, LineupPlayer } from "@ultragecko/pitch/queue.ts";
 import type { MicManager } from "../mics/manager";
 import { settings } from "../settings";
 import type { Singer } from "../sing/players";
-import { playerLook } from "../theme/geckos";
+import { NOBODY } from "../theme/geckos";
 import { h } from "../ui/dom";
 import { QueueApiError, type QueueClient } from "./client";
 
@@ -23,8 +26,9 @@ export interface JoinPlayer {
   /** 1-based; the number key that joins them (1–9). */
   number: number;
   name: string;
+  gecko: GeckoAvatar;
   connected: boolean;
-  /** 0-based place (gecko); null: not in. */
+  /** 0-based place; null: not in. */
   place: number | null;
 }
 
@@ -77,11 +81,13 @@ export class JoinSession {
   private sendPlayers(): void {
     const players = this.playerList();
     const key = JSON.stringify(players);
-    if (key === this.sent) return;
-    this.sent = key;
-    this.client.lineupPlayers(players).catch(() => {
-      if (this.sent === key) this.sent = "";
-    });
+    if (key !== this.sent) {
+      this.sent = key;
+      this.client.lineupPlayers(players).catch(() => {
+        if (this.sent === key) this.sent = "";
+      });
+    }
+    // Also for what the server does not need to know: a changed gecko.
     this.onChange();
   }
 
@@ -101,15 +107,16 @@ export class JoinSession {
       const p = all.get(key);
       const place = places.findIndex((s) => s?.mic_key === key);
       if (!p && place < 0) return [];
-      return [{ key, number: i + 1, name: p?.name ?? places[place]!.name, connected: !!p?.connected, place: place < 0 ? null : place }];
+      const name = p?.name ?? places[place]!.name;
+      return [{ key, number: i + 1, name, gecko: p?.gecko ?? avatarFromName(name), connected: !!p?.connected, place: place < 0 ? null : place }];
     });
   }
 
-  /** The singers so far, in gecko order. */
+  /** The singers so far, by place. */
   singers(): Singer[] {
-    return (this.lineup?.places ?? []).flatMap((p, slot) =>
-      p?.mic_key ? [{ slot, key: p.mic_key, name: p.name, difficulty: settings.mic(p.mic_key).difficulty }] : [],
-    );
+    return this.players()
+      .flatMap(({ key, name, gecko, place }) => (place === null ? [] : [{ slot: place, key, name, gecko, difficulty: settings.mic(key).difficulty }]))
+      .sort((a, b) => a.slot - b.slot);
   }
 
   /** Joins a player, or takes them out: what it did, null when it can not. */
@@ -159,22 +166,22 @@ export function isJoinKey(text: string | undefined): boolean {
 }
 
 /**
- * The places players can take, no more than there are players: each gecko with its singer's
- * name, asleep while the place is free. `players`: how many there are, until the server has
- * opened the line-up.
+ * The places players can take, no more than there are players: each singer's gecko and
+ * name, a sleeping one while the place is free. Until the server has opened the line-up,
+ * there are as many places as players.
  */
-export function placesRow(lineup: Lineup | null, players: number): HTMLElement {
-  const slots = lineup ? lineup.slots : [0, 1, 2, 3].slice(0, players);
+export function placesRow(lineup: Lineup | null, players: readonly JoinPlayer[]): HTMLElement {
+  const slots = lineup ? lineup.slots : [0, 1, 2, 3].slice(0, players.length);
   return h(
     "div",
     { class: "join-places", style: `--places:${Math.max(1, slots.length)}` },
     slots.map((i) => {
       const p = lineup?.places[i];
-      const look = playerLook(i);
+      const gecko = players.find((j) => j.place === i)?.gecko;
       return h(
         "div",
-        { class: `join-place${p ? " taken" : ""}${p && !p.connected ? " offline" : ""}`, style: `--player:${look.color}` },
-        h("img", { src: look.art[p ? "idle" : "asleep"], alt: "" }),
+        { class: `join-place${p ? " taken" : ""}${p && !p.connected ? " offline" : ""}`, style: gecko && `--player:${geckoColor(gecko)}` },
+        gecko ? geckoPicture("idle", gecko) : geckoPicture("asleep", NOBODY),
         h("span", "join-place-name", p ? p.name : "Free"),
       );
     }),
