@@ -841,6 +841,13 @@ impl Queue {
     /// e.g. after the library was switched. Returns how many were dropped.
     pub fn retain_songs(&self, keep: impl Fn(&str) -> bool) -> usize {
         let mut removed = 0;
+        let _ = self.change_live(|st| {
+            let gone = st.lineup.as_ref().is_some_and(|l| !keep(&l.song.id));
+            if gone {
+                st.lineup = None;
+            }
+            Ok(gone)
+        });
         {
             let st = self.state.lock().unwrap();
             let gone = st.entries.iter().filter(|e| !keep(&e.song.id)).count()

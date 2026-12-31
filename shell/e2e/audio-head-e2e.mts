@@ -39,7 +39,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { check, closeApp, failureCount, flag, gameWindow, opt, SHELL_DIR, sleep, waitOrFail } from "./lib.mts";
+import { check, closeApp, failureCount, flag, gameWindow, opt, seedPlayer, setSingers, SHELL_DIR, sleep, waitOrFail } from "./lib.mts";
 
 const require = createRequire(import.meta.url);
 const given = opt("library");
@@ -360,6 +360,7 @@ async function songIdByTitle(page: Page, title: string): Promise<string> {
 
 async function main(): Promise<void> {
   const work = mkdtempSync(path.join(tmpdir(), "ug-audio-head-"));
+  seedPlayer(path.join(work, "data"));
   const fixtures = path.join(work, "fixtures");
   mkdirSync(fixtures);
   makeFixtures(fixtures);
@@ -397,7 +398,8 @@ async function main(): Promise<void> {
     await waitOrFail(page, "!!(window.ugApp && window.ugMics && window.ugAudio)", "the game UI", 30_000);
     await page.evaluate(PAGE_HELPERS);
     await waitOrFail(page, "fetch('/api/v1/scan').then((r) => r.json()).then((s) => !s.running && !!s.last)", "the library scan", 600_000);
-    await page.evaluate("window.ugSettings.update({ players: 1, micsConfigured: true, effects: 'off' })");
+    await page.evaluate("window.ugSettings.update({ effects: 'off' })");
+    await setSingers(page, [["P1", null, "medium"]]);
 
     // 1. Formats.
     if (ONLY.includes("formats")) console.log("\n# 1. Head vs whole decode, per format (generated files)");

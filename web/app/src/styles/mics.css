@@ -237,11 +237,6 @@
   opacity: 0.55;
 }
 
-.mic-row.voice {
-  background: var(--glass-2);
-  border-color: var(--edge-2);
-}
-
 .mic-row-name {
   display: flex;
   flex-wrap: wrap;

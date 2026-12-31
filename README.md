@@ -108,6 +108,13 @@ warning shows for every download of an unsigned program. Check the file against
 song folders, see [Adding songs](#adding-songs)); you can change it later under Settings →
 Library.
 
+**Players:** every microphone somebody sings with is a player. On first start the game opens
+**Microphones & players**, where you choose and name the players of the microphones on this
+computer; phones are players as soon as they connect, with the name entered on the phone.
+There can be any number of players. Before each song up to four of them join, on their phone
+or with their number on the keyboard. To sing with the same people all evening, set
+**Singers** to "Always the same" there: then nobody is asked.
+
 **Phones as microphones:** phones must be on the same Wi-Fi network as the computer. Open
 **Microphones** in song select and scan the QR code. Phones connect to port **8443/tcp** of
 the computer, so a firewall must let that port in from the local network:
@@ -220,7 +227,8 @@ changed songs are picked up in the background on every start.
 | Party queue | Ctrl+A add the focused song; Ctrl+N sing the next queued song; Ctrl+L open the queue list |
 | Update available | Ctrl+U open the releases page (song select, only while the note shows) |
 | Singing | Space pause/resume; Esc pause menu; Enter skip a long intro, break or outro; ←/→ seek 10 s (practice, no highscores); F3 sync overlay |
-| Microphones & players | ←/→ change a value; Tab next player; type to rename; Enter calibrate latency |
+| Who's singing? (before a song, and for the next song on the results) | 1–9 join / leave; ↑/↓ and Space too; Enter start the song; any other key stops the countdown; Esc back |
+| Microphones & players | ←/→ change a value; Tab next field; type to rename; Enter calibrate latency |
 
 Plain letters always type. Commands use named keys or Ctrl+letter.
 
@@ -266,6 +274,7 @@ cargo clippy -p ultragecko-server --all-targets && cargo test -p ultragecko-serv
 pnpm e2e                         # drives the real app with the keyboard, saves screenshots
 pnpm sing-e2e                    # sings with fake mics (local + phone), checks scoring (~10 min)
 pnpm queue-e2e                   # party queue: the app + two headless phones (~2 min)
+pnpm join-e2e                    # joining a song: the app + four headless phones (~1 min)
 pnpm library-e2e                 # song folder choice, scans, Settings → Library
 pnpm audio-head-e2e              # quick song start: head vs whole decode, sample-exact hand-over (~3 min)
 pnpm soak --library DIR          # 40 songs in a row, memory after each (75 min; see docs/performance.md)

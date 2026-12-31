@@ -30,7 +30,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { automate, check, closeApp, failureCount, findChromium, gameWindow, library, opt, ROOT, SHELL_DIR, sleep, waitFor, waitOrFail } from "./lib.mts";
+import { automate, check, closeApp, failureCount, findChromium, gameWindow, library, opt, ROOT, seedPlayer, SHELL_DIR, sleep, waitFor, waitOrFail } from "./lib.mts";
 
 const require = createRequire(import.meta.url);
 
@@ -179,6 +179,7 @@ async function songTags(game: Page, phone: Phone): Promise<void> {
 
 async function main(): Promise<void> {
   const dataDir = mkdtempSync(path.join(tmpdir(), "ug-queue-e2e-"));
+  seedPlayer(dataDir);
   const audioDir = path.join(ROOT, "testdata/generated/mic-e2e");
   if (!existsSync(path.join(audioDir, "sine-a4.wav"))) execFileSync(path.join(ROOT, "scripts/gen-test-audio.sh"), [audioDir], { stdio: "inherit" });
   const app = await electron.launch({
@@ -421,8 +422,8 @@ async function main(): Promise<void> {
     const benSees = titles(await ben.view());
     check(benSees.length === 3, "phones follow host changes live", benSees);
 
-    // Anna's phone is player 1's microphone.
-    await game.evaluate(`window.ugSettings.updateSlot(0, { mic: ${JSON.stringify(annaKey)} })`);
+    // Anna sings every song, so nobody is asked before one (join-e2e.mts tests joining).
+    await game.evaluate(`window.ugSettings.update({ singerMode: 'fixed', fixedSingers: [${JSON.stringify(annaKey)}] })`);
 
     // --- Ctrl+N: the next song starts and is now playing ---------------------------------
     await game.keyboard.press("Control+N");

@@ -24,6 +24,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import os from "node:os";
 import path from "node:path";
 import { launchRaw, loadNote, pcts, procCpuMs, ROOT, sleep, type RawLaunched } from "./perf-lib.mts";
+import { FAKE_MIC, seedPlayer, setSingers } from "./lib.mts";
 
 type Launched = RawLaunched;
 
@@ -350,7 +351,7 @@ function svg(series: { name: string; color: string; ys: number[] }[], base: numb
 async function main(): Promise<void> {
   const work = mkdtempSync(path.join(os.tmpdir(), "ug-soak-"));
   const dataDir = path.join(work, "data");
-  mkdirSync(dataDir);
+  seedPlayer(dataDir);
   const L = await launchRaw({ library: LIB, dataDir, fakeMic: true });
   const rows: Row[] = [];
   const t0 = Date.now();
@@ -359,10 +360,9 @@ async function main(): Promise<void> {
     await waitFor(L, "fetch('/api/v1/scan').then((r) => r.json()).then((s) => !s.running && !!s.last)", 600_000, 500);
     await sleep(3000);
     // Four players on the two channels of the fake microphone, effects on (as at a party).
-    await L.evaluate(`(async () => { const w = window; await w.ugMics().openAll(); w.ugSettings.update({ players: 4, micsConfigured: true, effects: 'full' });
-      const L = 'local:Fake Default Audio Input#L', R = 'local:Fake Default Audio Input#R';
-      [['Ann', L], ['Ben', R], ['Cleo', L], ['Dan', R]].forEach(([name, mic], i) => w.ugSettings.updateSlot(i, { name, mic, difficulty: 'medium' }));
-      await w.ugMics().openAssigned(); })()`);
+    await L.evaluate("(async () => { await window.ugMics().openAll(); window.ugSettings.update({ effects: 'full' }); })()");
+    const right = FAKE_MIC.replace("#L", "#R");
+    await setSingers(L, [["Ann", FAKE_MIC, "medium"], ["Ben", right, "medium"], ["Cleo", FAKE_MIC, "medium"], ["Dan", right, "medium"]]);
     await L.evaluate(`(() => { window.__soakErrors = []; const add = (e) => window.__soakErrors.push(String(e.message || e.reason || e));
       addEventListener('error', add); addEventListener('unhandledrejection', add); })()`);
     const picks = await pickSongs(L);

@@ -117,6 +117,19 @@ test("session: number keys join and leave; singers come in gecko order", async (
   assert.ok(isJoinKey("1") && !isJoinKey("0") && !isJoinKey("a") && !isJoinKey(undefined));
 });
 
+test("session: a key pressed twice before the server answers joins and leaves", async () => {
+  const f = fake([player("a"), player("b")]);
+  const s = f.session();
+  assert.equal(s.toggle(s.players()[0]), "joined");
+  // The fake answers at once; a real answer comes later, with the old view until then.
+  f.lineup.places[0] = null;
+  assert.equal(s.toggle(s.players()[0]), "left");
+  assert.equal(s.toggle(s.players()[0]), "joined");
+  await s.settled();
+  assert.ok(!s.busy);
+  assert.equal(s.toggle(s.players()[0]), "left", "from the answer again");
+});
+
 test("session: numbers never move to somebody else; the server hears of changes once", () => {
   const f = fake([player("a"), player("b")]);
   let changes = 0;

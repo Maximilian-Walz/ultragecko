@@ -51,6 +51,7 @@ import {
   waitFor,
   type Launched,
 } from "./perf-lib.mts";
+import { FAKE_MIC, seedPlayer, setSingers } from "./lib.mts";
 
 function opt(name: string, def?: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -199,6 +200,7 @@ async function indexedDataDir(): Promise<string> {
 async function copyOfIndexed(opts: { thumbnails?: boolean } = {}): Promise<string> {
   const d = mkdtempSync(path.join(WORK, "data-"));
   cpSync(await indexedDataDir(), d, { recursive: true });
+  seedPlayer(d);
   if (opts.thumbnails === false) rmSync(path.join(d, "cache", "covers"), { recursive: true, force: true });
   return d;
 }
@@ -567,6 +569,7 @@ async function sectionStart(): Promise<void> {
     const all: Startup[] = [];
     for (let i = 0; i < RUNS; i++) {
       const dataDir = fresh ? mkdtempSync(path.join(WORK, "fresh-")) : await copyOfIndexed({ thumbnails });
+      seedPlayer(dataDir);
       if (fresh && COLD) evictLibraryCache();
       const L = await launch({ library: LIB, dataDir });
       try {
@@ -911,8 +914,7 @@ async function sectionSong(): Promise<void> {
     await waitFor(L.page, "performance.getEntriesByName('ug:grid').length", 60_000);
     await sleep(3000);
     const picks = await pickSongs(L);
-    await L.page.evaluate(`(async () => { const w = window; w.ugSettings.update({ players: 1, micsConfigured: true });
-      w.ugSettings.updateSlot(0, { name: 'P1', mic: 'local:Fake Default Audio Input#L', difficulty: 'medium' }); await w.ugMics().openAssigned(); })()`);
+    await setSingers(L.page, [["P1", FAKE_MIC, "medium"]]);
     const rows: (string | number)[][] = [];
     const memRows: (string | number)[][] = [];
     const streamRows: (string | number)[][] = [];
@@ -1021,10 +1023,9 @@ const perfectSingers = (players = [0, 1, 2, 3]) => `(() => {
 })()`;
 
 async function setupFourPlayers(L: Launched): Promise<void> {
-  await L.page.evaluate(`(async () => { const w = window; await w.ugMics().openAll(); w.ugSettings.update({ players: 4, micsConfigured: true, effects: 'full' });
-    const L = 'local:Fake Default Audio Input#L', R = 'local:Fake Default Audio Input#R';
-    [['Ann', L], ['Ben', R], ['Cleo', L], ['Dan', R]].forEach(([name, mic], i) => w.ugSettings.updateSlot(i, { name, mic, difficulty: 'medium' }));
-    await w.ugMics().openAssigned(); })()`);
+  await L.page.evaluate("(async () => { await window.ugMics().openAll(); window.ugSettings.update({ effects: 'full' }); })()");
+  const right = FAKE_MIC.replace("#L", "#R");
+  await setSingers(L.page, [["Ann", FAKE_MIC, "medium"], ["Ben", right, "medium"], ["Cleo", FAKE_MIC, "medium"], ["Dan", right, "medium"]]);
 }
 
 async function sectionSongs(): Promise<void> {
@@ -1124,10 +1125,7 @@ async function sectionBackground(): Promise<void> {
     const origin = (await L.page.evaluate("location.origin")) as string;
     phone = await fakePhone(`${origin.replace("http", "ws")}/ws/mic`, 7);
     const phoneKey = `phone:perf${String(7).padStart(20, "0")}`;
-    await L.page.evaluate(`(async () => { const w = window; w.ugSettings.update({ players: 2, micsConfigured: true });
-      w.ugSettings.updateSlot(0, { name: 'Ann', mic: 'local:Fake Default Audio Input#L', difficulty: 'medium' });
-      w.ugSettings.updateSlot(1, { name: 'Ben', mic: ${JSON.stringify(phoneKey)}, difficulty: 'medium' });
-      await w.ugMics().openAssigned(); })()`);
+    await setSingers(L.page, [["Ann", FAKE_MIC, "medium"], ["Ben", phoneKey, "medium"]]);
     await singAndTime(L, song.id);
     await L.page.evaluate(perfectSingers([0]));
     // Page-side counters: rAF frames, 100 ms timer ticks, phone frames delivered to the scorer.

@@ -190,35 +190,58 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   menu never reloads or minimises. The game runs without an application menu, so Ctrl+F
   (find) and Ctrl+T (new tab) have no Electron default; in a plain browser tab (UI
   development only) Ctrl+T stays the browser's.
-- **Microphones & players** (`screens/mic-setup.ts`): number of players; per player a
-  name (type), microphone and difficulty (each option states its meaning from
-  `Difficulty::tolerance`; the sung pitch is rounded to the nearest semitone first): Easy
+- **Microphones & players** (`screens/mic-setup.ts`): a player is a microphone, there is no
+  other list of players. *Singers* (top): "Ask before each song" (up to four players join,
+  see "Who's singing?") or "Always the same" (the players with *Sings* sing every song).
+  Then Calibrate latency and the mics: phones first (own "Phones" section), then "Inputs on
+  this computer", **one row per device** with a line per used channel: live level and note,
+  *Player* (yes / no; phones are players unless switched off here), *Name* (type; a phone's
+  is the one entered on it), *Difficulty* and, with fixed singers, *Sings* (at most four;
+  the order of choosing gives the gecko). The difficulty's help states its meaning from
+  `Difficulty::tolerance` (the sung pitch is rounded to the nearest semitone first): Easy
   "Up to 2 semitones off still counts" (±2), Medium "Up to 1 semitone off still counts"
-  (±1), Hard "Only the right note counts"; higher or lower, the octave never matters). Inputs: phones first (own "Phones" section, also
-  first when cycling a player's mic), then "Inputs on this computer", **one row per
-  device**: live level and note per used channel, a *Channel* value for stereo inputs
-  (Left / Right / Both; Both = two mics, e.g. a karaoke receiver; stored per device name
-  in `settings.micChannels`; switching to Left/Right moves that device's players to the
-  chosen channel) and *Latency* (applies to every channel of the device). Order: devices
-  in use, likely microphones (name pattern), the rest; "Monitor of …" loopbacks and
-  "Default" / "Communications" aliases wait behind a "Show all inputs (n more)" row
-  unless a player uses them (expanding opens them too). The list scrolls in its own box
-  with a Glowtank scrollbar (`ui/glass-scroll.ts`: no native bar; a slim unlit glass
-  track with a small glowing violet thumb, draggable, the track pages on click; the list
-  fades at an edge where more is hidden) and keeps the whole focused row in view (the
-  first and last rows scroll fully to the edge); the help text
-  and the phone QR sit in the right column, so nothing covers the list. Keyboard: ↑/↓
-  follow the layout (Players, the cards' Name / Microphone / Difficulty rows keeping the
-  player column, Calibrate latency, the inputs), no wrapping; Tab / Shift+Tab switch to
-  the next / previous player from anywhere (same field; from outside the cards the last
-  used field), wrapping; ←/→ only change the focused value (‹ › shown; nothing on a name
-  or Calibrate); typing edits a focused name; Enter starts the calibration (visible
-  inputs only); Esc back. The key hint line shows the keys of the focused control and
-  "Tab Next / previous player". *Identify*: a player's card lights up in the player's
-  colour while its mic hears a voice. On first start the first input that is not a
-  monitor is opened and assigned to player 1. The smoke test walks the screen by keyboard
-  and checks a mocked list of 14 inputs.
-- **Sing** (`screens/sing.ts`), see below. Duets first ask who sings which voice (←/→,
+  (±1), Hard "Only the right note counts"; higher or lower, the octave never matters. Per
+  device: a *Channel* value for stereo inputs (Left / Right / Both; Both = two mics, e.g. a
+  karaoke receiver; stored per device name in `settings.micChannels`; switching to
+  Left/Right moves the device's player to the chosen channel) and *Latency* (applies to
+  every channel of the device). Order: players' devices, likely microphones (name pattern),
+  the rest; "Monitor of …" loopbacks and "Default" / "Communications" aliases wait behind a
+  "Show all inputs (n more)" row unless one is a player (expanding opens them too). The list
+  scrolls in its own box with a Glowtank scrollbar (`ui/glass-scroll.ts`: no native bar; a
+  slim unlit glass track with a small glowing violet thumb, draggable, the track pages on
+  click; the list fades at an edge where more is hidden) and keeps the whole focused row in
+  view (the first and last rows scroll fully to the edge); the help text and the phone QR
+  sit in the right column, so nothing covers the list. Keyboard: ↑/↓ go line by line
+  (keeping the field), no wrapping; Tab / Shift+Tab go field by field, wrapping; ←/→ only
+  change the focused value (‹ › shown; nothing on a name or Calibrate); typing edits a
+  focused name; Enter starts the calibration (visible inputs only); Esc back. The key hint
+  line shows the keys of the focused control. *Identify*: a mic's row lights up while it
+  hears a voice. While no player is set up the game starts on this screen; on the very first
+  start the first input that is not a monitor is opened and becomes a player by itself. The
+  smoke test walks the screen by keyboard and checks a mocked list of 14 inputs.
+- **Who's singing?** (`queue/join-panel.ts`): an overlay on the sing screen before a song,
+  while it loads behind it. Skipped with fixed singers, and when no player is connected (the
+  song then plays unscored). Everyone connected can join: on their phone, with their number
+  (1–9, in the order the players appeared; it never moves to somebody else), ↑/↓ + Space, or
+  a click; the game can also add or take out phones. Geckos go by the order of joining: a
+  new singer gets the first free one, the others keep theirs when someone leaves; a phone
+  that drops out keeps its place. Enter or the button starts the song once somebody joined.
+  Countdown (`queue/countdown.ts`): *full* means four singers, or every connected player
+  joined.
+
+  | | after auto-advance | song picked by hand |
+  | --- | --- | --- |
+  | nobody joined | waits | waits |
+  | some joined | 15 s, again with each join | waits |
+  | full | 5 s (or less, if less was left) | 5 s |
+  | not full any more | 15 s | waits |
+
+  Any key or click except joining and leaving stops a running countdown for good (Enter
+  starts at once instead); Esc then goes back to song select. A queued song leaves the queue
+  when it starts, so going back keeps it. The results card for the next queued song already
+  takes joins (number keys and clicks, which do not cancel its countdown, and phones); the
+  overlay still opens, with those who joined. Nobody can join a song that has started.
+- **Sing** (`screens/sing.ts`), see below. Duets ask who sings which voice (←/→,
   Enter). Space pauses in place (a small "Paused" chip; Space resumes, Esc opens the
   menu). Pause menu: Esc/F10; Resume, Restart, Finish song (results with the scores as
   they stand; highscores are saved), Quit; the menu is the same glass card as results and
@@ -289,7 +312,7 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   native dialog and switches at once; song count or scan progress; Rescan now), *Game* (A/V
   offset, 5 ms steps, Shift for 1 ms; preview volume; even out song volume, with "Measuring
   loudness: 312 of 1,339" in its help (and the song count's) while the server measures; pitch
-  dot on/off, see "Pitch dot"; link to microphones & players, where the number of players is set), *Look & sound* (effects, interface sounds, encouraging lines),
+  dot on/off, see "Pitch dot"; link to microphones & players), *Look & sound* (effects, interface sounds, encouraging lines),
   *Party queue* (song queue on/off, auto-advance, songs per guest), *Advanced* (check for
   updates, preview results, preview sounds). The list scrolls; the focused row's help is shown beside it.
   Changing the folder tells song select to drop its list, search and origin filter.
@@ -474,6 +497,9 @@ for the results screen. Everything else lives in `queue/`:
 - `index.ts`: wiring; pushes the queue settings to the server, reports the sing screen's
   lanes (name, colour, score, mic key) once a second for the phones, and on start puts a
   song left "playing" by a reload back in front of the queue.
+- `join-session.ts`: a song's line-up as the game uses it (opens it on the server, keeps its
+  players current, number keys), shared by `join-panel.ts` ("Who's singing?") and the
+  hand-off; `countdown.ts`: the overlay's countdown rules, without a clock.
 - `queue.css`: styles, using only the theme variables of `styles/base.css`.
 
 ## Settings
@@ -481,8 +507,9 @@ for the results screen. Everything else lives in `queue/`:
 `settings.ts`, persisted through `PUT /api/v1/settings` into `<data-dir>/settings.json`.
 Not localStorage: the UI origin includes the server's port, which the shell picks freely,
 so browser storage would be lost between runs; the server is also where future mic
-configuration lives (players' names/mics/difficulty in `slots`, per-mic offsets and
-calibration results in `mics`). The UI owns the schema (sanitised, defaults filled in, unknown
+configuration lives (`mics`: per mic whether it is a player, name, difficulty, offset and
+calibration result; `singerMode` and `fixedSingers`). Settings of version 1, with four player
+`slots`, are migrated on load. The UI owns the schema (sanitised, defaults filled in, unknown
 keys kept except those of retired settings, `RETIRED_KEYS`, which are dropped on load) and saves
 debounced (400 ms), one PUT at a time with the latest state (the last change wins). Nothing
 is saved until a load succeeded: if the settings cannot be loaded the game runs on
@@ -627,8 +654,9 @@ See `docs/mic-timing.md` for clocks, latency and calibration.
   out or back, the players' devices are opened again at once) and `PhoneHub` (`/ws/host`;
   disconnected phones no player uses are forgotten after 10 minutes, at most 24 are
   kept). Frames are `MicFrame { refCtx, midi, level }`.
-- `sing/players.ts`: `PlayerState` per lane from `settings.slots` (name, mic,
-  difficulty; duet voice chosen on the parts panel).
+- `sing/singers.ts`: who sings when nobody has to be asked. `sing/players.ts`: `PlayerState`
+  per lane from the song's singers (place, name, mic, difficulty; duet voice chosen on the
+  parts panel).
 - `sing/scoring.ts`: `MicPitchSource` maps a mic's frames to song time;
   `PlayerScoring` wraps the `Scorer` of `@ultragecko/game-wasm` (parsing the song's
   `.txt` with the same parser as the server), fills `sung` (decided segments),
@@ -806,6 +834,10 @@ hooks.
   headless Chromium phones (phone viewport), including the song tags in the phone's search
   and queue and in the game's queue list, and the phone's Filter sheet; screenshots in
   `testdata/generated/queue-e2e-shots/`.
+- `pnpm join-e2e` (`shell/e2e/join-e2e.mts`): joining a song in the game (keys, mouse,
+  countdowns, results, queue) and on four headless phones, and fixed singers; screenshots in
+  `testdata/generated/join-e2e-shots/`. The other suites start with one player
+  (`seedPlayer`) and set who sings (`setSingers` in `lib.mts`), so nobody is asked.
 - `pnpm sing-e2e` (`shell/e2e/sing-e2e.mts`): sings a song with a synthesized singer
   through fake microphones (local: Chromium's fake capture device with a stereo WAV; phone:
   a headless Chromium on the phone page through the server relay) and checks scores,

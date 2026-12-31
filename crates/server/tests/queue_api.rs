@@ -714,7 +714,7 @@ async fn lineup_phones_and_the_game_join_a_song() {
 #[tokio::test]
 async fn lineup_of_a_queued_song_is_kept_until_another_song_opens() {
     let f = fixture();
-    let (_, host, guest) = f.apps(RELAXED);
+    let (q, host, guest) = f.apps(RELAXED);
     guest_add(&guest, DEV_A, "Anna", f.id("Song 1")).await;
     guest_add(&guest, DEV_A, "Anna", f.id("Song 2")).await;
     let (_, v) = call("GET", "/api/v1/queue").send(&host).await;
@@ -747,6 +747,13 @@ async fn lineup_of_a_queued_song_is_kept_until_another_song_opens() {
     );
     let (_, v) = call("DELETE", "/api/v1/queue/lineup").send(&host).await;
     assert!(v.get("lineup").is_none());
+    // Another library without the song.
+    let (_, v) = open("Song 3", None).send(&host).await;
+    assert_eq!(v["lineup"]["song"]["title"], "Song 3");
+    q.retain_songs(|id| id != f.id("Song 3"));
+    let (_, v) = call("GET", "/api/v1/queue").send(&host).await;
+    assert!(v.get("lineup").is_none(), "{v}");
+    assert_eq!(titles(&v), ["Song 1", "Song 2"]);
     // The game UI (re)starting ends the song and closes the line-up.
     open("Song 2", Some(two)).send(&host).await;
     let (_, v) = call("DELETE", "/api/v1/queue/playing").send(&host).await;

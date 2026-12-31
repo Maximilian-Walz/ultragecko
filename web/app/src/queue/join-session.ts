@@ -36,8 +36,8 @@ export class JoinSession {
   private sent = "";
   private closed = false;
   private readonly unsubs: (() => void)[];
-  /** Joins and leaves the server has not answered yet. */
-  private waiting = 0;
+  /** Joins (true) and leaves the server has not answered yet, by player. */
+  private readonly wanted = new Map<string, boolean>();
   /** The last join or leave; settles when the server has answered. */
   private pending: Promise<void> = Promise.resolve();
 
@@ -116,19 +116,23 @@ export class JoinSession {
   toggle(p: JoinPlayer | undefined): "joined" | "left" | null {
     const l = this.lineup;
     if (!l || !p) return null;
-    const join = p.place === null;
+    // Pressed again before the answer to the last press: the opposite of that.
+    const join = !(this.wanted.get(p.key) ?? p.place !== null);
     if (join && (!p.connected || l.places.every(Boolean))) return null;
     // Refused after all (a phone took the last place just now): the view shows it.
-    this.waiting++;
-    this.pending = this.client
+    this.wanted.set(p.key, join);
+    const sent = this.client
       .join(l.id, p.key, join)
       .catch(() => {})
-      .finally(() => this.waiting--);
+      .then(() => {
+        if (this.pending === sent) this.wanted.clear();
+      });
+    this.pending = sent;
     return join ? "joined" : "left";
   }
 
   get busy(): boolean {
-    return this.waiting > 0;
+    return this.wanted.size > 0;
   }
 
   /** Resolves once the server has answered every join made here. */
