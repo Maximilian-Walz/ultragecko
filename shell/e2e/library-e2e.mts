@@ -16,8 +16,8 @@
  *     opens the song select.
  *  3. Settings → Library: folder (Enter on it switches to another library at
  *     once; song select follows, queued songs not in the new library are dropped),
- *     Rescan now finds a song added meanwhile. Removed settings are gone; Preview results
- *     and Preview sounds sit in Advanced at the end.
+ *     Rescan now finds a song added meanwhile. Removed settings are gone; Preview results,
+ *     Preview sounds and Preview geckos sit in Advanced at the end.
  *  4. Song select while a scan runs (a generated library of a few thousand songs, so the
  *     scan lasts long enough): list refreshes keep the focused song where it is on screen,
  *     never jump to the first song, never take the focus from the toolbar; once the scan
@@ -212,10 +212,10 @@ async function changeInSettings(): Promise<void> {
     );
     const labels = (r0 ?? []).map((r) => r.label);
     check(!labels.some((l) => ["Atmosphere", "Sync overlay", "Players"].includes(l)), "Atmosphere, Sync overlay and Players are gone", labels);
-    const adv = (r0 ?? []).slice(-3);
+    const adv = (r0 ?? []).slice(-4);
     check(
-      adv[0]?.group === "Advanced" && adv[0].label === "Check for updates" && adv[0].value === "On" && adv[1]?.label === "Preview results" && adv[2]?.label === "Preview sounds",
-      "Advanced at the end: Check for updates (On), Preview results, Preview sounds",
+      adv[0]?.group === "Advanced" && adv[0].label === "Check for updates" && adv[0].value === "On" && adv[1]?.label === "Preview results" && adv[2]?.label === "Preview sounds" && adv[3]?.label === "Preview geckos",
+      "Advanced at the end: Check for updates (On), Preview results, sounds and geckos",
       adv,
     );
     await shot(page, "settings-library");
