@@ -10,6 +10,8 @@ import type {
   LineJson,
   NoteJson,
   Page,
+  ProblemQuery,
+  ProblemsResponse,
   ScanStatus,
   SongDetail,
   SongListQuery,
@@ -31,6 +33,9 @@ export type MediaKind = keyof SongDetail["media"];
 export type OriginCount = ValueCount;
 /** `GET /api/v1/songs` query: every parameter is optional (the server has defaults). */
 export type SongQuery = { [K in keyof SongListQuery]?: NonNullable<SongListQuery[K]> };
+
+/** `GET /api/v1/problems` query. */
+export type ProblemFilter = { [K in keyof ProblemQuery]?: NonNullable<ProblemQuery[K]> };
 
 /** What a cover URL needs: the song id and its cover version (cache-busting). */
 export interface CoverRef {
@@ -144,6 +149,15 @@ export const api = {
   /** Starts a rescan of the library (no-op while one runs). */
   async rescan(): Promise<void> {
     await sendJson("POST", "/api/v1/scan");
+  },
+  problems(query: ProblemFilter): Promise<ProblemsResponse> {
+    const p = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
+    return getJson(`/api/v1/problems?${p}`);
+  },
+  /** Absolute path on this computer of a file `problems` names. */
+  songFile(libraryId: number, path: string): Promise<string> {
+    const p = new URLSearchParams({ library_id: String(libraryId), path });
+    return getJson<{ path: string }>(`/api/v1/library/file?${p}`).then((r) => r.path);
   },
   library(): Promise<LibraryInfo> {
     return getJson("/api/v1/library");

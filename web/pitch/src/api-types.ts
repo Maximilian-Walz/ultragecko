@@ -733,9 +733,15 @@ export type ProblemQuery = {
   /**
    * Which songs to list: `all` (default: errors, warnings, missing media,
    * audio that needs conversion, or duplicates), `errors`, `warnings`,
-   * `missing_media`, `duplicates`, `unplayable`, `needs_conversion`.
+   * `missing_media`, `duplicates`, `unplayable`, `needs_conversion`, or
+   * `same_song`: every file of an artist + title there is more than once
+   * (identical or not), sorted by those.
    */
   filter: string | null;
+  /**
+   * Only songs that can (`true`) or cannot be played.
+   */
+  playable: boolean | null;
   /**
    * Only songs with a diagnostic of this kind (e.g. `missing_end_marker`).
    */
@@ -790,6 +796,10 @@ export type ProblemEntry = {
   library_id: number;
   path: string;
   playable: boolean;
+  /**
+   * The audio exists, but in a format the game cannot decode (MPEG Layer I/II).
+   */
+  needs_conversion: boolean;
   problems: ProblemCounts;
   /**
    * Warnings and errors (info diagnostics are only in the song detail).

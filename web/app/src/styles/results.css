@@ -1,6 +1,7 @@
 /* ---------------------------------------------------------------- results & settings */
 
 .results,
+.library-overview,
 .settings {
   display: flex;
   flex-direction: column;

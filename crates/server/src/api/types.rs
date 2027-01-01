@@ -484,8 +484,12 @@ pub struct NoteJson {
 pub struct ProblemQuery {
     /// Which songs to list: `all` (default: errors, warnings, missing media,
     /// audio that needs conversion, or duplicates), `errors`, `warnings`,
-    /// `missing_media`, `duplicates`, `unplayable`, `needs_conversion`.
+    /// `missing_media`, `duplicates`, `unplayable`, `needs_conversion`, or
+    /// `same_song`: every file of an artist + title there is more than once
+    /// (identical or not), sorted by those.
     pub filter: Option<String>,
+    /// Only songs that can (`true`) or cannot be played.
+    pub playable: Option<bool>,
     /// Only songs with a diagnostic of this kind (e.g. `missing_end_marker`).
     pub kind: Option<String>,
     /// Only songs missing this media kind.
@@ -517,6 +521,8 @@ pub struct ProblemEntry {
     pub library_id: i64,
     pub path: String,
     pub playable: bool,
+    /// The audio exists, but in a format the game cannot decode (MPEG Layer I/II).
+    pub needs_conversion: bool,
     pub problems: ProblemCounts,
     /// Warnings and errors (info diagnostics are only in the song detail).
     pub diagnostics: Vec<DiagnosticJson>,

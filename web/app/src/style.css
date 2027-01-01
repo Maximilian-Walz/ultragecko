@@ -11,6 +11,7 @@
 @import "./styles/settings.css";
 @import "./styles/gecko.css";
 @import "./styles/library-picker.css";
+@import "./styles/library.css";
 @import "./styles/song-select-scores.css";
 @import "./styles/mics.css";
 @import "./styles/motion-and-notice.css";

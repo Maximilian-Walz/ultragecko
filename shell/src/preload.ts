@@ -15,6 +15,7 @@ const syncCheck = process.argv.includes("--ug-sync-check")
 contextBridge.exposeInMainWorld("ultragecko", {
   quit: () => ipcRenderer.send("app:quit"),
   chooseFolder: (): Promise<string | null> => ipcRenderer.invoke("library:choose-folder"),
+  showFile: (path: string) => ipcRenderer.send("library:show-file", path),
   setUpdates: (mode: string) => ipcRenderer.send("update:mode", mode),
   onUpdate: (listener: (state: unknown) => void) => void ipcRenderer.on("update:state", (_event, state: unknown) => listener(state)),
   setSinging: (singing: boolean) => ipcRenderer.send("update:singing", singing),

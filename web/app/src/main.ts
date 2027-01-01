@@ -14,6 +14,7 @@ import { installKeyboard, setInputTarget } from "./input";
 import { mics } from "./mics/manager";
 import { installQueue, queueHandoff, queueParts, queueSingerPrompt, queueSongEnded, queueSongStarted } from "./queue";
 import { GeckoScreen } from "./screens/gecko";
+import { LibraryScreen } from "./screens/library";
 import { LibraryPickerScreen } from "./screens/library-picker";
 import { MicSetupScreen } from "./screens/mic-setup";
 import { ResultsScreen } from "./screens/results";
@@ -69,6 +70,7 @@ class App {
         () => this.show(this.select),
         {
           mics: () => this.micSetup(() => this.settings("mics")),
+          library: () => this.show(new LibraryScreen(() => this.settings("library"))),
           previewResults: () => this.previewResults(),
           previewSounds: () => this.show(new SoundPreviewScreen(() => this.settings("previewSounds"))),
         },

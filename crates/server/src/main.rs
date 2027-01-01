@@ -654,6 +654,7 @@ mod tests {
             ("GET", "/api/v1/library".into()),
             ("PUT", "/api/v1/library".into()),
             ("POST", "/api/v1/library/retry".into()),
+            ("GET", "/api/v1/library/file?library_id=1&path=a.txt".into()),
             ("GET", "/guest/v1/library".into()),
             ("POST", "/api/v1/scan".into()),
             ("GET", "/api/v1/stats".into()),

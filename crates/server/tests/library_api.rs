@@ -572,6 +572,28 @@ async fn problems_stats_and_scan_status() {
         missing_bg["items"][0]["missing_media"][0]["kind"],
         "background"
     );
+    let same = get_json(&t.app, "/api/v1/problems?filter=same_song").await;
+    let same: Vec<(&str, bool)> = same["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["path"].as_str().unwrap(),
+                e["duplicate"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(same.len(), 2, "both copies: {same:?}");
+    assert!(!same[0].1 && same[1].1, "the listed one first: {same:?}");
+    let all = p["total"].as_u64().unwrap();
+    let plays = get_json(&t.app, "/api/v1/problems?playable=true").await;
+    let not = get_json(&t.app, "/api/v1/problems?playable=false").await;
+    assert_eq!(
+        plays["total"].as_u64().unwrap() + not["total"].as_u64().unwrap(),
+        all
+    );
+    assert_eq!(not["items"][0]["playable"], false);
     let r = get(&t.app, "/api/v1/problems?filter=nope").await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
 

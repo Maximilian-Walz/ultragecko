@@ -234,6 +234,10 @@ async function main(): Promise<void> {
     const res = owner ? await dialog.showOpenDialog(owner, opts) : await dialog.showOpenDialog(opts);
     return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
   });
+  // Library overview: a song's file in the file manager (only shown there, never opened).
+  ipcMain.on("library:show-file", (event, file: unknown) => {
+    if (fromUi(event) && typeof file === "string" && path.isAbsolute(file) && existsSync(file)) shell.showItemInFolder(file);
+  });
   // Updates (updates.ts): the game passes its setting on, and when somebody sings.
   ipcMain.on("update:mode", (event, mode: unknown) => {
     if (fromUi(event) && UPDATE_MODES.includes(mode as UpdateMode)) void updates.setMode(mode as UpdateMode);

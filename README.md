@@ -240,6 +240,7 @@ changed songs are picked up in the background on every start.
 | Everywhere | Arrows move, Enter confirms, Esc goes back, F11 toggles fullscreen |
 | Song select | Type to search; F10 settings; Tab sort; Ctrl+R random song; Ctrl+M preview on/off; Ctrl+F filter panel; Ctrl+D duets / no duets; Ctrl+T songs with one tag; Ctrl+O songs from one person's library; Esc clears the search, then the filters; Home/End, PageUp/PageDown |
 | Party queue | Ctrl+A add the focused song; Ctrl+N sing the next queued song; Ctrl+L open the queue list |
+| Library overview (Settings) | ←/→ choose a list (requests, songs that can't be sung, doubles, missing pictures, small faults); Enter show the file; Backspace tick off a request; Ctrl+R rescan |
 | Update note | Ctrl+U restart into the new version, or open the download page (song select, only while the note shows) |
 | Singing | Space pause/resume; Esc pause menu; Enter skip a long intro, break or outro; ←/→ seek 10 s (practice, no highscores); F3 sync overlay |
 | Who's singing? (before a song, and for the next song on the results) | 1–9 join / leave; ↑/↓ and Space too; Enter start the song; any other key stops the countdown; Esc back |

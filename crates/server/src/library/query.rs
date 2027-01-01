@@ -756,9 +756,18 @@ pub fn problems(conn: &Connection, q: &ProblemQuery) -> QResult<ProblemsResponse
         "duplicates" => "NOT s.is_primary",
         "unplayable" => "NOT s.playable",
         "needs_conversion" => "s.needs_conversion",
+        "same_song" => {
+            "(s.artist_key, s.title_key) IN
+             (SELECT artist_key, title_key FROM songs GROUP BY 1, 2 HAVING count(*) > 1)"
+        }
         other => return Err(QueryError::BadRequest(format!("unknown filter {other:?}"))),
     }
     .to_string()];
+    match q.playable {
+        Some(true) => conds.push("s.playable".into()),
+        Some(false) => conds.push("NOT s.playable".into()),
+        None => {}
+    }
     let mut args: Vec<Value> = Vec::new();
     if let Some(kind) = &q.kind {
         conds.push(
@@ -788,9 +797,13 @@ pub fn problems(conn: &Connection, q: &ProblemQuery) -> QResult<ProblemsResponse
     )?;
     args.push(Value::Integer(limit.into()));
     args.push(Value::Integer(offset.into()));
+    let order = match q.filter.as_deref() {
+        Some("same_song") => "s.artist_key, s.title_key, s.is_primary DESC,",
+        _ => "s.playable, s.error_count DESC,",
+    };
     let sql = format!(
         "SELECT {SUMMARY_COLS}, s.is_primary FROM songs s WHERE {where_}
-         ORDER BY s.playable, s.error_count DESC, s.library_id, s.rel_path LIMIT ? OFFSET ?"
+         ORDER BY {order} s.library_id, s.rel_path LIMIT ? OFFSET ?"
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows: Vec<(i64, SongSummary, bool)> = stmt
@@ -810,6 +823,7 @@ pub fn problems(conn: &Connection, q: &ProblemQuery) -> QResult<ProblemsResponse
             library_id: s.library_id,
             path: s.path,
             playable: s.playable,
+            needs_conversion: s.needs_conversion,
             problems: s.problems,
             duplicate: !primary,
         });
@@ -828,6 +842,30 @@ pub fn problems(conn: &Connection, q: &ProblemQuery) -> QResult<ProblemsResponse
         },
         unreadable,
     })
+}
+
+/// Absolute path of a file the index knows (a song's `.txt` or one that could
+/// not be read), for opening its folder on this computer; `None` for any other.
+pub fn file_path(
+    conn: &Connection,
+    library_id: i64,
+    path: &str,
+) -> rusqlite::Result<Option<std::path::PathBuf>> {
+    let root: Option<String> = conn
+        .query_row(
+            "SELECT l.path FROM libraries l WHERE l.id = ?1 AND
+             (EXISTS (SELECT 1 FROM songs s WHERE s.library_id = ?1 AND s.rel_path = ?2)
+              OR EXISTS (SELECT 1 FROM scan_errors e WHERE e.library_id = ?1 AND e.rel_path = ?2))",
+            rusqlite::params![library_id, path],
+            |r| r.get(0),
+        )
+        .optional()?;
+    // Component by component: the index has `/`, Windows wants `\`.
+    Ok(root.map(|r| {
+        let mut p = std::path::PathBuf::from(r);
+        p.extend(path.split('/'));
+        p
+    }))
 }
 
 fn unreadable_files(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<UnreadableFile>> {

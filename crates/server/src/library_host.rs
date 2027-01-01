@@ -31,7 +31,7 @@ use anyhow::Context;
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::State,
+    extract::{Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -624,6 +624,7 @@ pub fn router(host: Arc<LibraryHost>) -> Router {
     Router::new()
         .route("/", get(get_info).put(put_path))
         .route("/retry", post(post_retry))
+        .route("/file", get(get_file))
         .with_state(host)
 }
 
@@ -689,6 +690,39 @@ async fn put_path(State(host): State<Arc<LibraryHost>>, body: Bytes) -> Response
     }
 }
 
+#[derive(Deserialize)]
+struct FileQuery {
+    library_id: i64,
+    path: String,
+}
+
+/// Where a file the library API names is on this computer.
+async fn get_file(State(host): State<Arc<LibraryHost>>, Query(q): Query<FileQuery>) -> Response {
+    let Some(lib) = host.current() else {
+        return crate::api::no_library();
+    };
+    let found = tokio::task::spawn_blocking(move || {
+        lib.with_conn(|c| query::file_path(c, q.library_id, &q.path).map_err(anyhow::Error::from))
+    })
+    .await;
+    match found {
+        Ok(Ok(Some(p))) => {
+            Json(serde_json::json!({ "path": p.display().to_string() })).into_response()
+        }
+        Ok(Ok(None)) => error(StatusCode::NOT_FOUND, "not_found", "no such song file"),
+        Ok(Err(e)) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            format!("{e:#}"),
+        ),
+        Err(e) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            format!("{e}"),
+        ),
+    }
+}
+
 async fn post_retry(State(host): State<Arc<LibraryHost>>) -> Response {
     let h = Arc::clone(&host);
     // The outcome is in the info (status, problem).
@@ -720,6 +754,34 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.join("song.ogg"), b"OggS-audio").unwrap();
+    }
+
+    /// Only files the index knows, and only as the index spells them.
+    #[test]
+    fn a_song_file_is_found_on_this_computer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Songs");
+        song(&root, "Tester - One", "One");
+        fs::write(tmp.path().join("private.txt"), "secret").unwrap();
+        let host = host(&tmp.path().join("data"));
+        host.set_path(&root).unwrap();
+        let lib = host.current().unwrap();
+        wait_scan(&lib);
+        let find = |path: &str| {
+            lib.with_conn(|c| query::file_path(c, 1, path).map_err(anyhow::Error::from))
+                .unwrap()
+        };
+        let txt = find("Tester - One/song.txt").unwrap();
+        assert!(txt.is_absolute() && txt.is_file(), "{}", txt.display());
+        for other in [
+            "../private.txt",
+            "Tester - One/../../private.txt",
+            "",
+            "/etc/passwd",
+            "Tester - One",
+        ] {
+            assert_eq!(find(other), None, "{other}");
+        }
     }
 
     fn host(data: &Path) -> Arc<LibraryHost> {

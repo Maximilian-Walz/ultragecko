@@ -32,7 +32,7 @@ interface Item {
 }
 
 /** Sub-screens opened from the list. */
-export type LinkName = "mics" | "previewResults" | "previewSounds";
+export type LinkName = "mics" | "library" | "previewResults" | "previewSounds";
 
 const libHelp = (text: string) => (v: View) => {
   const parts = [text];
@@ -73,6 +73,13 @@ const LIBRARY_ITEMS: Item[] = [
     action: "rescan",
     help: libHelp("Look for added, changed and removed songs now (this also happens every time the game starts)."),
     value: (_s, v) => (scanning(v.lib) ? "Scanning…" : "Rescan ›"),
+    adjust: () => {},
+  },
+  {
+    label: "Library overview",
+    link: "library",
+    help: "Songs guests asked for, and songs that cannot be sung, are there more than once, or miss a picture (Enter). Nothing is changed there.",
+    value: () => "Open ›",
     adjust: () => {},
   },
 ];

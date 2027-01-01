@@ -1,0 +1,189 @@
+/* ---------------------------------------------------------------- library overview */
+
+.library-overview {
+  justify-content: flex-start;
+  padding-top: 3.2rem;
+}
+
+.library-overview > .screen-head {
+  text-align: center;
+}
+
+.library-state {
+  font-size: 1.3rem;
+  color: var(--text-3);
+}
+
+.library-tabs {
+  display: flex;
+  gap: 0.7rem;
+  width: min(110rem, 94vw);
+  margin: 1.4rem 0 1.2rem;
+}
+
+.library-tab {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 0.7rem 1.1rem;
+  border-radius: 0.7rem;
+  border: 1.5px solid var(--edge);
+  background: linear-gradient(180deg, var(--glass-2), var(--glass));
+  color: var(--text-2);
+  font: 650 1.3rem var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.library-count {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.library-tab.nothing {
+  color: var(--text-3);
+}
+
+.library-tab.focused {
+  border-color: var(--cyan);
+  background: rgba(63, 242, 255, 0.07);
+  box-shadow: var(--tube);
+  color: #e6feff;
+}
+
+.library-body {
+  flex: 1;
+  min-height: 0;
+  width: min(110rem, 94vw);
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 2.6rem;
+}
+
+.library-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0.3rem 0.6rem 1rem 0.3rem;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.library-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2rem;
+  margin-bottom: 0.4rem;
+  padding: 0.55rem 1.1rem;
+  border-radius: 0.7rem;
+  border: 1.5px solid var(--edge);
+  background: linear-gradient(180deg, var(--glass-2), var(--glass));
+  cursor: pointer;
+  /* Long lists: rows out of view are not laid out. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 4.4rem;
+}
+
+.library-row.focused {
+  border-color: var(--cyan);
+  background: rgba(63, 242, 255, 0.07);
+}
+
+.library-row-text {
+  min-width: 0;
+}
+
+.library-row p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-row-title {
+  font-size: 1.4rem;
+  font-weight: 650;
+}
+
+.library-row-meta,
+.library-row-side {
+  font-size: 1.15rem;
+  color: var(--text-3);
+}
+
+.library-row-side {
+  flex: none;
+}
+
+.library-none {
+  padding: 1rem 1.1rem;
+  font-size: 1.4rem;
+  color: var(--text-2);
+}
+
+.library-side {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  font-size: 1.35rem;
+  line-height: 1.45;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.library-side p {
+  margin: 0 0 0.8rem;
+}
+
+.library-side h2 {
+  margin: 1.6rem 0 0.2rem;
+  font-size: 1.8rem;
+  color: var(--text);
+}
+
+.library-about {
+  color: var(--text-3);
+}
+
+.library-reasons {
+  margin: 0.8rem 0;
+  padding-left: 1.4rem;
+}
+
+.library-reasons li {
+  margin-bottom: 0.5rem;
+}
+
+.library-file {
+  font-size: 1.1rem;
+  color: var(--text-3);
+}
+
+.library-action {
+  margin-top: 0.4rem;
+  padding: 0.5rem 1.2rem;
+  border-radius: 0.6rem;
+  border: 1.5px solid var(--edge);
+  background: var(--glass-2);
+  color: var(--text);
+  font: 650 1.25rem var(--font);
+  cursor: pointer;
+}
+
+.library-action:hover {
+  border-color: var(--cyan);
+}
+
+.library-note {
+  min-height: 1.6rem;
+  margin: 0.4rem 0;
+  font-size: 1.2rem;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.library-overview > .key-hint {
+  flex: none;
+}

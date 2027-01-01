@@ -23,6 +23,8 @@ export interface ShellBridge {
   quit(): void;
   /** Opens the native folder dialog; the chosen folder's absolute path, or null if cancelled. */
   chooseFolder?(): Promise<string | null>;
+  /** Shows a file in the file manager. */
+  showFile?(path: string): void;
   /**
    * Settings → Updates, at start and after every change. Unless it is "off" the shell looks
    * for a newer release once per start (shell/src/updates.ts) and answers through onUpdate.

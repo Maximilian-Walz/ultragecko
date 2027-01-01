@@ -200,6 +200,7 @@ them with `duplicate: true`.
 | `GET /api/v1/problems` | Songs with errors, warnings, missing media or duplicates |
 | `GET`, `PUT /api/v1/library` | The song folder in use; switch it (local only) |
 | `POST /api/v1/library/retry` | Try an unavailable song folder again (local only) |
+| `GET /api/v1/library/file` | Where a song's file is on this computer (local only) |
 | `GET`, `PUT /api/v1/settings` | The game UI's settings (local, not part of the library API) |
 | `GET`, `POST /api/v1/highscores` | Highscores (local, not part of the library API) |
 | `/api/v1/queue/…` | The party song queue, host side (see `docs/queue-api.md`) |
@@ -516,7 +517,8 @@ duplicate files that listings hide.
 
 | Parameter | Meaning |
 | --- | --- |
-| `filter` | `all` (default: errors, warnings, missing media, duplicates or audio that needs conversion), `errors`, `warnings`, `missing_media`, `duplicates`, `unplayable`, `needs_conversion` |
+| `filter` | `all` (default: errors, warnings, missing media, duplicates or audio that needs conversion), `errors`, `warnings`, `missing_media`, `duplicates`, `unplayable`, `needs_conversion`, `same_song` (every file of an artist + title there is more than once, identical or not) |
+| `playable` | `true` or `false`: only songs that can or cannot be played |
 | `kind` | Only files with a diagnostic of this kind (e.g. `missing_end_marker`) |
 | `missing` | Only files missing this media kind, or `any` |
 | `limit`, `offset` | Paging, as in `/songs` |
@@ -525,8 +527,8 @@ Response: the `Page` fields (`total`, `offset`, `limit`, `items`) plus
 `unreadable`.
 
 - Items are sorted with unplayable files first, then by number of errors,
-  then by path.
-- Each item is `{id, title, artist, library_id, path, playable, problems,
+  then by path; with `same_song` by artist and title, the listed file first.
+- Each item is `{id, title, artist, library_id, path, playable, needs_conversion, problems,
   diagnostics, missing_media, duplicate}`. Its `diagnostics` hold warnings
   and errors only; `missing_media` entries are `{kind, declared, reason}`.
 - `unreadable` lists files the last scan could not read or index, such as
@@ -563,6 +565,10 @@ active one, queue entries (and the song playing now) whose song id is not in
 the new library are dropped. Switching back to an earlier folder reuses its
 index (and its open instance, if one is still in use). Returns the new
 state.
+
+`GET /api/v1/library/file?library_id=1&path=<path as in /problems>` returns
+`{"path": "<absolute>"}` for a file the index knows (`404` otherwise), so the
+game can show it in the file manager. Local only, like the rest of this section.
 
 `POST /api/v1/library/retry` tries the configured folder again (after an
 external drive was connected) and returns the state; it does not change the

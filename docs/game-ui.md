@@ -56,6 +56,13 @@ electron (shell/)  ──spawn──▶  ultragecko serve --http-port 0 --https-
   `%APPDATA%\ultragecko\electron`, because Electron's default profile folder would be the
   server's data directory itself. The server is spawned with `windowsHide` (no console
   window on Windows).
+- Library overview (`web/app/src/screens/library.ts`, Settings → Library overview): five lists with
+  their counts: the guests' song requests (from the queue) and, from `/api/v1/problems`, songs
+  that cannot be sung (plus unreadable files), songs there more than once (`same_song`), missing
+  pictures and small faults (`playable=true`). `library-problems.ts` puts the reasons in plain
+  words. It changes no song; "Show the file" gets the absolute path from `/api/v1/library/file`
+  and the shell shows it in the file manager (IPC `library:show-file`, `showItemInFolder`; files
+  are never opened). Ctrl+R rescans; the lists reload when a scan ends.
 - Updates. The game passes its setting (Settings → Updates: `auto`, `notify`, `off`) and
   whether the sing screen is open to the shell (`setUpdates`, `setSinging`); the shell answers
   through `onUpdate` with `available`, `downloading` (percent) or `ready`.

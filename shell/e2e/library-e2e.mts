@@ -24,6 +24,9 @@
  *     ends the list is complete and the focus is still on the same song.
  *  5. A real library (`--library DIR`, only read; default: the generated demo library):
  *     opens from library.json, every indexed song is listed.
+ *  5b. The library overview (Settings → Library): a library with one of every problem and a
+ *     guest's request; every list's count and reasons, Enter shows the file (showItemInFolder
+ *     stubbed), a request can be ticked off, and a rescan empties a list whose cause is gone.
  *  6. "Update available" on song select (shell/src/update-check.ts): not shown without an update
  *     (the other sections run without one, so the check stays off), shown for a newer release
  *     given through ULTRAGECKO_TEST_LATEST_VERSION, hidden while Settings → Updates
@@ -412,6 +415,93 @@ async function realLibraryOpens(): Promise<void> {
   }
 }
 
+// --- 5b. the library overview --------------------------------------------------------------
+
+async function overview(): Promise<void> {
+  const lib = path.join(work, "Songs with problems");
+  song(lib, "fine", "Fine", "All Good");
+  song(lib, "silent", "Broken", "No Audio");
+  rmSync(path.join(lib, "silent", "song.mp3"));
+  song(lib, "twice 1", "Double", "Trouble");
+  song(lib, "twice 2", "Double", "Trouble");
+  song(lib, "bare", "Plain", "No Cover");
+  const bare = path.join(lib, "bare", "Plain - No Cover.txt");
+  writeFileSync(bare, `#COVER:cover.jpg\n${readFileSync(bare, "utf8")}`);
+  song(lib, "odd", "Odd", "Zero Note");
+  const odd = path.join(lib, "odd", "Odd - Zero Note.txt");
+  writeFileSync(odd, readFileSync(odd, "utf8").replace(": 20 4 64 la", ": 20 0 64 la\n: 24 0 64 la\n: 28 4 64 la"));
+  const data = path.join(work, "data-overview");
+  mkdirSync(data);
+  writeFileSync(path.join(data, "library.json"), JSON.stringify({ path: lib }));
+  const ask = (id: number, title: string, devices: string[], notes: [string, string][] = []) => ({ id, title, artist: "Wish", added_by: "Ben", devices, notes });
+  writeFileSync(path.join(data, "queue.json"), JSON.stringify({ next_id: 9, requests: [ask(1, "Night Bus", ["a", "b"], [["a", "the live version"]]), ask(2, "Other Song", ["a"])] }));
+  const { app, page } = await launch(data);
+  const counts = `[...document.querySelectorAll('.library-tab')].map(t => t.querySelector('.library-count').textContent).join()`;
+  const titles = `[...document.querySelectorAll('.library-row .library-row-title')].map(e => e.textContent).join('|')`;
+  const side = `document.querySelector('.library-side')?.textContent ?? ''`;
+  const text = async (js: string) => String(await page.evaluate(js));
+  try {
+    await waitFor(page, `${screenName} === 'select' && ${countText} === '5 songs' && ${noSplash}`, 20_000);
+    await app.evaluate(({ shell }) => {
+      (globalThis as { __shown?: string[] }).__shown = [];
+      shell.showItemInFolder = (file: string) => void (globalThis as unknown as { __shown: string[] }).__shown.push(file);
+    });
+    const shown = () => app.evaluate(() => (globalThis as { __shown?: string[] }).__shown);
+    await press(page, "F10");
+    await press(page, "ArrowDown", 3);
+    await press(page, "Enter");
+    const n = await waitFor<string>(page, `(() => { const c = ${counts}; return c && !c.includes('…') ? c : null; })()`, 8000);
+    check(n === "2,1,2,1,1", "overview: requests, can't be sung, more than once, missing pictures, small faults", n);
+    check((await text(titles)) === "Night Bus|Other Song" && /Ben and 1 other guest/.test(await text(side)) && /the live version/.test(await text(side)), "the most wanted request first, with its note", await text(side));
+    await shot(page, "overview-requests");
+    // A list longer than the screen scrolls inside; the hints stay on the screen.
+    const fits = await page.evaluate(`(() => {
+      const list = document.querySelector('.library-rows');
+      const extra = Array.from({ length: 60 }, () => list.children[1].cloneNode(true));
+      list.append(...extra);
+      const box = (q) => document.querySelector(q).getBoundingClientRect();
+      const hint = box('.library-overview > .key-hint'), tabs = box('.library-tabs'), back = box('.back-btn'), h1 = box('.library-overview h1');
+      const r = { scrolls: list.scrollHeight > list.clientHeight, below: innerHeight - hint.bottom, left: tabs.left, right: innerWidth - tabs.right, apart: back.right < h1.left || back.bottom < h1.top };
+      extra.forEach((e) => e.remove());
+      return r;
+    })()`) as { scrolls: boolean; below: number; left: number; right: number; apart: boolean };
+    check(fits.scrolls && fits.below >= 0 && fits.left > 10 && Math.abs(fits.left - fits.right) < 3 && fits.apart, "a long list scrolls inside the screen, which is centred", fits);
+    await press(page, "Backspace");
+    check(!!(await waitFor(page, `${titles} === 'Other Song'`, 4000)), "Backspace ticks a request off");
+    await press(page, "Enter");
+    check((await shown())?.length === 0, "a request has no file to show");
+
+    await press(page, "ArrowRight");
+    check((await text(titles)) === "No Audio" && /audio file “song.mp3” is not in the song's folder/.test(await text(side)), "a song without its audio, and why", await text(side));
+    await shot(page, "overview-broken");
+    await press(page, "Enter");
+    await sleep(400);
+    const file = path.join(lib, "silent", "Broken - No Audio.txt");
+    check(JSON.stringify(await shown()) === JSON.stringify([file]), "Enter shows exactly that file", await shown());
+
+    await press(page, "ArrowRight");
+    await press(page, "ArrowDown");
+    check((await text(titles)) === "Trouble|Trouble" && /identical copy/i.test(await text(side)), "both files of a double song; the second is an identical copy", await text(side));
+    await shot(page, "overview-double");
+    await press(page, "ArrowRight");
+    check((await text(titles)) === "No Cover" && /cover “cover.jpg”/.test(await text(side)), "a missing cover", await text(side));
+    await press(page, "ArrowRight");
+    check((await text(titles)) === "Zero Note" && /and 1 more like this/.test(await text(side)), "a fault that is there twice is one line", await text(side));
+    await shot(page, "overview-faults");
+
+    // The cause is gone: after a rescan the list is empty.
+    copyFileSync(audio, path.join(lib, "silent", "song.mp3"));
+    await press(page, "Control+r");
+    check(!!(await waitFor(page, `${counts} === '1,0,2,1,1'`, 15_000)), "after a rescan the repaired song is gone from the list", await text(counts));
+    await page.click(".library-tab:nth-child(2)");
+    check(/Every song can be sung/.test(await text("document.querySelector('.library-rows').textContent")), "an empty list says so (and a click opens it)");
+    await press(page, "Escape");
+    check((await text(screenName)) === "settings" && (await text("document.querySelector('.settings-row.focused .settings-label').textContent")) === "Library overview", "Esc: back on its row in the settings");
+  } finally {
+    await closeApp(app);
+  }
+}
+
 // --- 6. update note ------------------------------------------------------------------------
 
 /** The visible "Update available" note's text, or null. */
@@ -518,6 +608,7 @@ async function main(): Promise<void> {
     await changeInSettings();
     await scanInProgress();
     await realLibraryOpens();
+    await overview();
     await updateNotes();
   } finally {
     rmSync(work, { recursive: true, force: true });
