@@ -2,7 +2,7 @@
  * Phone microphones: the server's `/ws/host` feed (docs/mic-protocol.md).
  *
  * Phones detect pitch themselves and send frames stamped with their capture time in
- * server ("host") clock ms, in batches about every 50 ms. This side keeps its own NTP
+ * server ("host") clock ms, in batches about every 20 ms. This side keeps its own NTP
  * style clock sync with the server, so a frame's host time converts to this page's
  * performance.now() clock, and from there to the reference clock (the render time of
  * the music audible at that moment; AudioContext.getOutputTimestamp relates the two).

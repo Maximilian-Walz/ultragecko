@@ -1,10 +1,11 @@
 // "Sing this song?": the card under the header, on every tab, while the game lets players
 // join a song. Joining turns the microphone on first if it is off, or was
 // switched off. Whoever queued the song is in already and only says that they are there; in
-// a duet everyone who is in picks their part.
+// a duet everyone who is in picks their part, still while the game asks who sings which.
 import { geckoColor, geckoName } from "@ultragecko/pitch/gecko/avatar.ts";
 import { geckoPicture } from "@ultragecko/pitch/gecko/picture.ts";
-import { artistOf, shownTitle, type Lineup, type QueueView } from "@ultragecko/pitch/queue.ts";
+import type { GeckoAvatar } from "@ultragecko/pitch/gecko/svg.ts";
+import { artistOf, shownTitle, type Lineup, type QueueSong, type QueueView } from "@ultragecko/pitch/queue.ts";
 import { guestGecko, onGeckoChange } from "../identity.ts";
 import { micActive, micStarted, setMicActive, startMic } from "../mic.ts";
 import { guestApi } from "./api.ts";
@@ -32,18 +33,21 @@ function render(v: QueueView | null): void {
   const waiting = !!l?.places[mine]?.waiting;
   const part = l?.places[mine]?.part ?? null;
   // Only rebuilt when something in it changed: a tap must not lose its button.
-  const g = mine >= 0 ? guestGecko() : null;
-  const key = JSON.stringify(l ? [l.id, mine, free, waiting, part, busy, g] : null);
+  // The song is about to start, and the game asks who sings which part.
+  const asked = l ? undefined : v?.now_playing?.parts;
+  const g = mine >= 0 || asked?.mine !== undefined ? guestGecko() : null;
+  const key = JSON.stringify(l ? [l.id, mine, free, waiting, part, busy, g] : asked && g ? [asked, busy, g] : null);
   if (key === shown) return;
   shown = key;
+  if (asked && g) {
+    showCard(v!.now_playing!.song, "Starting", g, "Which part do you sing?", voiceButtons(asked.voices, asked.mine ?? null, (i) => void choosePart(i)));
+    return;
+  }
   card.hidden = !l;
   if (!l) {
     card.replaceChildren();
     return;
   }
-  if (g) card.style.setProperty("--player", geckoColor(g));
-  else card.style.removeProperty("--player");
-  card.classList.toggle("in", !!g);
   const text = waiting
     ? "Your song! You're singing it."
     : g
@@ -56,28 +60,13 @@ function render(v: QueueView | null): void {
     b.addEventListener("click", tap);
     return b;
   };
-  const voices =
-    g && l.voices.length > 1
-      ? h(
-          "div",
-          { class: "join-voices", role: "group", "aria-label": "Your part" },
-          h("span", {}, "Your part:"),
-          l.voices.map((name, i) => {
-            const b = h("button", { type: "button", class: "origin-chip", "aria-pressed": String(part === i), disabled: busy }, name);
-            b.addEventListener("click", () => void act(l, true, i));
-            return b;
-          }),
-        )
-      : null;
-  card.replaceChildren(
+  const voices = g && l.voices.length > 1 ? voiceButtons(l.voices, part, (i) => void act(l, true, i)) : null;
+  showCard(
+    l.song,
+    "Up next",
+    g,
+    text,
     ...[
-      g ? geckoPicture("idle", g, "join-gecko") : null,
-      h(
-        "div",
-        "join-text",
-        h("p", "join-song", h("span", "join-label", "Up next"), " ", h("b", {}, shownTitle(l.song)), l.song.artist ? ` · ${artistOf(l.song)}` : ""),
-        h("p", { class: "join-state", "aria-live": "polite" }, text),
-      ),
       g
         ? h(
             "div",
@@ -90,6 +79,54 @@ function render(v: QueueView | null): void {
       voices,
     ].filter((e) => e !== null),
   );
+}
+
+function showCard(song: QueueSong, label: string, g: GeckoAvatar | null, text: string, ...controls: HTMLElement[]): void {
+  card.hidden = false;
+  if (g) card.style.setProperty("--player", geckoColor(g));
+  else card.style.removeProperty("--player");
+  card.classList.toggle("in", !!g);
+  card.replaceChildren(
+    ...(g ? [geckoPicture("idle", g, "join-gecko")] : []),
+    h(
+      "div",
+      "join-text",
+      h("p", "join-song", h("span", "join-label", label), " ", h("b", {}, shownTitle(song)), song.artist ? ` · ${artistOf(song)}` : ""),
+      h("p", { class: "join-state", "aria-live": "polite" }, text),
+    ),
+    ...controls,
+  );
+}
+
+/** A duet's voices to choose from (`chosen`: 0-based, null: none yet). */
+function voiceButtons(voices: string[], chosen: number | null, choose: (i: number) => void): HTMLElement {
+  return h(
+    "div",
+    { class: "join-voices", role: "group", "aria-label": "Your part" },
+    h("span", {}, "Your part:"),
+    voices.map((name, i) => {
+      const b = h("button", { type: "button", class: "origin-chip", "aria-pressed": String(chosen === i), disabled: busy }, name);
+      b.addEventListener("click", () => choose(i));
+      return b;
+    }),
+  );
+}
+
+async function choosePart(part: number): Promise<void> {
+  if (busy) return;
+  setBusy(true);
+  try {
+    store.set(await guestApi.part(part));
+  } catch (e) {
+    fail(e);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function fail(e: unknown): void {
+  const m = e instanceof Error ? e.message : String(e);
+  toast(m.charAt(0).toUpperCase() + m.slice(1), "error");
 }
 
 function setBusy(b: boolean): void {
@@ -113,8 +150,7 @@ async function act(l: Lineup, join: boolean, part?: number): Promise<void> {
     }
     store.set(await guestApi.join(l.id, join, part));
   } catch (e) {
-    const m = e instanceof Error ? e.message : String(e);
-    toast(m.charAt(0).toUpperCase() + m.slice(1), "error");
+    fail(e);
   } finally {
     setBusy(false);
   }

@@ -67,6 +67,9 @@ pub const MAX_LANES: usize = lineup::PLACES;
 pub const MAX_SEATS: usize = lineup::PLACES;
 /// Switched-off phones the host may report.
 pub const MAX_INACTIVE: usize = 256;
+/// Voices of a duet the host may report, and the longest name of one.
+pub const MAX_VOICES: usize = 9;
+pub const VOICE_MAX_CHARS: usize = 80;
 /// Longest mic key the host may report (lanes and seats).
 pub const MIC_KEY_MAX_LEN: usize = 96;
 
@@ -186,6 +189,37 @@ struct Playing {
     /// Live, not persisted.
     #[serde(skip)]
     lanes: Vec<Lane>,
+    /// The game is asking who sings which part of this duet.
+    #[serde(skip)]
+    parts: Option<Parts>,
+}
+
+/// Who sings which part of a duet, while the game asks for it (after the
+/// line-up closed, before the song starts). Live, not persisted.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Parts {
+    /// The voices' names, in order.
+    pub voices: Vec<String>,
+    pub singers: Vec<PartOf>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PartOf {
+    pub mic_key: String,
+    /// 0-based voice.
+    pub part: u8,
+}
+
+/// [`Parts`] as the viewer may see them.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PartsView {
+    pub voices: Vec<String>,
+    /// The part of the viewing guest's phone, if it sings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mine: Option<u8>,
+    /// For the game UI only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub singers: Option<Vec<PartOf>>,
 }
 
 /// A player lane of the song playing now, as reported by the game UI.
@@ -306,6 +340,9 @@ pub struct PlayingView {
     /// Added by the guest viewing it.
     pub mine: bool,
     pub lanes: Vec<LaneView>,
+    /// Only while the game asks who sings which part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parts: Option<PartsView>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -530,6 +567,17 @@ impl Drop for StreamGuard {
     }
 }
 
+/// Whose microphone a viewer speaks for: the host names it, a guest only
+/// ever means their own phone.
+fn mic_key_of(viewer: &Viewer, mic_key: Option<&str>) -> QResult<String> {
+    match (viewer, mic_key) {
+        (Viewer::Host, Some(k)) => Ok(k.to_string()),
+        (Viewer::Host, None) => Err(QueueError::bad_request("missing mic_key")),
+        (Viewer::Guest(d), _) => Ok(format!("phone:{d}")),
+        (Viewer::Anonymous, _) => Err(QueueError::bad_request("missing device id")),
+    }
+}
+
 impl Queue {
     /// Loads `<data_dir>/queue.json` if present (an unreadable file is set
     /// aside as `queue.json.bad` and the queue starts empty).
@@ -718,6 +766,15 @@ impl Queue {
                     mine: my_mic.is_some() && l.mic_key == my_mic,
                 })
                 .collect(),
+            parts: p.parts.as_ref().map(|t| PartsView {
+                voices: t.voices.clone(),
+                mine: t
+                    .singers
+                    .iter()
+                    .find(|s| my_mic.as_ref() == Some(&s.mic_key))
+                    .map(|s| s.part),
+                singers: matches!(viewer, Viewer::Host).then(|| t.singers.clone()),
+            }),
         });
         let you = device.map(|d| GuestInfo {
             queued: st
@@ -979,8 +1036,7 @@ impl Queue {
     pub fn request(
         &self,
         viewer: &Viewer,
-        title: &str,
-        artist: &str,
+        wish: requests::Wish,
         name: Option<&str>,
     ) -> QResult<()> {
         let Some(d) = viewer.device() else {
@@ -991,17 +1047,20 @@ impl Queue {
             .ok_or_else(|| QueueError::bad_request("a name of 1 to 24 characters is required"))?;
         self.mutate(|st| {
             let id = st.next_id;
-            requests::add(&mut st.requests, id, d, &name, title, artist)?;
+            requests::add(&mut st.requests, id, d, &name, wish)?;
             st.next_id += 1;
             Ok(())
         })
     }
 
-    /// The requests with what identifies their song, see [`requests::same_song`].
+    /// The requests the library can answer, with what identifies their song
+    /// (see [`requests::same_song`]). Not those with a note: it may ask for
+    /// another version than the library has.
     pub fn open_requests(&self) -> Vec<(u64, String, String)> {
         let st = self.state.lock().unwrap();
         st.requests
             .iter()
+            .filter(|r| r.notes.is_empty())
             .map(|r| (r.id, r.title.clone(), r.artist.clone()))
             .collect()
     }
@@ -1117,6 +1176,7 @@ impl Queue {
                         started_at: now_unix(),
                         votes: e.votes,
                         lanes: Vec::new(),
+                        parts: None,
                     }
                 }
                 None => Playing {
@@ -1127,6 +1187,7 @@ impl Queue {
                     started_at: now_unix(),
                     votes: Vec::new(),
                     lanes: Vec::new(),
+                    parts: None,
                 },
             };
             st.playing = Some(playing);
@@ -1192,6 +1253,62 @@ impl Queue {
         drop(st);
         self.revision.send_modify(|r| *r += 1);
         Ok(())
+    }
+
+    /// The game asks who sings which part of the duet it is about to play
+    /// (`None`: it has been decided). Ignored when nothing plays.
+    pub fn set_parts(&self, parts: Option<Parts>) -> QResult<()> {
+        if let Some(p) = &parts {
+            let known = |s: &PartOf| {
+                usize::from(s.part) < p.voices.len() && s.mic_key.len() <= MIC_KEY_MAX_LEN
+            };
+            if p.voices.len() > MAX_VOICES
+                || p.voices.iter().any(|v| v.chars().count() > VOICE_MAX_CHARS)
+                || p.singers.len() > MAX_LANES
+                || !p.singers.iter().all(known)
+            {
+                return Err(QueueError::bad_request("invalid parts"));
+            }
+        }
+        self.change_live(|st| {
+            let Some(p) = st.playing.as_mut() else {
+                return Ok(false);
+            };
+            let changed = p.parts != parts;
+            p.parts = parts;
+            Ok(changed)
+        })
+    }
+
+    /// Changes one singer's part while the game asks for it. The host names
+    /// the microphone; a guest can only change their own phone's.
+    pub fn set_part(&self, viewer: &Viewer, mic_key: Option<&str>, part: u8) -> QResult<()> {
+        let key = mic_key_of(viewer, mic_key)?;
+        self.change_live(|st| {
+            let parts = st.playing.as_mut().and_then(|p| p.parts.as_mut());
+            let closed = || {
+                QueueError::new(
+                    StatusCode::CONFLICT,
+                    "parts_closed",
+                    "the parts can't be changed any more",
+                )
+            };
+            let parts = parts.ok_or_else(closed)?;
+            if usize::from(part) >= parts.voices.len() {
+                return Err(QueueError::bad_request("no such voice"));
+            }
+            let singer = parts.singers.iter_mut().find(|s| s.mic_key == key);
+            let singer = singer.ok_or_else(|| {
+                QueueError::new(
+                    StatusCode::CONFLICT,
+                    "not_a_singer",
+                    "you are not singing this song",
+                )
+            })?;
+            let changed = singer.part != part;
+            singer.part = part;
+            Ok(changed)
+        })
     }
 
     /// The players and their microphones (not persisted). Lets a phone know
@@ -1298,12 +1415,7 @@ impl Queue {
         join: bool,
         part: Option<u8>,
     ) -> QResult<()> {
-        let key = match (viewer, mic_key) {
-            (Viewer::Host, Some(k)) => k.to_string(),
-            (Viewer::Host, None) => return Err(QueueError::bad_request("missing mic_key")),
-            (Viewer::Guest(d), _) => format!("phone:{d}"),
-            (Viewer::Anonymous, _) => return Err(QueueError::bad_request("missing device id")),
-        };
+        let key = mic_key_of(viewer, mic_key)?;
         self.change_live(|st| {
             let l = st.lineup.as_mut().filter(|l| l.id == id).ok_or_else(|| {
                 QueueError::new(
@@ -1313,8 +1425,9 @@ impl Queue {
                 )
             })?;
             if join {
+                l.check_part(part)?;
                 l.join(&key)?;
-                l.confirm(&key, part)?;
+                l.confirm(&key, part);
             } else {
                 l.leave(&key);
             }
@@ -1637,7 +1750,14 @@ mod tests {
     #[test]
     fn requests_are_merged_counted_and_kept() {
         let (tmp, q) = queue();
-        let ask = |by: char, t: &str, a: &str| q.request(&guest(by), t, a, Some("Kip"));
+        let ask = |by: char, title: &str, artist: &str| {
+            let wish = requests::Wish {
+                title,
+                artist,
+                note: "",
+            };
+            q.request(&guest(by), wish, Some("Kip"))
+        };
         ask('a', "Slow Blink", "Mona").unwrap();
         ask('b', " slow  blink! ", "MONA").unwrap();
         ask('b', "Paper Moon", "").unwrap();

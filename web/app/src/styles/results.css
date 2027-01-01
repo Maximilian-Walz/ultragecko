@@ -766,6 +766,12 @@
   gap: 1.2rem;
 }
 
+.results-keys {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+}
+
 .results-board:empty {
   display: none;
 }

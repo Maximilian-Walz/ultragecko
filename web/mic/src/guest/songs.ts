@@ -65,6 +65,8 @@ export class SongsTab {
     });
     document.getElementById("request-song")!.addEventListener("click", () => void requestSong(this.query.trim()));
     store.subscribe(() => this.refreshMarks());
+    // What could not be loaded is, once the game is there again.
+    store.onConnection((c) => c && this.error && this.loadMore());
   }
 
   /** First shown: load the first page (not before, so a mic-only guest costs nothing). */
@@ -178,6 +180,7 @@ export class SongsTab {
   private loadMore(): void {
     if (this.loading || (this.total >= 0 && this.items.length >= this.total)) return;
     if (this.onlyFavorites) {
+      this.error = false;
       const f = this.filters;
       this.items = searchFavorites(this.query).filter(
         (s) => (f.duet === null || s.duet === f.duet) && (!f.keyword || s.keywords.includes(f.keyword)) && (!f.origin || s.origins.includes(f.origin)),
@@ -321,12 +324,13 @@ async function openFavorite(s: GuestSong): Promise<void> {
   }
 }
 
-/** Asks for a song the library does not have (`typed`: what was searched for). */
+/** Asks for a song the library does not have, or for another version of one (`typed`: what was searched for). */
 async function requestSong(typed: string): Promise<void> {
   const name = await askName(false, "Your name is shown next to the songs you ask for.");
   if (!name) return;
   const title = h("input", { id: "request-title", maxlength: 80, autocomplete: "off", placeholder: "Title" });
-  const artist = h("input", { id: "request-artist", maxlength: 80, autocomplete: "off", placeholder: "Artist (if you know)", enterkeyhint: "send" });
+  const artist = h("input", { id: "request-artist", maxlength: 80, autocomplete: "off", placeholder: "Artist (if you know)" });
+  const note = h("input", { id: "request-note", maxlength: 80, autocomplete: "off", placeholder: "Note, e.g. “duet” or “the version from …”", "aria-label": "Note", enterkeyhint: "send" });
   title.value = typed.slice(0, 80);
   const send = h("button", { type: "submit", class: "primary" }, "Request");
   const form = h(
@@ -336,6 +340,7 @@ async function requestSong(typed: string): Promise<void> {
     h("p", "sheet-text", "The host sees it in the game and can add it to the library later."),
     title,
     artist,
+    note,
     send,
     h("button", { type: "button", class: "secondary", "data-close": "" }, "Cancel"),
   );
@@ -347,7 +352,7 @@ async function requestSong(typed: string): Promise<void> {
     }
     send.disabled = true;
     guestApi
-      .requestSong(title.value, artist.value, name)
+      .requestSong(title.value, artist.value, note.value, name)
       .then((v) => {
         store.set(v);
         closeSheet();

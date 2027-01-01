@@ -9,6 +9,7 @@ import { END_TITLES, HIBERNATING } from "../theme/ranks";
 import { sfx } from "../theme/sfx";
 import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
+import { backButton, key } from "../ui/keys";
 import type { Screen } from "./screen";
 
 const LEVELS = ["off", "subtle", "normal"] as const;
@@ -76,7 +77,7 @@ export class SoundPreviewScreen implements Screen {
     this.el = h(
       "div",
       "screen settings sounds",
-      h("header", "screen-head", h("h1", {}, "Preview sounds")),
+      h("header", "screen-head", backButton(), h("h1", {}, "Preview sounds")),
       h(
         "div",
         "settings-body",
@@ -100,7 +101,7 @@ export class SoundPreviewScreen implements Screen {
           h("p", "settings-help", "Always silent while singing and during the latency calibration."),
         ),
       ),
-      h("p", "key-hint", h("kbd", {}, "↑↓"), " Select  ", h("kbd", {}, "Enter"), " Play  ", h("kbd", {}, "←→"), " Sound level  ", h("kbd", {}, "Esc"), " Back"),
+      h("p", "key-hint", ...key("↑↓", "Select"), ...key("Enter", "Play", "confirm"), ...key("←→", "Sound level"), ...key("Esc", "Back", "back")),
     );
   }
 

@@ -2,6 +2,12 @@
 import type { Page } from "@ultragecko/pitch/api-types.ts";
 import type { GuestSong, OriginCount, QueueEntry, QueueView } from "@ultragecko/pitch/queue.ts";
 import { deviceId } from "../identity.ts";
+import { onWake } from "../wake.ts";
+
+/** A live stream that was silent for this long is dead (the server says something every 10 s). */
+const SILENT_MS = 25_000;
+/** Away for longer than this, the stream is opened again at once: it may have died meanwhile. */
+const AWAY_MS = 3000;
 
 export class GuestApiError extends Error {
   readonly status: number;
@@ -89,8 +95,8 @@ export const guestApi = {
     return request("POST", `/queue/${entryId}/vote`);
   },
   /** Asks for a song that is not in the library. */
-  requestSong(title: string, artist: string, name: string): Promise<QueueView> {
-    return request("POST", "/requests", { title, artist, name });
+  requestSong(title: string, artist: string, note: string, name: string): Promise<QueueView> {
+    return request("POST", "/requests", { title, artist, note, name });
   },
   /**
    * Joins the open song with this phone, or leaves it. Joining again says that one who was
@@ -99,19 +105,45 @@ export const guestApi = {
   join(lineupId: number, join: boolean, part?: number): Promise<QueueView> {
     return request("POST", "/lineup", { lineup_id: lineupId, join, part });
   },
+  /** Changes this phone's part (0-based) while the game asks who sings which. */
+  part(part: number): Promise<QueueView> {
+    return request("POST", "/playing/part", { part });
+  },
   /**
    * Live queue updates (Server-Sent Events). The browser reconnects by itself after network
-   * errors but gives up on an HTTP error (e.g. the server restarting); then retry here.
+   * errors, but it gives up on an HTTP error (e.g. the server restarting) and does not notice
+   * a stream that died while the phone slept; then a new one is opened here.
    */
   events(onView: (v: QueueView) => void, onState: (connected: boolean) => void): void {
-    const es = new EventSource(`/guest/v1/queue/events?device=${encodeURIComponent(deviceId())}`);
-    es.addEventListener("queue", (ev) => {
-      onState(true);
-      onView(JSON.parse((ev as MessageEvent<string>).data) as QueueView);
-    });
-    es.onerror = () => {
-      onState(false);
-      if (es.readyState === EventSource.CLOSED) setTimeout(() => guestApi.events(onView, onState), 3000);
+    let es: EventSource | null = null;
+    let heard = 0;
+    let retry = 0;
+    const open = () => {
+      clearTimeout(retry);
+      es?.close();
+      heard = Date.now();
+      const mine = new EventSource(`/guest/v1/queue/events?device=${encodeURIComponent(deviceId())}`);
+      es = mine;
+      mine.addEventListener("alive", () => (heard = Date.now()));
+      mine.addEventListener("queue", (ev) => {
+        heard = Date.now();
+        onState(true);
+        onView(JSON.parse((ev as MessageEvent<string>).data) as QueueView);
+      });
+      mine.onerror = () => {
+        if (es !== mine) return;
+        onState(false);
+        if (mine.readyState === EventSource.CLOSED) retry = window.setTimeout(open, 3000);
+      };
     };
+    open();
+    window.setInterval(() => {
+      if (Date.now() - heard < SILENT_MS) return;
+      onState(false);
+      open();
+    }, 5000);
+    onWake((awayMs) => {
+      if (awayMs > AWAY_MS || es?.readyState !== EventSource.OPEN) open();
+    });
   },
 };

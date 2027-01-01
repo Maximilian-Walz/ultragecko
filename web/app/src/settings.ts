@@ -132,8 +132,6 @@ export interface Settings {
   queueSlots: number;
   effects: EffectsLevel;
   uiSounds: SoundLevel;
-  /** A small encouraging line under every end title on the results screen. */
-  rankSublines: boolean;
   /**
    * Ask GitHub at every start whether a newer release is out (the shell does the request, see
    * shell/src/update-check.ts); song select then shows "Update available".
@@ -158,7 +156,6 @@ export const defaults: Settings = {
   queueSlots: 0,
   effects: "full",
   uiSounds: "subtle",
-  rankSublines: true,
   checkForUpdates: true,
 };
 
@@ -240,13 +237,12 @@ export function sanitize(raw: Record<string, unknown>): Settings {
     queueSlots: Math.round(clamp(num(raw.queueSlots, defaults.queueSlots), 0, QUEUE_SLOTS_LIMIT)),
     effects: oneOf(raw.effects, EFFECTS, defaults.effects),
     uiSounds: oneOf(raw.uiSounds, SOUNDS, defaults.uiSounds),
-    rankSublines: typeof raw.rankSublines === "boolean" ? raw.rankSublines : defaults.rankSublines,
     checkForUpdates: typeof raw.checkForUpdates === "boolean" ? raw.checkForUpdates : defaults.checkForUpdates,
   };
 }
 
 /** Keys of earlier versions that no longer mean anything; dropped from the file on the next save. */
-export const RETIRED_KEYS = ["atmosphere", "showSyncHud", "players", "slots", "micsConfigured", "queueMaxPerGuest"];
+export const RETIRED_KEYS = ["atmosphere", "showSyncHud", "players", "slots", "micsConfigured", "queueMaxPerGuest", "rankSublines"];
 
 /**
  * Version 1 had four player slots, each with a mic, next to the list of mics: the slots in
@@ -353,20 +349,26 @@ class SettingsStore {
   }
 
   /**
-   * Switches a mic on (a player) or off. A new local player gets the first free "Player N"
-   * as its name; one switched off gives its place back.
+   * Switches a mic on (a player) or off. A local player without a name, or with one another
+   * player has by now, gets the first free "Player N"; one switched off gives its place back.
    */
   setPlayer(key: string, label: string, player: boolean): void {
     const m = this.mic(key, label);
-    let name = m.name;
-    if (player && !name.trim() && !isPhoneKey(key)) {
-      const taken = new Set(Object.values(this.current.mics).flatMap((o) => (o.player ? [o.name] : [])));
-      let n = 1;
-      while (taken.has(`Player ${n}`)) n++;
-      name = `Player ${n}`;
+    let { name, gecko } = m;
+    if (player && !isPhoneKey(key)) {
+      const others = Object.entries(this.current.mics).flatMap(([k, o]) => (o.player && k !== key ? [o] : []));
+      const same = others.find((o) => o.name.trim() === name.trim());
+      if (!name.trim() || same) {
+        const taken = new Set(others.map((o) => o.name));
+        let n = 1;
+        while (taken.has(`Player ${n}`)) n++;
+        name = `Player ${n}`;
+        // A copy of the other player's: theirs, not this one's.
+        if (same && JSON.stringify(same.gecko) === JSON.stringify(gecko)) gecko = null;
+      }
     }
     this.update({
-      mics: { ...this.current.mics, [key]: { ...m, label, player, name, place: player ? m.place : null } },
+      mics: { ...this.current.mics, [key]: { ...m, label, player, name, gecko, place: player ? m.place : null } },
     });
   }
 

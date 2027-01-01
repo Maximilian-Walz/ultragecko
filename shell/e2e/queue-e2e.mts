@@ -427,6 +427,7 @@ async function main(): Promise<void> {
     const voteRow = "#queue li.entry:nth-of-type(3) button.vote";
     await anna.page.locator(voteRow).click();
     await waitOrFail(game, `window.ugQueue.view.entries[1]?.song.title === ${JSON.stringify(titleB2)}`, "the voted song moving up", 5000);
+    await waitFor(anna.page, "window.ugGuest.store.view.entries[1]?.voted", 3000);
     const voted = (await anna.page.evaluate("(() => { const v = window.ugGuest.store.view; return { votes: v.entries[1].votes, voted: v.entries[1].voted, left: v.you.votes_left, max: v.you.max }; })()")) as { votes: number; voted: boolean; left: number; max: number };
     check(voted.votes === 1 && voted.voted && voted.left === voted.max - 1, "a vote moves somebody else's song up one place and is spent", voted);
     await sleep(300);
@@ -447,6 +448,7 @@ async function main(): Promise<void> {
     await ben.search("Night Bus To Nowhere");
     await ben.page.click("#request-song");
     await ben.page.fill("#request-artist", "The Commuters");
+    await ben.page.fill("#request-note", "the live version");
     await sleep(300);
     await shot(ben.page, "phone-13-request");
     await ben.page.click("#sheet button[type=submit]");
@@ -457,7 +459,24 @@ async function main(): Promise<void> {
     await game.keyboard.press("Control+L");
     await waitOrFail(game, "!document.querySelector('.queue-manager').hidden && !!document.querySelector('.queue-row.wish')", "the request in the queue list", 3000);
     check(!!(await waitFor(game, "window.ugApp.select.preview.position !== null && window.ugApp.select.preview.playingId === window.ugQueue.view.entries[0].song.id", 6000)), "the focused song's preview plays in the queue list");
+    const wish = await game.evaluate("document.querySelector('.queue-row.wish .queue-row-note')?.textContent");
+    check(wish === "“the live version”" && /the live version/.test((await ben.page.textContent("#requests")) ?? ""), "the request's note shows in the game and on the phone", wish);
     await shot(game, "game-5-queue-requests");
+    // With the mouse: the buttons on a row move it and tick a request off.
+    const order = () => game.evaluate("window.ugQueue.view.entries.map((e) => e.song.title).join('|')") as Promise<string>;
+    const before = await order();
+    await game.hover(".queue-row:nth-child(2)");
+    await shot(game, "game-5b-queue-mouse");
+    await game.click(".queue-row:nth-child(2) .queue-tool[title='Move up']");
+    await waitFor(game, `window.ugQueue.view.entries.map((e) => e.song.title).join('|') !== ${JSON.stringify(before)}`, 3000);
+    const [t0, t1, ...rest] = before.split("|");
+    check((await order()) === [t1, t0, ...rest].join("|"), "a click on ▲ moves a song up", await order());
+    await game.hover(".queue-row:nth-child(1)");
+    await game.click(".queue-row:nth-child(1) .queue-tool[title='Move down']");
+    await waitOrFail(game, `window.ugQueue.view.entries.map((e) => e.song.title).join('|') === ${JSON.stringify(before)}`, "the order as before", 3000);
+    await game.hover(".queue-row.wish");
+    await game.click(".queue-row.wish .queue-tool");
+    check(!!(await waitFor(game, "window.ugQueue.view.requests.length === 0", 3000)), "a click on ✓ ticks the request off");
     await game.keyboard.press("Escape");
     await game.keyboard.press("Escape");
     await ben.search("");

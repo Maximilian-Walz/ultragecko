@@ -226,6 +226,44 @@
   cursor: pointer;
 }
 
+/* The mouse's buttons, on the row it is over; the name and votes make room. */
+.queue-row-tools {
+  display: none;
+  grid-column: -2;
+  gap: 0.3rem;
+}
+
+.queue-row:hover .queue-row-tools {
+  display: flex;
+}
+
+.queue-row:hover .queue-row-tools + .queue-row-by {
+  display: none;
+}
+
+.queue-tool {
+  width: 2.2rem;
+  height: 2.2rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.5rem;
+  background: rgba(7, 3, 16, 0.5);
+  color: var(--text-2);
+  font: 700 1rem var(--font);
+  cursor: pointer;
+}
+
+.queue-tool:hover {
+  border-color: rgba(63, 242, 255, 0.5);
+  color: var(--cyan);
+}
+
+.queue-row-note {
+  color: var(--text-2);
+  font-size: 1.05rem;
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
 .queue-row.focused {
   background: rgba(63, 242, 255, 0.07);
   border-color: var(--cyan);
@@ -528,17 +566,6 @@
   margin-top: 1.4rem;
 }
 
-.join-start {
-  padding: 0.7rem 1.4rem;
-  border: 2px solid var(--cyan);
-  border-radius: 0.7rem;
-  background: rgba(63, 242, 255, 0.08);
-  color: #e6feff;
-  box-shadow: var(--tube);
-  font: 700 1.4rem var(--font);
-  cursor: pointer;
-}
-
 .join-start.disabled {
   border-color: var(--edge);
   color: var(--text-3);
@@ -547,7 +574,6 @@
   cursor: default;
 }
 
-.join-start kbd,
 .join-chip kbd {
   color: inherit;
   background: color-mix(in srgb, currentColor 16%, transparent);

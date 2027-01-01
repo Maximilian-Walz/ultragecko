@@ -37,12 +37,12 @@ linux:
       arch: [x64]
     - target: deb
       arch: [x64]
-  # Hand-hinted sizes from scripts/build-icon.mts, copied to <size>x<size>.png by scripts/dist.mts.
+  # Hand-hinted sizes from scripts/build-icon.mts, copied to <size>x<size>.png by scripts/package-app.mts.
   icon: build-resources/icons
   category: Game;AudioVideo;
   synopsis: Karaoke party game for UltraStar songs, with phones as microphones
   description: >-
-    ultragecko plays your UltraStar song library on the big screen, scores up to four
+    ultragecko plays your UltraStar song library on the big screen, scores up to nine
     singers, and turns guests' phones into microphones and song request remotes.
   maintainer: Maximilian Walz <Maximilian-Walz@users.noreply.github.com>
   vendor: ultragecko

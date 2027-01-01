@@ -30,6 +30,7 @@ import { sfx } from "../theme/sfx";
 import { lineInks, qualityStep, STEP_FILL } from "../sing/overview";
 import { ResultsMusic } from "./results-music";
 import { h } from "../ui/dom";
+import { key } from "../ui/keys";
 import { tagChips } from "../ui/tags";
 import { geckoPicture } from "@ultragecko/pitch/gecko/picture.ts";
 import type { GeckoAvatar, GeckoPose } from "@ultragecko/pitch/gecko/svg.ts";
@@ -187,18 +188,19 @@ export class ResultsScreen implements Screen {
           h(
             "div",
             "results-side",
-            preview ? (preview.bar ?? null) : h("p", "key-hint", h("kbd", {}, "Enter"), " Continue  ", this.musicHint),
+            preview ? (preview.bar ?? null) : h("p", "key-hint results-keys", this.continueButton(), this.musicHint),
           ),
         ),
       ),
     );
-    if (!preview) {
-      this.el.dataset.sfx = "confirm";
-      this.el.addEventListener("click", () => this.onDone());
-    }
     this.saved = this.saveAndLoad();
     this.music = ResultsMusic.available(song, settings.value.previewMuted) ? new ResultsMusic(song) : null;
     this.renderMusicHint();
+  }
+
+  /** Straight on, also while the next song's countdown runs (there, any key only stops it). */
+  private continueButton(): HTMLElement {
+    return h("button", { class: "go-btn", type: "button", tabindex: -1, onmousedown: (e: Event) => e.preventDefault(), onclick: () => this.onDone() }, h("kbd", {}, "Enter"), " Continue");
   }
 
   /** Whether the song can play here at all (it has audio). */
@@ -208,7 +210,7 @@ export class ResultsScreen implements Screen {
 
   private renderMusicHint(): void {
     this.musicHint.replaceChildren(
-      ...(this.hasMusic ? [h("kbd", {}, "Ctrl M"), settings.value.previewMuted ? " Music on" : " Music off"] : []),
+      ...(this.hasMusic ? key("Ctrl M", settings.value.previewMuted ? "Music on" : "Music off", "mute") : []),
     );
   }
 
@@ -260,8 +262,7 @@ export class ResultsScreen implements Screen {
     const sign = h("p", { class: `result-title sign sign-r${rank}`, "data-rank": rank });
     // One span per letter: a broken sign flickers letter by letter.
     [...title].forEach((ch, i) => sign.append(h("span", { class: "ch", style: `--i:${i}` }, ch === " " ? " " : ch)));
-    const sub =
-      settings.value.rankSublines ? subline(rank, `${this.result.song.id}|${p.name}|${total}|${p.slot}`) : null;
+    const sub = subline(rank, `${this.result.song.id}|${p.name}|${total}|${p.slot}`);
     const strip = h("div", "result-strip");
     const byLine = new Map(p.lines.map((r) => [r.line, r]));
     // As on the sing screen's song overview: the player's own colour, brighter and fuller
@@ -292,7 +293,7 @@ export class ResultsScreen implements Screen {
       head,
       score,
       sign,
-      sub ? h("p", "result-subline", sub) : null,
+      h("p", "result-subline", sub),
       h(
         "div",
         "result-rows",

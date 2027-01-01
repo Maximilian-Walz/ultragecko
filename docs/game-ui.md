@@ -1,6 +1,6 @@
 # Game UI (web/app) and desktop shell
 
-Status: first playable slice (no microphones, no scoring), 2026-12-18.
+How the game's own screens and the desktop app around them work.
 
 ## Processes
 
@@ -11,7 +11,7 @@ electron (shell/)  ──spawn──▶  ultragecko serve --http-port 0 --https-
      │  reads "ULTRAGECKO_READY {http_port, https_port, http_url, phone_url, library, data_dir}"
      └─ BrowserWindow ──▶ http://127.0.0.1:<port>/        game UI (web/app build)
                                          /api/v1/…        library, media, settings
-                                         /ws/host         phone mic frames (next step)
+                                         /ws/host         phone mic frames
                                          /debug/mics      mic debug page (web/mic)
 ```
 
@@ -85,6 +85,11 @@ select; settings and "Microphones & players" from song select (toolbar) and sett
 Without a usable song folder the game starts on "Choose your song folder" instead. Screens receive `Action`s from `input.ts`
 (up/down/left/right/confirm/back/menu/…, plus `text` for type-to-search), never key codes.
 A gamepad source only needs to call `dispatch()` with the same actions.
+
+The keyboard comes first, but everything works with the mouse too: a key hint is a button that
+does what its key does (`ui/keys.ts`: `key()`, and `backButton()` / `goButton()` for the visible
+"‹ Back" and "Enter Continue"; they call `dispatch()` and never take the focus). The results
+screen is left only by its button or a key, never by a click anywhere else.
 
 - **Choose your song folder** (`screens/library-picker.ts`): shown at start when
   `GET /api/v1/library` is not `ready`: no folder chosen yet, or the saved folder cannot be
@@ -191,11 +196,11 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   (find) and Ctrl+T (new tab) have no Electron default; in a plain browser tab (UI
   development only) Ctrl+T stays the browser's.
 - **Microphones & players** (`screens/mic-setup.ts`): a player is a microphone, there is no
-  other list of players. Calibrate latency on top, then the mics: phones first (own "Phones"
+  other list of players. Calibrate latency on top, above the table and not scrolling with it, then the mics: phones first (own "Phones"
   section), then "Inputs on this computer", **one row per device** with a line per used
   channel: live level and note, the *Active* switch and, for an active mic, *Name* (type; a
-  phone's is the one entered on it), *Gecko* (Enter opens its look, `screens/gecko.ts`; a
-  phone's is chosen on it), *Difficulty* and the *Always sings* switch. An active
+  phone's is the one entered on it), *Gecko* (Enter, or a click on "Change ›" or on the picture,
+  opens its look, `screens/gecko.ts`; a phone's is chosen on it), *Difficulty* and the *Always sings* switch. An active
   mic is a player: its line is lit in its gecko's colour. Inputs of this computer are inactive until switched
   on, phones active as soon as they connect; a phone has the same switch on its page
   (`docs/queue-api.md`, seats). *Always sings*: in every song without being asked, always in
@@ -210,7 +215,8 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   the exact pitch is compared with it, without rounding, by scorer, bars and dot alike. Per
   device: a *Channel* value for stereo inputs (Left / Right / Both; Both = two mics, e.g. a
   karaoke receiver; stored per device name in `settings.micChannels`; switching to
-  Left/Right moves the device's player to the chosen channel) and, per mic, *Latency* (←/→ 25 ms, with Shift 5 ms; a phone also shows its
+  Left/Right moves the device's player to the chosen channel, and the second mic of Both is a new
+  player with a name and gecko of its own) and, per mic, *Latency* (←/→ 25 ms, with Shift 5 ms; a phone also shows its
   connection, `LinkMeter`). Order: players' devices, likely microphones (name pattern),
   the rest; "Monitor of …" loopbacks and "Default" / "Communications" aliases wait behind a
   "Show all inputs (n more)" row unless one is a player (expanding opens them too). The list
@@ -222,7 +228,7 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   (keeping the field), no wrapping; Tab / Shift+Tab go field by field, wrapping; ←/→ only
   change the focused value (‹ › shown; nothing on a name or Calibrate); typing edits a
   focused name; on a switch ← is off, → on, Enter, Space or a click flips it; Enter starts
-  the calibration (visible inputs only); Esc back. The key hint
+  the calibration (visible inputs only); Esc or "‹ Back" leaves. The key hint
   line shows the keys of the focused control. *Identify*: a mic's row lights up while it
   hears a voice. While no mic is active the game starts on this
   screen. The
@@ -251,7 +257,10 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   takes joins (number keys and clicks, which do not cancel its countdown, and phones); the
   overlay still opens, with those who joined. Nobody can join a song that has started.
 - **Sing** (`screens/sing.ts`), see below. Duets ask who sings which voice (←/→,
-  Enter), starting from what singers chose on their phones, and only if somebody has not chosen. Space pauses in place (a small "Paused" chip; Space resumes, Esc opens the
+  Enter), starting from what singers chose on their phones, and only if somebody has not chosen.
+  While it asks, a singer can also choose on their phone ("Which part do you sing?"); both
+  sides show the change at once (`queueParts` in `queue/index.ts`). A mouse movement while the
+  song plays shows a small "Esc Menu" button at the top. Space pauses in place (a small "Paused" chip; Space resumes, Esc opens the
   menu). Pause menu: Esc/F10; Resume, Restart, Finish song (results with the scores as
   they stand; highscores are saved), Quit; the menu is the same glass card as results and
   settings (neon "Paused" heading, glass rows, the usual cyan focus, key hints). Title
@@ -292,7 +301,8 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   are tied: then nobody) stands sheepishly in the disappointed pose instead (hand behind
   the head; a hibernating player stays asleep, and last place with Neon legend or
   Ultragecko keeps the triumph pose; `lastPlace` / `resultPose` in theme/ranks.ts). Solo: never.
-  End titles and sublines are unchanged by it. Effects off: the final state at once. Enter continues at any time. After
+  End titles and sublines are unchanged by it. Effects off: the final state at once. Enter, Esc
+  or the Continue button goes on at any time; a click elsewhere does nothing. After
   the race and its chord (1.4 s after the reveal) the song plays again quietly
   (`screens/results-music.ts`): a third of the song's (evened-out) volume, fading in from the song's
   highlight and looping a 30 s passage, fading out on leaving; not while the song select
@@ -309,7 +319,7 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   score and date columns; this run's entries are highlighted in place with a "New" tag,
   entries below the top 5 are listed as "Not in the top 5" chips with their rank, and an
   empty board says why (no highscores yet; practice; no mic). With 1–2 players the board
-  sits beside the cards, with 3–4 below them.
+  sits beside the cards, with more below them.
 - **Preview results** / **Preview sounds** (Settings → Advanced;
   `screens/results-preview.ts`, `screens/sound-preview.ts`): the real results screen with
   synthetic players for the focused song; ←/→ (or ‹ ›) step through Hibernating and every
@@ -318,16 +328,15 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   sound list plays each interface sound and each results resolve; ←/→ change the
   Interface sounds level there.
 - **Geckos** (`screens/gecko.ts`): one gecko in every pose, with its colour, pattern, pattern
-  colour, crest and Shuffle. Opened from *Gecko* in the mic setup it is that player's, saved
-  as it changes; "From the name" goes back to the one the name gets. Settings → Advanced →
-  Preview geckos only tries looks out, also what a typed name gets; nothing is saved.
+  colour, crest and Shuffle. Opened from *Gecko* in the mic setup, for players on this computer; saved
+  as it changes. "From the name" goes back to the one the name gets.
 - **Settings** (`screens/settings.ts`), in groups: *Library* (song folder: Enter opens the
   native dialog and switches at once; song count or scan progress; Rescan now), *Game* (A/V
   offset, 5 ms steps, Shift for 1 ms; preview volume; even out song volume, with "Measuring
   loudness: 312 of 1,339" in its help (and the song count's) while the server measures; pitch
-  dot on/off, see "Pitch dot"; link to microphones & players), *Look & sound* (effects, interface sounds, encouraging lines),
-  *Party queue* (song queue on/off, auto-advance, songs per guest), *Advanced* (check for
-  updates, preview results, preview sounds, preview geckos). The list scrolls; the focused row's help is shown beside it.
+  dot on/off, see "Pitch dot"; link to microphones & players), *Look & sound* (effects, interface sounds),
+  *Party queue* (song queue on/off, auto-advance, songs & votes per guest), *Advanced* (check for
+  updates, preview results, preview sounds). The list scrolls; the focused row's help is shown beside it.
   Changing the folder tells song select to drop its list, search and origin filter.
 - **Diagnostics**: F3 on the sing screen toggles the timing / sync overlay (A/V offset,
   clock drift, mic frames, draw cost). It is not a setting: it stays on for the session and
@@ -362,16 +371,14 @@ A blacklight terrarium at night: night violet, neon-tube light, glass. Code in
   player on this computer is `mics[].gecko` in the settings. `MicManager.players()` is the one
   place that decides; everything else gets it from there. The gecko's colour is the player's
   colour everywhere (lanes, cards, results). Two players may have the same: names, and a shape
-  per place (`theme/geckos.ts`: circle, diamond, triangle, square) tell them apart, also without
+  per place (`theme/geckos.ts`: nine of them, circle, diamond, triangle, square, …) tell them apart, also without
   colour; the rows of the song overview are in the order of the lanes.
   `svg.ts` draws them as SVG; `picture.ts` turns each look and pose into an image once, since the
   blurs behind the glow are too slow per frame (the sing screen waits for its singers'). The
   shapes, one file per pose in `art/`, come from the illustrations in `assets/geckos/` with
   `node scripts/draw-geckos.mjs`; listening, singing and streak share one body and frame, so
-  swapping them never moves the figure. The older fixed sprites
-  (`src/assets/geckos/`, `python3 scripts/build-geckos.py`) are only used for the README's
-  picture (`shell/e2e/hero.mts`).
-  The sing screen does not rely on that: it loads and decodes its players' lane sprites
+  swapping them never moves the figure.
+  The sing screen loads and decodes its players' lane pictures
   (`loadGeckos`) alongside the audio and creates the lanes only then, and starts loading
   the results poses at the same time.
 - `glow.ts`: pre-rendered glow sprites (capsules, dots, neon text, image halos): a blur
@@ -384,7 +391,7 @@ A blacklight terrarium at night: night violet, neon-tube light, glass. Code in
   "Now we're singing", "Show-off", "Unreal". End titles by total: < 2010 "Terrarium
   decor", < 4010 "Hatchling", < 5010 "Tail dropper", < 6010 "Night crawler", < 7510 "Wall
   climber", < 8510 "Ceiling walker", < 9010 "Neon legend", else "Ultragecko". Every title
-  gets an encouraging line (setting *Encouraging lines*; tone: positive, at most so
+  gets an encouraging line (tone: positive, at most so
   positive it is almost a hidden insult, never negative), and no two titles share one:
   Terrarium decor "We know you can do it once you start trying." or "The important thing
   is you had fun." (picked by a hash of song, player, score and slot, so stable for a
@@ -502,7 +509,8 @@ for the results screen. Everything else lives in `queue/`:
   added here, open song requests; it sets
   `--queue-card-h` and the `has-queue` class on the select screen so the details column
   stays clear of it) and the queue manager overlay. The manager plays the preview of the
-  focused song (Ctrl+M: on/off) and lists the songs guests asked for (Backspace ticks one off). An input layer on song select
+  focused song (Ctrl+M: on/off) and lists the songs guests asked for, with
+  their notes (Backspace or ✓ ticks one off). A row under the mouse shows ▲ ▼ ✕. An input layer on song select
   (`addInputLayer`, `screens/screen.ts`: layers see a screen's input first and are told
   when it unmounts) lets the queue keys (input actions `queueAdd`/`queueNext`/`queueOpen`
   = Ctrl+A/N/L) and the open overlay see input first; the results hand-off uses one too.

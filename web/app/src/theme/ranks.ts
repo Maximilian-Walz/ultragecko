@@ -94,7 +94,7 @@ export function lastPlace(totals: readonly (number | null)[]): boolean[] {
 }
 
 /**
- * Sublines under the end titles (setting "Encouraging lines"), by rank: 0 Hibernating,
+ * Sublines under the end titles, by rank: 0 Hibernating,
  * 1–8 Terrarium decor … Ultragecko. Tone: positive, at most so positive it is almost a
  * hidden insult; never negative. Several lines for a rank: one is picked per result. No
  * line belongs to two ranks, so different titles never show the same one.

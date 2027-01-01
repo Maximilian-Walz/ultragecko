@@ -6,7 +6,7 @@
  * song time with the engine's playback history (`songMsAtCtx`), never with the display
  * clock (A/V offset) and never by arrival time. The player's mic latency offset is given
  * to the scorer, which subtracts it from every frame. Frames may arrive late and out of
- * order (phones send ~50 ms batches over Wi-Fi); the scorer buffers them and only
+ * order (phones send ~20 ms batches over Wi-Fi); the scorer buffers them and only
  * decides a beat once song time has passed it by `max_lateness_ms`, so arrival order
  * does not change the result.
  */

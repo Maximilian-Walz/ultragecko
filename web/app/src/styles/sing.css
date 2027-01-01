@@ -330,8 +330,32 @@
   opacity: 1;
 }
 
+/* For the mouse, while it moves: opens the pause menu. Where the pause chip then is. */
+.sing-menu-button {
+  position: absolute;
+  top: 0.8rem;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.3rem 0.8rem;
+  border-radius: 0.5rem;
+  background: rgba(9, 4, 22, 0.6);
+  color: rgba(214, 204, 240, 0.85);
+  font-size: 1.05rem;
+  font-weight: 600;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s, visibility 0.2s;
+}
+
+.sing-menu-button.visible {
+  opacity: 1;
+  visibility: visible;
+}
+
 /* Quick pause (Space): a small chip instead of the menu. */
 .pause-chip {
+  pointer-events: auto;
   position: absolute;
   top: 1.1rem;
   left: 50%;
@@ -525,6 +549,19 @@
   display: flex;
   align-items: center;
   gap: 1rem;
+}
+
+.parts-foot {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+  margin-top: 1.4rem;
+  color: var(--text-2);
+  font-size: 1.15rem;
+}
+
+.sing-error {
+  pointer-events: auto;
 }
 
 .parts-panel .key-hint {

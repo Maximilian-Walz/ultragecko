@@ -10,6 +10,7 @@ import { mics } from "../mics/manager";
 import type { SoundName } from "../theme/sfx";
 import { refuse } from "../theme/ui-sounds";
 import { h, hueOf, initials } from "../ui/dom";
+import { key } from "../ui/keys";
 import { tagChips } from "../ui/tags";
 import type { QueueClient } from "./client";
 import { KEYS } from "./keys";
@@ -106,7 +107,7 @@ export class QueueIndicator {
         "queue-card-head",
         h("span", "queue-kicker", "Queue"),
         h("span", "queue-count", [n ? `${n} ${n === 1 ? "song" : "songs"}` : "empty", wishes ? `${wishes} requested` : ""].filter(Boolean).join(" · ")),
-        h("span", "queue-keys", h("kbd", {}, KEYS.add), " Add  ", h("kbd", {}, KEYS.open), " List"),
+        h("span", "queue-keys", ...key(KEYS.add, "Add", "queueAdd"), ...key(KEYS.open, "List", "queueOpen")),
       ),
       next
         ? h(
@@ -132,6 +133,11 @@ export class QueueIndicator {
     );
     this.message.hidden = true;
   }
+}
+
+/** A small button on a row of the list; the row itself does not see the click. */
+function rowTool(sign: string, label: string, run: () => void, sound: SoundName = "move"): HTMLElement {
+  return h("button", { class: "queue-tool", tabindex: -1, title: label, "aria-label": label, "data-sfx": sound, onmousedown: (e: Event) => e.preventDefault(), onclick: (e: Event) => (e.stopPropagation(), run()) }, sign);
 }
 
 /**
@@ -177,18 +183,12 @@ export class QueueManager {
         h(
           "p",
           "key-hint queue-panel-hints",
-          h("kbd", {}, "↑↓"),
-          " Select  ",
-          h("kbd", {}, "Shift ↑↓"),
-          " Move  ",
-          h("kbd", {}, "Enter"),
-          " Sing now  ",
-          h("kbd", {}, "Backspace"),
-          " Remove  ",
-          h("kbd", {}, "Ctrl M"),
-          " Preview on/off  ",
-          h("kbd", {}, "Esc"),
-          " Close",
+          ...key("↑↓", "Select"),
+          ...key("Shift ↑↓", "Move"),
+          ...key("Enter", "Sing now", "confirm"),
+          ...key("Backspace", "Remove", "backspace"),
+          ...key("Ctrl M", "Preview on/off", "mute"),
+          ...key("Esc", "Close", "back"),
         ),
       ),
     );
@@ -268,6 +268,8 @@ export class QueueManager {
           h("p", "queue-row-title", shownTitle(e.song)),
           h("p", "queue-row-meta", artistOf(e.song), tagChips(e.song, "queue-tags")),
         ),
+        // For the mouse, on the row it is over: what Shift ↑↓ and Backspace do.
+        h("span", "queue-row-tools", rowTool("▲", "Move up", () => this.moveBy(i, -1)), rowTool("▼", "Move down", () => this.moveBy(i, 1)), rowTool("✕", "Remove", () => this.removeAt(i), "back")),
         h("span", "queue-row-by", [e.votes ? `▲ ${e.votes}` : "", e.by_host ? "" : e.added_by].filter(Boolean).join("  ")),
       ),
     );
@@ -293,7 +295,14 @@ export class QueueManager {
         "li",
         { class: this.index === at ? "queue-row wish focused" : "queue-row wish", "data-sfx": "focus" },
         h("span", "queue-pos", r.count > 1 ? `${r.count}×` : ""),
-        h("div", "queue-row-text", h("p", "queue-row-title", r.title), r.artist ? h("p", "queue-row-meta", r.artist) : null),
+        h(
+          "div",
+          "queue-row-text",
+          h("p", "queue-row-title", r.title),
+          r.artist ? h("p", "queue-row-meta", r.artist) : null,
+          r.notes.length ? h("p", "queue-row-note", r.notes.map((n) => `“${n}”`).join("  ")) : null,
+        ),
+        h("span", "queue-row-tools", rowTool("✓", "Tick off", () => this.removeAt(at), "back")),
         h("span", "queue-row-by", r.added_by),
       );
       row.addEventListener("click", () => {
@@ -309,6 +318,25 @@ export class QueueManager {
       ...(wishes.length ? [h("li", "queue-wishes", "Requested songs", h("span", {}, "not in the library · Backspace ticks one off")), ...wishes] : []),
     );
     this.list.querySelector(".focused")?.scrollIntoView({ block: "nearest" });
+  }
+
+  /** Moves an entry one place (refused past either end). */
+  private moveBy(i: number, dir: number): void {
+    const e = this.client.entries[i];
+    const to = i + dir;
+    if (!e || to < 0 || to >= this.client.entries.length) return refuse();
+    this.index = to;
+    void this.client.move(e.id, to);
+  }
+
+  /** Removes a row's song, or ticks its request off; false: a row with neither. */
+  private removeAt(i: number): boolean {
+    const entry = this.client.entries[i];
+    const wish = this.requests[i - this.queueRows()];
+    if (entry) void this.client.remove(entry.id);
+    else if (wish) void this.client.requestDone(wish.id).catch(() => {});
+    else refuse(); // the Clear row or an empty queue
+    return !!(entry ?? wish);
   }
 
   private confirm(): void {
@@ -340,12 +368,7 @@ export class QueueManager {
       case "down": {
         const dir = e.action === "up" ? -1 : 1;
         if (e.fine && focused) {
-          // Shift: move the entry (not past either end).
-          const to = this.index + dir;
-          if (to >= 0 && to < entries.length) {
-            this.index = to;
-            void this.client.move(focused.id, to);
-          } else refuse();
+          this.moveBy(this.index, dir); // Shift
         } else if (e.fine) refuse(); // nothing to move (the Clear row, an empty queue)
         else this.index = Math.max(0, Math.min(this.rows() - 1, this.index + dir));
         break;
@@ -357,13 +380,7 @@ export class QueueManager {
         this.index = Math.max(0, this.rows() - 1);
         break;
       case "backspace":
-        {
-          const wish = this.requests[this.index - this.queueRows()];
-          if (focused) void this.client.remove(focused.id);
-          else if (wish) void this.client.requestDone(wish.id).catch(() => {});
-          else refuse(); // the Clear row or an empty queue: nothing to remove
-          this.sound = focused || wish ? "back" : null;
-        }
+        this.sound = this.removeAt(this.index) ? "back" : null;
         break;
       case "mute":
         this.songs.toggleMute();

@@ -10,6 +10,7 @@ import type { InputEvent } from "../input";
 import { chooseFolder, FOLDER_HINT } from "../library";
 import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
+import { key } from "../ui/keys";
 import type { Screen } from "./screen";
 
 interface Choice {
@@ -52,7 +53,7 @@ export class LibraryPickerScreen implements Screen {
         this.problem,
         this.status,
         this.list,
-        h("p", "key-hint", h("kbd", {}, "↑↓"), " Select  ", h("kbd", {}, "Enter"), " OK  ", h("kbd", {}, "Esc"), " Quit"),
+        h("p", "key-hint", ...key("↑↓", "Select"), ...key("Enter", "OK", "confirm"), ...key("Esc", "Quit", "back")),
       ),
     );
   }

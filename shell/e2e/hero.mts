@@ -1,8 +1,8 @@
 /**
  * README hero image and GitHub social preview, rendered from the game's own pieces: the
  * Tilt Neon wordmark with the game's neon glow (web/app/src/styles/wordmark.css
- * .wm-ultra/.wm-gecko), the four singing gecko sprites (web/app/src/assets/geckos, built
- * from assets/geckos), glass note tubes in the player colours, on the night-violet
+ * .wm-ultra/.wm-gecko), four singing geckos as the game draws them (web/pitch/src/gecko),
+ * glass note tubes in the player colours, on the night-violet
  * background.
  *
  *   node shell/e2e/hero.mts        (or: pnpm --dir shell hero)
@@ -17,21 +17,23 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { art as SINGING } from "../../web/pitch/src/gecko/art/singing.ts";
+import { GECKO_COLORS, geckoSvg, type GeckoAvatar } from "../../web/pitch/src/gecko/svg.ts";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const APP = path.join(ROOT, "web/app");
 const font = (pkg: string, file: string) =>
   `data:font/woff2;base64,${readFileSync(path.join(path.dirname(require.resolve(`${pkg}/package.json`, { paths: [APP] })), "files", file)).toString("base64")}`;
-const gecko = (pose: string, g: string) =>
-  `data:image/webp;base64,${readFileSync(path.join(APP, "src/assets/geckos", `${pose}-${g}.webp`)).toString("base64")}`;
+const gecko = (a: GeckoAvatar) => `data:image/svg+xml;base64,${Buffer.from(geckoSvg(SINGING, a)).toString("base64")}`;
 
-const GECKOS = [
-  ["tokay", "#4a86ff"],
-  ["leopard", "#ffe04a"],
-  ["day", "#22d68a"],
-  ["crested", "#ff6b2b"],
-] as const;
+const LOOKS: GeckoAvatar[] = [
+  { color: "blue", pattern: "dots", patternColor: "#ff6a14", crest: false },
+  { color: "yellow", pattern: "leopard", patternColor: "#3a1806", crest: false },
+  { color: "green", pattern: "stripe", patternColor: "#e00a0a", crest: false },
+  { color: "pink", pattern: "bands", patternColor: "#5affc8", crest: true },
+];
+const GECKOS = LOOKS.map((a) => [a, GECKO_COLORS[a.color].line] as const);
 
 function findChromium(): string {
   if (process.env.CHROMIUM) return process.env.CHROMIUM;
@@ -63,9 +65,9 @@ function tubes(color: string, y: number, seed: number, width: number, lit: numbe
 function page(w: number, h: number, layout: "wide" | "card"): string {
   const wide = layout === "wide";
   const size = wide ? 168 : 150;
-  const gh = wide ? 270 : 230;
-  const geckoImg = ([g, c]: readonly [string, string], flip: boolean) =>
-    `<img class="gecko" src="${gecko("singing", g)}" style="height:${gh}px;--c:${c};${flip ? "transform:scaleX(-1);" : ""}">`;
+  const gh = wide ? 245 : 230;
+  const geckoImg = ([g, c]: readonly [GeckoAvatar, string], flip: boolean) =>
+    `<img class="gecko" src="${gecko(g)}" style="height:${gh}px;--c:${c};${flip ? "transform:scaleX(-1);" : ""}">`;
   const rows = wide
     ? GECKOS.map(([, c], i) => tubes(c, 70 + i * 105, i + 1, w, 0)).join("")
     : GECKOS.map(([, c], i) => tubes(c, 60 + i * 140, i + 2, w, 0)).join("");
@@ -98,7 +100,7 @@ function page(w: number, h: number, layout: "wide" | "card"): string {
   .tube.on { border-color: color-mix(in srgb, var(--c) 70%, white); background: color-mix(in srgb, var(--c) 55%, transparent);
     box-shadow: 0 0 10px var(--c), 0 0 26px color-mix(in srgb, var(--c) 45%, transparent); }
   .shade { position: absolute; inset: 0; background: radial-gradient(${w * 0.36}px ${h * 0.42}px at 50% ${wide ? 50 : 40}%, rgba(11, 6, 22, 0.92), rgba(11, 6, 22, 0.35) 75%, transparent); }
-  .stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: ${wide ? 44 : 0}px; }
+  .stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: ${wide ? 36 : 0}px; }
   .side { display: flex; align-items: flex-end; gap: 4px; }
   .centre { display: flex; flex-direction: column; align-items: center; }
   .row { display: flex; gap: 26px; margin-top: 18px; }

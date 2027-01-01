@@ -16,6 +16,7 @@ import type { Singer } from "../sing/players";
 import type { SoundName } from "../theme/sfx";
 import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
+import { key } from "../ui/keys";
 import type { QueueClient } from "./client";
 import { JoinCountdown } from "./countdown";
 import { isJoinKey, JoinSession, placesRow, playerOfKey, type JoinPlayer } from "./join-session";
@@ -78,7 +79,7 @@ export class JoinPanel implements SingerPrompt {
           "join-foot",
           h(
             "button",
-            { class: `join-start${n ? "" : " disabled"}`, tabindex: -1 },
+            { class: `join-start go-btn${n ? "" : " disabled"}`, tabindex: -1 },
             h("kbd", {}, "Enter"),
             " Start song",
           ),
@@ -93,8 +94,7 @@ export class JoinPanel implements SingerPrompt {
           " ",
           h("kbd", {}, "Space"),
           " Join / leave  ",
-          h("kbd", {}, "Esc"),
-          left !== null ? " Stop the countdown" : " Back",
+          ...key("Esc", left !== null ? "Stop the countdown" : "Back", "back"),
         ),
       ),
     );

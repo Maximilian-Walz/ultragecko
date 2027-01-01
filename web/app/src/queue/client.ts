@@ -3,7 +3,7 @@
  * Server-Sent Events plus the host's commands. The server owns the queue (it survives a
  * reload of this UI and a server restart); this keeps the latest view.
  */
-import type { LaneReport, LineupPlayer, QueueConfig, QueueEntry, QueueView, SeatReport } from "@ultragecko/pitch/queue.ts";
+import type { LaneReport, LineupPlayer, PartOf, QueueConfig, QueueEntry, QueueView, SeatReport } from "@ultragecko/pitch/queue.ts";
 
 export class QueueApiError extends Error {
   constructor(
@@ -139,6 +139,16 @@ export class QueueClient {
   }
   lineupPlayers(players: LineupPlayer[]): Promise<void> {
     return this.apply("PUT", "/lineup/players", { players });
+  }
+  /** Asks who sings which part of the duet that is starting; phones can change theirs. */
+  openParts(voices: string[], singers: PartOf[]): Promise<void> {
+    return this.apply("PUT", "/playing/parts", { voices, singers });
+  }
+  setPart(micKey: string, part: number): Promise<void> {
+    return this.apply("POST", "/playing/parts", { mic_key: micKey, part });
+  }
+  closeParts(): Promise<void> {
+    return this.apply("DELETE", "/playing/parts");
   }
   closeLineup(): Promise<void> {
     return this.apply("DELETE", "/lineup");

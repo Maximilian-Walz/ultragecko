@@ -2,6 +2,7 @@
 // successful load, serialised saves where the last change wins, problems reported).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { avatarFromName } from "@ultragecko/pitch/gecko/avatar.ts";
 
 (globalThis as { window?: unknown }).window = globalThis;
 
@@ -113,6 +114,23 @@ test("setPlayer: names new local players, a phone keeps its own name", () => {
   assert.equal(settings.mic("phone:abcdefgh").name, "");
   settings.setPlayer("local:X#L", "X · Left", false);
   assert.equal(settings.mic("local:X#L").name, "Player 1", "the name is kept for next time");
+});
+
+test("setPlayer: never two local players with the same name", () => {
+  const gecko = avatarFromName("somebody");
+  settings.updateMic("local:Y#L", "Y", { name: "Player 2", gecko });
+  settings.updateMic("local:Y#R", "Y", { name: "Mona" });
+  settings.setPlayer("local:X#R", "X · Right", true);
+  settings.updateMic("local:X#R", "X · Right", { name: "Player 2", gecko });
+  settings.setPlayer("local:Y#L", "Y", true);
+  settings.setPlayer("local:Y#R", "Y", true);
+  const names = ["local:X#R", "local:Y#L", "local:Y#R"].map((k) => settings.mic(k).name);
+  assert.equal(new Set(names).size, 3, names.join());
+  assert.equal(names[0], "Player 2", "who is in keeps the name");
+  assert.equal(names[2], "Mona", "a name nobody else has stays");
+  assert.equal(settings.mic("local:Y#L").gecko, null, "nor the same gecko copied");
+  assert.deepEqual(settings.mic("local:X#R").gecko, gecko);
+  for (const k of ["local:X#R", "local:Y#L", "local:Y#R"]) settings.setPlayer(k, k, false);
 });
 
 test("setAlways: the first gecko nobody has, given back when switched off, nine at most", () => {

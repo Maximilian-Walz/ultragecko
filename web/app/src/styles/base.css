@@ -149,3 +149,67 @@ kbd {
   color: var(--text);
   text-shadow: 0 0 0.9rem rgba(157, 107, 255, 0.55);
 }
+
+/* ---------------------------------------------------------------- keys as buttons (ui/keys.ts) */
+
+.key-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: pre;
+  cursor: pointer;
+}
+
+.key-btn:hover,
+.key-btn:hover kbd {
+  color: var(--cyan);
+}
+
+.back-btn {
+  display: inline-block;
+  margin-bottom: 0.5rem;
+  padding: 0.35rem 1rem 0.35rem 0.8rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.6rem;
+  background: rgba(7, 3, 16, 0.5);
+  color: var(--text-2);
+  font: 650 1.2rem var(--font);
+  cursor: pointer;
+}
+
+/* Always in the same corner, also on the screens with a centred title. On Microphones &
+   players the title is on the left: there it stands above it, at the same place. */
+.screen:not(.mics) > .screen-head .back-btn {
+  position: absolute;
+  top: 2.2rem;
+  left: 3rem;
+  margin: 0;
+}
+
+.back-btn:hover {
+  border-color: rgba(63, 242, 255, 0.5);
+  color: var(--cyan);
+}
+
+.go-btn {
+  padding: 0.7rem 1.4rem;
+  border: 2px solid var(--cyan);
+  border-radius: 0.7rem;
+  background: rgba(63, 242, 255, 0.08);
+  color: #e6feff;
+  box-shadow: var(--tube);
+  font: 700 1.4rem var(--font);
+  cursor: pointer;
+}
+
+.go-btn:hover:not(.disabled) {
+  background: rgba(63, 242, 255, 0.18);
+}
+
+.go-btn kbd {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  box-shadow: none;
+}

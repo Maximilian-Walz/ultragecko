@@ -24,7 +24,7 @@
  * (192.168.1.50), so no screenshot shows the machine's real address.
  *
  * Output (1920x1080 unless noted): song-select, mic-setup, settings, sing-2-players,
- * sing-title-card, sing-4-players, results-4-players, phone (three phone tabs side by side),
+ * sing-title-card, sing-9-players, results-4-players, phone (three phone tabs side by side),
  * sing.gif (animated, ~7 s, unless --no-anim).
  */
 import { _electron as electron, chromium, type Browser, type BrowserContext, type ElectronApplication, type Page } from "playwright-core";
@@ -182,6 +182,7 @@ const DEVICES = [
   ["d2", "USB Audio CODEC Analog Stereo"],
   ["d3", "Built-in Audio Analog Stereo"],
   ["d4", "Monitor of Built-in Audio Analog Stereo"],
+  ["d5", "USB Karaoke Receiver Analog Stereo"],
 ];
 const MOCK_DEVICES = `(() => {
   const md = navigator.mediaDevices;
@@ -193,6 +194,8 @@ const MOCK_DEVICES = `(() => {
 })()`;
 const RX = (c: "L" | "R") => `local:${DEVICES[0][1]}#${c}`;
 const USB = (c: "L" | "R") => `local:${DEVICES[1][1]}#${c}`;
+const BUILTIN = (c: "L" | "R") => `local:${DEVICES[2][1]}#${c}`;
+const USB2 = (c: "L" | "R") => `local:${DEVICES[4][1]}#${c}`;
 
 /**
  * The simulated singers: while a song plays, frames of a player's mic carry the pitch of
@@ -477,6 +480,14 @@ async function main(): Promise<void> {
       );
       if (st >= 300) log(`queue add ${s.title} by ${name}: HTTP ${st}`);
     }
+    // A vote and a song request, for the phone's Queue tab.
+    await omar.evaluate(async () => {
+      const post = (url: string, body: unknown) => fetch(`/guest/v1/${url}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Device-Id": localStorage.getItem("ultragecko.deviceId") ?? "omar" }, body: JSON.stringify(body) });
+      const view = (await (await fetch("/guest/v1/queue")).json()) as { entries: { id: number; added_by: string }[] };
+      const e = view.entries.findLast((x) => x.added_by === "Lina");
+      if (e) await post(`queue/${e.id}/vote`, {});
+      await post("requests", { title: "Night Bus to Nowhere", artist: "The Commuters", note: "the live version", name: "Omar" });
+    });
 
     // --- song select: second row, a song with highscores --------------------------------------
     await page.evaluate("window.ugApp.show(window.ugApp.select)");
@@ -510,6 +521,11 @@ async function main(): Promise<void> {
     // --- settings -----------------------------------------------------------------------------
     await page.evaluate("window.ugApp.settings()");
     await sleep(1200);
+    // Not the folder of whoever makes the pictures.
+    await page.evaluate((dir) => {
+      const w = document.createTreeWalker(document.querySelector(".settings")!, NodeFilter.SHOW_TEXT);
+      while (w.nextNode()) if (w.currentNode.textContent!.includes(dir)) w.currentNode.textContent = "/home/party/UltraStar";
+    }, library);
     await shot(page, "settings");
     await page.evaluate("window.ugApp.show(window.ugApp.select)");
     await sleep(500);
@@ -529,7 +545,20 @@ async function main(): Promise<void> {
     if (!flag("no-anim")) await animated(page, path.join(raw, "sing.gif"), 7);
     await quitSong(page);
 
-    // --- four players: title card, singing, results ------------------------------------------
+    // --- nine players ---------------------------------------------------------------------------
+    await setPlayers(page, [
+      ["Nora", RX("L"), "medium", 0.96], ["Kai", RX("R"), "medium", 0.8], ["Lina", linaKey, "easy", 0.66],
+      ["Theo", USB("L"), "medium", 0.5], ["Mika", USB("R"), "hard", 0.85], ["Ada", BUILTIN("L"), "medium", 0.72],
+      ["Jonas", BUILTIN("R"), "easy", 0.6], ["Rosa", USB2("L"), "medium", 0.9], ["Felix", USB2("R"), "medium", 0.4],
+    ]);
+    await page.evaluate(`window.ugApp.sing(${JSON.stringify(picks.sing4.id)})`);
+    await waitFor(page, "window.ugApp.current?.state === 'playing'", 60_000);
+    const first9 = (await page.evaluate("window.ugApp.current.timeline.firstNoteMs")) as number;
+    await waitSongTime(page, await busyTime(page, first9 + 16_000));
+    await shot(page, "sing-9-players");
+    await quitSong(page);
+
+    // --- four players: title card, phone, results ----------------------------------------------
     await setPlayers(page, [["Nora", RX("L"), "medium", 0.96], ["Kai", RX("R"), "medium", 0.8], ["Lina", linaKey, "easy", 0.66], ["Theo", USB("L"), "medium", 0.45]]);
     await page.evaluate(`window.ugApp.sing(${JSON.stringify(picks.sing4.id)})`);
     const anim = await waitFor<boolean>(page, `(() => { const a = document.querySelector('.title-card .title-name')?.getAnimations?.() ?? []; return a.length > 0; })()`, 30_000);
@@ -545,7 +574,6 @@ async function main(): Promise<void> {
     const first4 = (await page.evaluate("window.ugApp.current.timeline.firstNoteMs")) as number;
     const t4 = await busyTime(page, first4 + 16_000);
     await waitSongTime(page, t4);
-    await shot(page, "sing-4-players");
     // Lina's phone while she sings: the three tabs.
     const phoneShots: string[] = [];
     for (const tab of ["mic", "songs", "queue"] as const) {

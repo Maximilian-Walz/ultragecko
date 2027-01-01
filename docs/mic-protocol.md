@@ -119,6 +119,28 @@ Phones send frames continuously, so this only happens when a phone sleeps or
 loses the network. On close, the phone reconnects with backoff (0.5 s
 doubling to 5 s), sends `hello` again and gets a new `mic_id`.
 
+### A phone that slept
+
+A phone in a pocket stops the page, often without telling it. The phone page
+(`web/mic/src/mic.ts`, `wake.ts`) recovers by itself, without a reload:
+
+- **Connection:** when the page is shown again or the network returns, it
+  connects at once instead of waiting for the backoff. An open connection on
+  which nothing was heard for 12 s (6 s right after waking) is replaced: a
+  sleeping phone's socket can look open long after it died. An attempt that
+  does not open within 6 s is given up. After three attempts in a row that
+  never opened it tries every 10 s. These use `Date.now`, because
+  `performance.now` stands still while some phones sleep.
+- **Microphone:** if the track has ended or is muted, the audio context is not
+  running, or no frame came for 3 s, the microphone is opened again, at most
+  every 10 s by itself. Some browsers only allow that in a tap; until it works
+  the page shows "Tap to turn the microphone on again".
+- **Queue and songs:** the event stream has its own check (`alive` events,
+  `docs/queue-api.md`).
+
+If the phone's system has thrown the page away altogether, the browser loads it
+anew, and Start has to be tapped once more.
+
 ## `/ws/host`: host UI and server
 
 Host to server: `ping {id, t0}`. This is the same clock sync as on phones, so

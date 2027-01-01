@@ -12,7 +12,7 @@ import { api } from "./api";
 import { shell } from "./bridge";
 import { installKeyboard, setInputTarget } from "./input";
 import { mics } from "./mics/manager";
-import { installQueue, queueHandoff, queueSingerPrompt, queueSongEnded, queueSongStarted } from "./queue";
+import { installQueue, queueHandoff, queueParts, queueSingerPrompt, queueSongEnded, queueSongStarted } from "./queue";
 import { GeckoScreen } from "./screens/gecko";
 import { LibraryPickerScreen } from "./screens/library-picker";
 import { MicSetupScreen } from "./screens/mic-setup";
@@ -70,7 +70,6 @@ class App {
           mics: () => this.micSetup(() => this.settings("mics")),
           previewResults: () => this.previewResults(),
           previewSounds: () => this.show(new SoundPreviewScreen(() => this.settings("previewSounds"))),
-          previewGeckos: () => this.show(new GeckoScreen(() => this.settings("previewGeckos"))),
         },
         from,
         () => this.select.resetLibrary(),
@@ -118,6 +117,7 @@ class App {
       songId,
       {
         onSingers: start,
+        remoteParts: queueParts,
         onFinished: (result) => {
           queueSongEnded();
           const results = new ResultsScreen(result, () => this.show(this.select));

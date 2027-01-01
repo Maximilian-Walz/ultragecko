@@ -11,7 +11,7 @@
 import type { GameSong, LineResult, ScoreSummary } from "@ultragecko/game-wasm";
 import { loadGeckos } from "@ultragecko/pitch/gecko/picture.ts";
 import type { GeckoAvatar } from "@ultragecko/pitch/gecko/svg.ts";
-import { artistOf, shownTitle, songLine, tagTexts } from "@ultragecko/pitch/queue.ts";
+import { artistOf, shownTitle, songLine, tagTexts, type PartOf } from "@ultragecko/pitch/queue.ts";
 import { api, type SongDetail } from "../api";
 import type { InputEvent } from "../input";
 import { mics } from "../mics/manager";
@@ -32,6 +32,7 @@ import { RingBuffer, summarize } from "../stats";
 import { loadFonts } from "../theme/fonts";
 import { sfx, type SoundName } from "../theme/sfx";
 import { formatTime, h } from "../ui/dom";
+import { goButton, key } from "../ui/keys";
 import type { Screen } from "./screen";
 
 /** No animation frame for this long: the stall watchdog takes over scoring... */
@@ -55,6 +56,8 @@ const TITLE_LEAD_IN_MS = 4_000;
  * long after it: the tail of a sound must never reach a scored note through the mics.
  */
 const MENU_SOUND_CLEAR_MS = 1_500;
+/** How long the button for the pause menu stays after the mouse moved. */
+const MENU_BUTTON_MS = 2_500;
 /** F3: the timing / sync diagnostics overlay (a diagnostic, not a setting: for this session only). */
 let syncHudShown = false;
 
@@ -104,7 +107,15 @@ export interface SingerPrompt {
   dispose(): void;
 }
 
+/** The duet parts as others can change them while the game asks (queue/index.ts `queueParts`). */
+export interface RemoteParts {
+  change(p: PartOf): void;
+  close(): void;
+}
+
 export interface SingCallbacks {
+  /** The game asks who sings which voice; `onChange`: changed on a phone. */
+  remoteParts?(voices: string[], singers: PartOf[], onChange: (p: PartOf) => void): RemoteParts;
   /** The singers are known (after `askSingers`), or the song can not be played after all. */
   onSingers?(): void;
   onFinished(result: SingResult): void;
@@ -171,6 +182,8 @@ export class SingScreen implements Screen {
   private overlay = h("div", "sing-overlay");
   private hud = h("pre", "sync-hud");
   private hint = h("div", "sing-hint");
+  private menuButton = h("p", "sing-menu-button", ...key("Esc", "Menu", "back"));
+  private menuButtonTimer = 0;
   private practiceTag = h("div", "practice-tag", "Practice · highscores off");
   private titleCard: HTMLElement | null = null;
   /** When the current title card first appeared (performance.now()). */
@@ -186,6 +199,7 @@ export class SingScreen implements Screen {
   private partsPanel: HTMLElement | null = null;
   private partsIndex = 0;
   private partsResolve: (() => void) | null = null;
+  private remoteParts: RemoteParts | null = null;
   private raf = 0;
   private lastFrame = 0;
   /** performance.now() of the last animation frame (the stall watchdog compares against it). */
@@ -236,8 +250,16 @@ export class SingScreen implements Screen {
       this.canvas,
       this.overlay,
       this.hint,
+      this.menuButton,
       this.hud,
     );
+    // The mouse has no Esc: moving it shows a button for the menu.
+    this.el.addEventListener("mousemove", () => {
+      if (this.state !== "playing") return;
+      this.menuButton.classList.add("visible");
+      clearTimeout(this.menuButtonTimer);
+      this.menuButtonTimer = window.setTimeout(() => this.menuButton.classList.remove("visible"), MENU_BUTTON_MS);
+    });
   }
 
   mount(): void {
@@ -257,8 +279,10 @@ export class SingScreen implements Screen {
     cancelAnimationFrame(this.raf);
     clearInterval(this.watchdogTimer);
     clearInterval(this.hudTimer);
+    clearTimeout(this.menuButtonTimer);
     this.abort.abort();
     this.closePrompt();
+    this.closeRemoteParts();
     this.resizeObs.disconnect();
     // Drops the decoded song (and ignores a decode still running).
     this.engine.release();
@@ -424,12 +448,13 @@ export class SingScreen implements Screen {
     this.pauseChip = null;
     this.partsPanel?.remove();
     this.partsPanel = null;
+    this.closeRemoteParts();
     let msg = e instanceof Error ? e.message : String(e);
     if (e instanceof Error && (e.name === "EncodingError" || /decode audio/i.test(e.message))) {
       msg = `The audio file “${this.song?.media.audio?.declared ?? ""}” is in a format the player can't decode.`;
     }
     this.showCard(
-      h("div", "sing-error", h("h2", {}, "Can't play this song"), h("p", {}, msg), h("p", "key-hint", h("kbd", {}, "Esc"), " Back")),
+      h("div", "sing-error", h("h2", {}, "Can't play this song"), h("p", {}, msg), h("p", "key-hint", ...key("Esc", "Back", "back"))),
     );
   }
 
@@ -522,7 +547,7 @@ export class SingScreen implements Screen {
 
   /**
    * Duets: who sings which voice, unless everybody chose on their phone. What they chose is
-   * filled in, the others fill up the voices; ←/→ changes, Enter starts.
+   * filled in, the others fill up the voices; ←/→ changes, as do the phones, Enter starts.
    */
   private chooseParts(): Promise<void> {
     this.state = "parts";
@@ -532,16 +557,33 @@ export class SingScreen implements Screen {
         this.partsPanel?.remove();
         this.partsPanel = null;
         this.partsResolve = null;
+        this.closeRemoteParts();
         this.renderer?.resize(); // lyric panels depend on the voices in use
         resolve();
       };
+      const singers = this.players.flatMap((p) => (p.micKey ? [{ mic_key: p.micKey, part: p.track }] : []));
+      this.remoteParts =
+        this.cb.remoteParts?.(this.voiceNames(), singers, ({ mic_key, part }) => {
+          const p = this.players.find((x) => x.micKey === mic_key);
+          if (!p || !this.partsPanel || !this.timeline?.tracks[part]) return;
+          p.track = part;
+          this.renderParts();
+        }) ?? null;
       this.renderParts();
     });
   }
 
+  private voiceNames(): string[] {
+    return (this.timeline?.tracks ?? []).map((t, i) => t.name?.trim() || `Voice ${i + 1}`);
+  }
+
+  private closeRemoteParts(): void {
+    this.remoteParts?.close();
+    this.remoteParts = null;
+  }
+
   private renderParts(): void {
-    const tracks = this.timeline?.tracks ?? [];
-    const voiceName = (i: number) => tracks[i]?.name ?? `Voice ${i + 1}`;
+    const voices = this.voiceNames();
     const panel = h(
       "div",
       "parts-panel",
@@ -559,19 +601,15 @@ export class SingScreen implements Screen {
               "span",
               "parts-voice",
               h("button", { class: "arrow", tabindex: -1, onclick: () => this.changePart(i, -1) }, "‹"),
-              h("span", {}, voiceName(p.track)),
+              h("span", {}, voices[p.track]),
               h("button", { class: "arrow", tabindex: -1, onclick: () => this.changePart(i, 1) }, "›"),
             ),
           ),
         ),
       ),
-      h("p", "key-hint", h("kbd", {}, "←→"), " Change part  ", h("kbd", {}, "Enter"), " Start  ", h("kbd", {}, "Esc"), " Back"),
+      h("div", "parts-foot", goButton("Enter", "Start song", "confirm"), h("span", {}, "Phones can change their part, too")),
+      h("p", "key-hint", ...key("↑↓", "Player"), ...key("←→", "Change part"), ...key("Esc", "Back", "back")),
     );
-    panel.addEventListener("dblclick", () => {
-      if (!this.partsResolve) return;
-      sfx.play("confirm");
-      this.partsResolve();
-    });
     const wrap = h("div", "pause-menu", panel);
     this.partsPanel?.replaceWith(wrap);
     if (!this.partsPanel) this.overlay.append(wrap);
@@ -584,6 +622,7 @@ export class SingScreen implements Screen {
     if (!p) return;
     p.track = (p.track + dir + n) % n;
     this.partsIndex = i;
+    if (p.micKey) this.remoteParts?.change({ mic_key: p.micKey, part: p.track });
     this.renderParts();
   }
 
@@ -780,7 +819,7 @@ export class SingScreen implements Screen {
     const offer = this.skipOffer();
     this.hintShown = offer?.kind ?? null;
     this.hint.replaceChildren();
-    if (offer) this.hint.append(h("kbd", {}, "Enter"), ` Skip ${offer.kind}`);
+    if (offer) this.hint.append(key("Enter", `Skip ${offer.kind}`, "confirm")[0]);
     this.hint.classList.toggle("visible", !!offer);
   }
 
@@ -860,6 +899,7 @@ export class SingScreen implements Screen {
 
   /** Pauses playback; `menu`: open the pause menu, else only show the small paused chip. */
   private pause(menu: boolean): void {
+    this.menuButton.classList.remove("visible");
     if (this.state === "playing") {
       this.engine.pause();
       this.state = "paused";
@@ -874,7 +914,7 @@ export class SingScreen implements Screen {
           "pause-chip",
           h("span", "pause-chip-icon"),
           h("strong", {}, "Paused"),
-          h("span", "pause-chip-keys", h("kbd", {}, "Space"), " Resume  ", h("kbd", {}, "Esc"), " Menu"),
+          h("span", "pause-chip-keys", ...key("Space", "Resume", " "), ...key("Esc", "Menu", "back")),
         );
         this.overlay.append(this.pauseChip);
       }
@@ -900,7 +940,7 @@ export class SingScreen implements Screen {
             h("li", { class: "menu-item", "data-i": i, onclick: () => this.choosePause(i) }, label),
           ),
         ),
-        h("p", "key-hint", h("kbd", {}, "↑↓"), " Choose  ", h("kbd", {}, "Enter"), " Select  ", h("kbd", {}, "Esc"), " Resume"),
+        h("p", "key-hint", ...key("↑↓", "Choose"), ...key("Enter", "Select", "confirm"), ...key("Esc", "Resume", "back")),
       ),
     );
     this.overlay.append(this.pauseMenu);

@@ -12,13 +12,18 @@ microphones and song request remotes.
   cover and background, including duets, golden notes, freestyle and rap notes, legacy
   1.x and 2.x-draft files and the usual encoding quirks.
 - **Phones as microphones.** Guests scan a QR code, and their phone becomes a
-  microphone over Wi-Fi. Pitch detection runs on the phone (WebAssembly in the
+  microphone over Wi-Fi, without installing an app. A phone that was locked or lost the
+  Wi-Fi comes back by itself. Pitch detection runs on the phone (WebAssembly in the
   browser), and only pitch frames are sent to the game. USB, analog and wireless
   receiver mics work as well, with each stereo channel usable as a separate mic.
-- **Party queue.** Guests search the library on their phone and queue songs. The game
-  plays them in order, shows who is next, and starts the next song after the results.
-- **Up to 9 players, duets included.** Each player picks a difficulty (or a limit in cents), and duets ask
-  who sings which part. Latency is calibrated per microphone with test tones.
+- **Party queue.** Guests search the library on their phone, queue songs, vote others up and
+  keep favourites. Is a song missing? They request it, with a note such as "the live version".
+  The game shows who is next, asks who sings, and starts the next song after the results.
+- **Up to nine singers at once, duets included.** Join on the phone or at the computer before
+  each song, and choose your part of a duet. Each player has their own difficulty: Easy, Medium,
+  Hard, or an exact limit in cents. Latency is calibrated per microphone with test tones.
+- **Your own gecko.** Every player has one, with its own colour, pattern and crest, chosen on
+  the phone or in the game.
 - **Find your note.** A small dot on each lane's time line shows the pitch you are
   singing right now, also in intros and breaks (a setting, on by default).
 - **Scoring like UltraStar Deluxe.** 10,000 points split into notes, golden notes and
@@ -37,8 +42,8 @@ microphones and song request remotes.
   (encoding, line endings, headers, media names), unplayable media is converted, and
   each song records whose collection it came from. A separate research prototype
   (`tools/sync-analysis`) finds charts that are out of sync with their audio.
-- **Keyboard first.** Every screen works with arrows, Enter and Esc, from the sofa. The
-  mouse works too.
+- **Keyboard first.** Every screen works with arrows, Enter and Esc, from the sofa. The mouse
+  works for menus, queue and singers, too.
 
 ## Screenshots
 
@@ -49,8 +54,8 @@ generated covers.
 | --- | --- |
 | ![Song select](docs/screenshots/song-select.png) | ![Two players singing](docs/screenshots/sing-2-players.png) |
 | **Song select**: cover grid, song details with highscores, the party queue | **Singing**: glass-tube notes fill with each singer's light |
-| ![Four players singing](docs/screenshots/sing-4-players.png) | ![Results](docs/screenshots/results-4-players.png) |
-| **Four players** in a 2×2 grid | **Results**: score race, end titles, highscores, next song in the queue |
+| ![Nine players singing](docs/screenshots/sing-9-players.png) | ![Results](docs/screenshots/results-4-players.png) |
+| **Nine players** at once | **Results**: score race, end titles, highscores, next song in the queue |
 | ![Title card](docs/screenshots/sing-title-card.png) | ![Microphones and players](docs/screenshots/mic-setup.png) |
 | **Title card**: the song title strikes on like a neon sign | **Microphones & players**: local inputs, phones, levels, latency |
 | ![Phone page](docs/screenshots/phone.png) | ![Settings](docs/screenshots/settings.png) |
@@ -62,9 +67,10 @@ generated covers.
 
 ultragecko is early and under active development.
 
-- It works on **Linux**, which is where it is developed and played.
-- **Windows** is a target, and there is an installer, but it has not been tested yet.
-- Phones as microphones have been tested on **Android** (Chrome) only.
+- It is played on **Linux** and **Windows**, at real karaoke parties with up to ten people.
+  Development happens on Linux.
+- Phones as microphones work on **Android** (tried with Chrome and Firefox). iPhones have not
+  been tried yet.
 - Planned: a hosted song library and offline sync between ultragecko instances.
 
 ## Install
@@ -143,7 +149,7 @@ downloaded or installed by the game. To update, download the new version and
 
 Settings, highscores and the song index are kept.
 
-How the check works: at every start the game asks GitHub's public API for this
+How the check works: at every start the installed game asks GitHub's public API for this
 repository's list of releases (`https://api.github.com/repos/Maximilian-Walz/ultragecko/releases`),
 a plain request without an account, cookies or anything that identifies you, your computer
 or your songs (the User-Agent is just `ultragecko-update-check`). GitHub sees your IP address,
@@ -228,9 +234,10 @@ changed songs are picked up in the background on every start.
 | Update available | Ctrl+U open the releases page (song select, only while the note shows) |
 | Singing | Space pause/resume; Esc pause menu; Enter skip a long intro, break or outro; ←/→ seek 10 s (practice, no highscores); F3 sync overlay |
 | Who's singing? (before a song, and for the next song on the results) | 1–9 join / leave; ↑/↓ and Space too; Enter start the song; any other key stops the countdown; Esc back |
-| Microphones & players | ←/→ change a value; Tab next field; type to rename; Enter calibrate latency |
+| Microphones & players | ↑/↓ choose a player; Tab next field; ←/→ change a value (Shift: smaller latency steps); Enter or Space flip a switch; Enter on the gecko changes it, on **Calibrate latency** starts that; type to rename |
 
-Plain letters always type. Commands use named keys or Ctrl+letter.
+Plain letters always type. Commands use named keys or Ctrl+letter. With the mouse, click the
+key hints at the bottom of a screen: they do what the key does.
 
 ## How it works
 
@@ -332,10 +339,11 @@ autoplay needs a click there.
 - Fonts (bundled through [Fontsource](https://fontsource.org/), SIL Open Font License 1.1):
   [Tilt Neon](https://github.com/googlefonts/Tilt-Fonts) (The Tilt Project Authors),
   [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next)
-  (The Atkinson Hyperlegible Next Project Authors),
-  [Big Shoulders Display](https://fonts.google.com/specimen/Big+Shoulders+Display).
-- Gecko artwork: generated with ChatGPT image generation, then cut out and prepared for
-  the game by `scripts/build-geckos.py`.
+  (The Atkinson Hyperlegible Next Project Authors).
+  [Big Shoulders Display](https://fonts.google.com/specimen/Big+Shoulders+Display) (same
+  licence) is only used to draw the demo library's covers.
+- Gecko artwork: generated with ChatGPT image generation. The geckos in the
+  game are vector drawings made from it by `scripts/draw-geckos.mjs`.
 
 ## Licence
 

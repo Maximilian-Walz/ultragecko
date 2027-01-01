@@ -8,11 +8,11 @@
  * queued song (song select and results), Ctrl+L opens the queue list.
  */
 import { exposeForAutomation } from "@ultragecko/pitch/automation.ts";
-import { shownTitle, type LaneReport, type QueueConfig, type QueueEntry, type SeatReport } from "@ultragecko/pitch/queue.ts";
+import { shownTitle, type LaneReport, type PartOf, type QueueConfig, type QueueEntry, type SeatReport } from "@ultragecko/pitch/queue.ts";
 import type { SongSummary } from "../api";
 import type { InputEvent } from "../input";
 import { addInputLayer, type Screen } from "../screens/screen";
-import { SingScreen, type SingerPrompt } from "../screens/sing";
+import { SingScreen, type RemoteParts, type SingerPrompt } from "../screens/sing";
 import { mics } from "../mics/manager";
 import { settings } from "../settings";
 import { knownSingers } from "../sing/singers";
@@ -206,6 +206,45 @@ export function queueSongStarted(songId: string, entryId?: number): void {
     // Its guest took it out of the queue while the singers were joining.
     .catch((e: unknown) => (e instanceof QueueApiError && e.status === 404 && entryId !== undefined ? queue.playing(songId) : Promise.reject(e)))
     .catch((e: unknown) => console.error("queue", e));
+}
+
+/**
+ * While the game asks who sings which part of a duet, phones can change theirs too:
+ * `onChange` has every part a phone changed.
+ */
+export function queueParts(voices: string[], singers: PartOf[], onChange: (p: PartOf) => void): RemoteParts {
+  const failed = (e: unknown) => console.error("queue parts", e);
+  const known = new Map(singers.map((s) => [s.mic_key, s.part]));
+  let closed = !installed;
+  let unsub = () => {};
+  if (!closed) {
+    void queue
+      .openParts(voices.map((v) => v.slice(0, 40)), singers)
+      .then(() => {
+        if (closed) return;
+        unsub = queue.subscribe((v) => {
+          for (const s of v.now_playing?.parts?.singers ?? []) {
+            if (known.get(s.mic_key) === s.part) continue;
+            known.set(s.mic_key, s.part);
+            onChange(s);
+          }
+        });
+      })
+      .catch(failed);
+  }
+  return {
+    change(s) {
+      if (closed) return;
+      known.set(s.mic_key, s.part);
+      void queue.setPart(s.mic_key, s.part).catch(failed);
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      unsub();
+      void queue.closeParts().catch(failed);
+    },
+  };
 }
 
 /** The song ended: finished, finished early or quit (sent after the start, see above). */

@@ -41,9 +41,7 @@ export class Handoff {
   ) {
     this.counting = autoAdvance;
     this.remaining = settings.value.queueCountdownS;
-    // Clicks here must not reach the results screen (a click there continues to song select).
     this.el.addEventListener("click", (e) => {
-      e.stopPropagation();
       const t = e.target as HTMLElement;
       const key = t.closest<HTMLElement>(".join-chip")?.dataset.key;
       if (t.closest(".handoff-go")) this.go(false);

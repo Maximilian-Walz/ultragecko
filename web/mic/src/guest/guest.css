@@ -1012,6 +1012,13 @@ button.icon.vote.voted {
   gap: 0.75rem;
   padding: 0.6rem 0.9rem;
 }
+.request-note {
+  display: block;
+  color: var(--text-2);
+  font-size: 0.95rem;
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
 .request .entry-by {
   flex: none;
   max-width: 45%;

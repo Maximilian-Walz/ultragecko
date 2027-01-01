@@ -673,6 +673,12 @@
   flex: 1;
 }
 
+/* Above the head, as wide as the list's rows. */
+.mics-table .mic-action {
+  flex: none;
+  margin: 0 1.3rem 1.2rem 0.4rem;
+}
+
 .mics-columns,
 .mic-row.mic-line {
   display: grid;
@@ -832,4 +838,25 @@
 
 .mic-link[data-quality="poor"] {
   color: #ff8ba0;
+}
+
+/* A gecko of this computer's player can be changed here: it says so. */
+.gecko-edit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+}
+
+.gecko-edit small {
+  color: var(--cyan);
+  font-size: 0.95rem;
+}
+
+.mic-look.editable {
+  cursor: pointer;
+}
+
+.mic-look.editable:hover {
+  filter: brightness(1.25);
 }

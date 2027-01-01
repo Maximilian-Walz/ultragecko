@@ -29,7 +29,6 @@ What is still slow, with recommendations below:
 
 - Songs now start from their first ~20 s while the rest decodes ("Quick song start"); a
   song whose `#START` lies far into the file still decodes up to there first.
-- When the window is minimised or hidden, scoring and the end of the song stall.
 - Memory levels off over an evening: 40 songs in a row add 58 MiB to the renderer, most
   of it in the first 10 songs (see "Memory over 40 songs"). The 20–30 MiB per song seen
   earlier came from the test harness, not the game.
@@ -90,7 +89,7 @@ numbers are noisy)
   seq p50 of "list page (120, year)": 7.53 and 7.05 ms before (two series), 2.25 ms after;
   by artist 2.8 ms in all three. 104 year pages (both directions, with filters and search)
   are byte-identical between the two builds.
-- **Gecko sprites at start-up.** Song select shows no gecko; the 28 sprites (2.4 MB) were
+- **Gecko sprites at start-up.** (Since 0.4.0 the geckos are SVG and no sprites are loaded.) Song select shows no gecko; the 28 sprites (2.4 MB) were
   requested at `main()`, before the covers. They now load once the first grid is up and
   the page is idle; the sing screen decodes its lanes' sprites before it draws them.
   Sprites requested before the covers in view were loaded: 28 before, 0 in two of three
@@ -443,6 +442,7 @@ The game plays a song for 20 s in each window state.
   that is not shown, so `requestAnimationFrame` nearly stops. Scoring runs in the frame
   loop. While minimised or hidden it falls behind, then catches up from buffered pitch
   frames when the window comes back. The test's scores show this (382 → 382 → 681).
+  Fixed since, see recommendation 2.
 - **Video.** It stays in sync (drift under 40 ms).
 - **No flag helps.** No Chromium or Electron flag changes this, because frames are
   withheld by the compositor.
@@ -495,7 +495,7 @@ loudness measurement ("Loudness measurement" below) added 2.3 MiB to the strippe
    small body) waited for the client's delayed ACK, which takes about 40 ms. This caused
    the 42 ms p95 on covers and the 50 ms from WebSocket upgrade to the phone's `welcome`.
 4. **Song start waited for a full decode.** Fixed, see "Quick song start".
-5. **Frame-loop work stalls in the background.** See recommendation 2.
+5. **Frame-loop work stalls in the background.** Fixed since, see recommendation 2.
 
 ## Fixes applied
 
@@ -504,7 +504,7 @@ loudness measurement ("Loudness measurement" below) added 2.3 MiB to the strippe
 **Server: `crates/server/src/api/thumbs.rs`, new.**
 
 - `GET /api/v1/songs/{id}/cover?w=N`, and the guest equivalent
-  `/api/v1/queue/songs/{id}/cover?w=N`, serve the cover scaled so its short side is N.
+  `/guest/v1/songs/{id}/cover?w=N`, serve the cover scaled so its short side is N.
 - N is snapped up to 128, 256, 384, 512, 768 or 1024.
 - Covers already that small are served as they are (432 of 1,361 here).
 - Thumbnails are written to `<data dir>/cache/covers/`. The cache key covers the source
@@ -726,7 +726,7 @@ trade-off that needs a decision.
      renderer between parties.
    - Cost: test time only, about 2.5 h of playback at normal speed.
    - Suggested: run it once before release.
-4. **Make thumbnails after the scan.**
+4. **Make thumbnails after the scan.** *Done:* a background pass after each scan.
    - Problem: the first visit to covers never seen before pays 15–36 ms (p50–p95) per cover on
      the server.
    - Fix: a low-priority background pass after a scan that makes the 256 px size for
@@ -734,14 +734,15 @@ trade-off that needs a decision.
    - Cost: about 4 s of one core per 1,000 covers, and the cache is written even for
      songs nobody scrolls to.
    - Suggested: do it, at low priority.
-5. **Cap concurrent thumbnail generation, or trim the allocator.**
+5. **Cap concurrent thumbnail generation, or trim the allocator.** *Partly done:* the
+   background passes end with `malloc_trim`; there is no cap.
    - Problem: making thumbnails on up to 6 blocking threads leaves the server at
      49–58 MiB RSS instead of about 23.
    - Fix: a semaphore of 2 around `thumbs::make`, or `malloc_trim` after a burst.
    - Cost: a cold first screen gets slower with the semaphore.
    - Suggested: leave it unless the server's memory matters (for example on a small
      device).
-6. **Let browsers keep thumbnails.**
+6. **Let browsers keep thumbnails.** *Done* as suggested.
    - Problem: thumbnails are served with `no-cache` like every media file, so going
      back to a screen re-requests them. Their URL changes only when the cover changes.
    - Fix: send `Cache-Control: private, max-age=86400` for `?w=` responses.
@@ -756,7 +757,8 @@ trade-off that needs a decision.
    - Fix: `metadata` cut this by about 25% with the same start time in a trial.
    - Gain: minor.
    - Suggested: optional.
-8. **Make the list query use its index.**
+8. **Make the list query use its index.** *Done:* `s.is_primary = 1`, and one query fills a
+   whole page's values.
    - Problem: `list_songs` (`crates/server/src/library/query.rs:124`) filters on
      `s.is_primary` rather than `s.is_primary = 1`, so SQLite does not use the
      `(is_primary, artist_key, title_key)` index and sorts in a temp B-tree. Each of the
@@ -764,7 +766,7 @@ trade-off that needs a decision.
    - Measured: the query itself takes under 1 ms either way; a page is 3–5 ms end to
      end.
    - Suggested: optional. It is only worth doing with a larger change to the list query.
-9. **Strip the release binary.**
+9. **Strip the release binary.** *Done* in packaging only (`[profile.dist]`).
    - Problem: the release binary carries 4 MiB of symbols.
    - Fix: `strip = "symbols"` in the release profile.
    - Cost: backtraces lose symbol names.
@@ -772,8 +774,7 @@ trade-off that needs a decision.
 
 Looked at and not worth changing:
 
-- **Sprites.** The 1.7 MB of lossless WebP sprites are loaded from local disk, and gzip
-  cannot shrink them.
+- **Sprites.** Gone since 0.4.0: the geckos are drawn as SVG.
 - **JS bundle and parse time.** About 1 ms to compile.
 - **Server start.** 15 ms.
 - **Phone relay CPU and latency.** Under 0.5 ms.

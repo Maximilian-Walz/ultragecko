@@ -43,7 +43,7 @@ the release workflow fails if they do not or if the tag is not `v` + that versio
 
 1. On `main`, with everything committed and the full local checks green (README:
    Development; at least `cargo test --workspace`, `pnpm typecheck`, `pnpm test`, `pnpm e2e`,
-   `pnpm library-e2e`, `pnpm queue-e2e`):
+   `pnpm library-e2e`, `pnpm queue-e2e`, `pnpm join-e2e`, `pnpm party-e2e`):
 
    ```sh
    pnpm bump 0.2.0
@@ -156,12 +156,13 @@ an AppArmor profile (`kernel.apparmor_restrict_unprivileged_userns=1`):
   after telling the user (a security trade-off for the owner to decide), or Flatpak instead
   of AppImage.
 
-## Untested: Windows
+## Windows: what is tested
 
 The workflow's Windows job passes: `cargo test --workspace`, `pnpm wasm`, the typecheck, the
 unit tests, the web builds and `node scripts/*.mts` under Git Bash, and electron-builder
-produces the NSIS installer. The installer and the app have never been run on Windows; points
-to check on the first Windows machine:
+produces the NSIS installer. The installer and the game have been
+used on Windows at a karaoke party (0.4.0, phones as microphones). Nobody has gone through
+these points one by one yet:
 
 - the NSIS installer: per-user install, shortcuts, icon (`assets/icon.ico` has 16–256 px),
   uninstall keeping `%APPDATA%\ultragecko`;
@@ -201,8 +202,7 @@ publisher", More info → Run anyway; README explains it); the Linux packages ar
   signs a SLSA provenance statement for every file with GitHub's Sigstore instance; users
   check a download with `gh attestation verify <file> --repo Maximilian-Walz/ultragecko`. It
   is free for public repositories and needs GitHub Enterprise Cloud for private ones, so it
-  is left off while the repository is private. To enable it after the repository is public:
-  uncomment the step and the `id-token: write` and `attestations: write` permissions of the
+  was left off while the repository was private. To enable it: uncomment the step and the `id-token: write` and `attestations: write` permissions of the
   `release` job, and document the verify command in the README.
 - **Debian repository.** A signed APT repository (so `apt upgrade` updates the game) is
   more work than a `.deb` download; not planned.

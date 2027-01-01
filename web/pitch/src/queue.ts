@@ -61,6 +61,8 @@ export interface SongRequest {
   added_by: string;
   /** How many guests asked for it. */
   count: number;
+  /** What they added ("duet", "the version from …"), each text once. */
+  notes: string[];
   /** The guest viewing it did. */
   mine: boolean;
 }
@@ -87,6 +89,24 @@ export interface NowPlaying {
   started_at: number;
   mine: boolean;
   lanes: QueueLane[];
+  /** Only while the game asks who sings which part of a duet. */
+  parts?: DuetParts;
+}
+
+/** Who sings which part, asked after the line-up closed and before the song starts. */
+export interface DuetParts {
+  /** The voices' names, in order. */
+  voices: string[];
+  /** The viewing phone's voice (0-based); absent when it does not sing. */
+  mine?: number;
+  /** For the game UI only. */
+  singers?: PartOf[];
+}
+
+export interface PartOf {
+  mic_key: string;
+  /** 0-based voice. */
+  part: number;
 }
 
 /** `GET …/queue` and every `queue` event of `…/queue/events`. */

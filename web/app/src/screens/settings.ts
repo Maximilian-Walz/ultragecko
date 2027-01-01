@@ -5,6 +5,7 @@ import { chooseFolder, FOLDER_HINT, scanning, shortPath, songsText } from "../li
 import { AV_OFFSET_LIMIT_MS, QUEUE_COUNTDOWNS_S, QUEUE_SLOTS_LIMIT, settings, type Settings } from "../settings";
 import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
+import { backButton, key } from "../ui/keys";
 import type { Screen } from "./screen";
 
 /** What a row shows besides the settings: the song library's state. */
@@ -31,7 +32,7 @@ interface Item {
 }
 
 /** Sub-screens opened from the list. */
-export type LinkName = "mics" | "previewResults" | "previewSounds" | "previewGeckos";
+export type LinkName = "mics" | "previewResults" | "previewSounds";
 
 const libHelp = (text: string) => (v: View) => {
   const parts = [text];
@@ -79,7 +80,7 @@ const LIBRARY_ITEMS: Item[] = [
 const MICS_ITEM: Item = {
   label: "Microphones & players",
   link: "mics",
-  help: "Choose which microphones are active, who always sings, and each player's name, difficulty and latency (Enter).",
+  help: "Choose which microphones are active, who always sings, and each player's name, gecko, difficulty and latency (Enter).",
   value: (s) => {
     const n = Object.values(s.mics).filter((m) => m.player).length;
     return `${n || "None"} active ›`;
@@ -109,7 +110,7 @@ const QUEUE_ITEMS: Item[] = [
     adjust: (dir) => settings.update({ queueCountdownS: cycle(QUEUE_COUNTDOWNS_S, settings.value.queueCountdownS, dir) }),
   },
   {
-    label: "Songs per guest",
+    label: "Songs & votes per guest",
     help: "How many songs one guest may have waiting in the queue at a time, and how many votes they have to move other songs up (a vote comes back once its song was sung). Auto: about 12 songs shared out between the phones that are here, 1 to 5 each.",
     value: (s) => (s.queueSlots ? String(s.queueSlots) : "Auto"),
     adjust: (dir) => settings.update({ queueSlots: Math.max(0, Math.min(QUEUE_SLOTS_LIMIT, settings.value.queueSlots + dir)) }),
@@ -135,15 +136,9 @@ const LOOK_ITEMS: Item[] = [
     value: (s) => SOUND_LABEL[s.uiSounds],
     adjust: (dir) => settings.update({ uiSounds: cycle(["off", "subtle", "normal"] as const, settings.value.uiSounds, dir) }),
   },
-  {
-    label: "Encouraging lines",
-    help: "A small line under every end title on the results screen (the three lowest pick one of several).",
-    value: (s) => (s.rankSublines ? "On" : "Off"),
-    adjust: () => settings.update({ rankSublines: !settings.value.rankSublines }),
-  },
 ];
 
-/** Previews for trying out the end titles, sounds and geckos, and the update check. */
+/** Previews for trying out the end titles and sounds, and the update check. */
 const ADVANCED_ITEMS: Item[] = [
   {
     group: "Advanced",
@@ -163,13 +158,6 @@ const ADVANCED_ITEMS: Item[] = [
     label: "Preview sounds",
     link: "previewSounds",
     help: "Every interface sound by name, including the results count-up and closing chord for each end title.",
-    value: () => "Open ›",
-    adjust: () => {},
-  },
-  {
-    label: "Preview geckos",
-    link: "previewGeckos",
-    help: "One gecko in every pose, to try out colours, patterns and the crest, and to see which gecko a name gets. Nothing is saved.",
     value: () => "Open ›",
     adjust: () => {},
   },
@@ -294,9 +282,9 @@ export class SettingsScreen implements Screen {
     this.el = h(
       "div",
       "screen settings",
-      h("header", "screen-head", h("h1", {}, "Settings")),
+      h("header", "screen-head", backButton(), h("h1", {}, "Settings")),
       h("div", "settings-body", h("ul", "settings-list", this.rows), h("aside", "settings-side", this.help)),
-      h("p", "key-hint", h("kbd", {}, "↑↓"), " Select  ", h("kbd", {}, "←→"), " Change  ", h("kbd", {}, "Esc"), " Back"),
+      h("p", "key-hint", ...key("↑↓", "Select"), ...key("←→", "Change"), ...key("Esc", "Back", "back")),
     );
   }
 

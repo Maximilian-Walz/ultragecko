@@ -117,6 +117,7 @@ async function room(game: Page, song: string, phones: FakePhone[]): Promise<void
   console.log("\n# Nine singers on ten phones");
   await game.evaluate("window.__perfect = true");
   await play(game, song, 9);
+  await toLine(game, 0); // not through a long intro: nobody would score
   await game.evaluate(`(() => {
     const s = window.ugApp.current; window.__gaps = []; window.__draw = []; window.__wait = [];
     let last = performance.now();

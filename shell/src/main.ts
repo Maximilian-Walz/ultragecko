@@ -149,7 +149,7 @@ function createWindow(): BrowserWindow {
     height: h || 720,
     backgroundColor: "#0b0616",
     title: "ultragecko",
-    // The sleeping tokay gecko (shell/assets, made by scripts/build-geckos.py).
+    // The sleeping tokay gecko (shell/assets).
     icon: path.join(__dirname, "..", "assets", process.platform === "win32" ? "icon.ico" : "icon.png"),
     autoHideMenuBar: true,
     fullscreen: flag("fullscreen"),

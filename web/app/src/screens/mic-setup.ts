@@ -32,6 +32,7 @@ import { geckoPicture } from "@ultragecko/pitch/gecko/picture.ts";
 import { refuse } from "../theme/ui-sounds";
 import { DIFFICULTIES, MIC_OFFSET_LIMIT_MS, NAME_MAX, settings, type MicChannels, type MicSettings, CENTS_MAX, CENTS_STEP, strictnessLabel } from "../settings";
 import { h } from "../ui/dom";
+import { backButton, goButton, key } from "../ui/keys";
 import { glassScroll } from "../ui/glass-scroll";
 import { switchLook } from "../ui/switch";
 import type { Screen } from "./screen";
@@ -141,7 +142,7 @@ export class MicSetupScreen implements Screen {
       this.focusKey = JSON.stringify({ kind: "gecko", key: at } satisfies Item);
       this.column = "gecko";
     }
-    this.el = h("div", "screen mics", h("header", "screen-head", h("h1", {}, "Microphones & players")), this.body, this.keys);
+    this.el = h("div", "screen mics", h("header", "screen-head", backButton(), h("h1", {}, "Microphones & players")), this.body, this.keys);
   }
 
   mount(): void {
@@ -364,15 +365,15 @@ export class MicSetupScreen implements Screen {
     settings.updateMic(key, this.m.info(key)?.label ?? settings.mic(key).label, patch);
   }
 
-  /** One channel is offered now: a player on the other one moves to it, unless it has its own. */
+  /** One channel is offered now: a player on the other one moves to it with name and gecko, unless it has its own. */
   private movePlayers(d: Device, channel: "L" | "R"): { mics?: Record<string, MicSettings> } {
     const to = d.all.find((m) => (m.channel ?? parseLocal(m.key)?.channel) === channel);
     const from = d.all.find((m) => m !== to && settings.mic(m.key).player);
     if (!to || !from) return {};
     const old = settings.mic(from.key, from.label);
     const own = settings.mic(to.key, to.label);
-    const moved = own.player ? own : { ...own, player: true, name: old.name, gecko: old.gecko, difficulty: old.difficulty, place: old.place };
-    return { mics: { ...settings.value.mics, [from.key]: { ...old, player: false, place: null }, [to.key]: moved } };
+    const moved = own.player ? own : { ...own, player: true, name: old.name, gecko: old.gecko, difficulty: old.difficulty, cents: old.cents, place: old.place };
+    return { mics: { ...settings.value.mics, [from.key]: { ...old, player: false, place: null, name: "", gecko: null }, [to.key]: moved } };
   }
 
   // --- calibration -----------------------------------------------------------------------
@@ -522,7 +523,7 @@ export class MicSetupScreen implements Screen {
       const fields: Record<MicField, () => HTMLElement> = {
         player: () => toggle({ kind: "player", key: m.key }, "Active", ms.player),
         name: () => (phone ? plain("name", players.get(m.key)?.name ?? m.label) : value({ kind: "name", key: m.key }, "Name", h("span", ms.name ? "name-text" : "name-text empty", ms.name || "Player"), false)),
-        gecko: () => (phone ? plain("gecko", look) : value({ kind: "gecko", key: m.key }, "Gecko", look, false)),
+        gecko: () => (phone ? plain("gecko", look) : value({ kind: "gecko", key: m.key }, "Gecko", h("span", { class: "gecko-edit", title: "Change the gecko" }, look, h("small", {}, "Change ›")), false)),
         difficulty: () => value({ kind: "difficulty", key: m.key }, "Difficulty", strictnessLabel(settings.strictness(m.key))),
         always: () => toggle({ kind: "always", key: m.key }, "Always sings", ms.place !== null),
         offset: () => value({ kind: "offset", key: m.key }, "Latency", `${ms.offsetMs} ms`),
@@ -540,7 +541,12 @@ export class MicSetupScreen implements Screen {
           style: gecko && `--player:${geckoColor(gecko)}`,
           onclick: () => this.focus(itemIndex(firstIt)),
         },
-        h("div", "mic-look", gecko ? geckoPicture("idle", gecko) : micIcon()),
+        h(
+          "div",
+          // The gecko itself opens its look, too.
+          !phone && gecko ? { class: "mic-look editable", title: "Change the gecko", "data-sfx": "confirm", onclick: (e: Event) => (e.stopPropagation(), this.onGecko(m.key)) } : { class: "mic-look" },
+          gecko ? geckoPicture("idle", gecko) : micIcon(),
+        ),
         h(
           "div",
           { class: "mic-live", "data-key": m.key },
@@ -586,7 +592,6 @@ export class MicSetupScreen implements Screen {
     const micsList = h(
       "div",
       "mics-list",
-      calibItem,
       section("Phones", phoneRows.length),
       phoneRows.length ? phoneRows : h("p", "mics-empty", "No phone connected. Scan the QR code to use a phone as a microphone."),
       section("Inputs on this computer", locals.length),
@@ -600,6 +605,7 @@ export class MicSetupScreen implements Screen {
       h("div", "mics-lower", h(
           "div",
           "mics-table",
+          calibItem,
           h("div", "mics-columns", h("span"), h("span"), ...MIC_COLUMNS.map(([f, label]) => h("span", f, label)), h("span", "channel", this.devices.some((d) => d.stereo) ? "Channel" : "")),
           h("div", "mics-list-wrap", micsList, glassScroll(micsList)),
         ), h("aside", "mics-side", phones, h("div", "mics-help-card", this.help, this.micDetails(focused)))),
@@ -631,15 +637,19 @@ export class MicSetupScreen implements Screen {
   /** Scrolls the list so the focused row, border and focus ring included, is clear of the edge fades. */
   private revealFocused(list: HTMLElement): void {
     const f = list.querySelector<HTMLElement>(".focused");
-    if (!f) return;
+    if (!f) {
+      // On Calibrate, above the list.
+      list.scrollTop = this.listScroll = 0;
+      return;
+    }
     // The whole row (scrollIntoView ignores scroll-padding here).
-    const row = f.closest<HTMLElement>(".mic-row, .mic-showall, .mic-action") ?? f;
+    const row = f.closest<HTMLElement>(".mic-row, .mic-showall") ?? f;
     const lr = list.getBoundingClientRect();
     const rr = row.getBoundingClientRect();
     // The edge fade (.glass-scroll, 1.4rem) plus a margin; the first and last rows go all the way.
     const pad = parseFloat(getComputedStyle(document.documentElement).fontSize) * 1.4 + 6;
     if (row === list.lastElementChild) list.scrollTop = list.scrollHeight;
-    else if (row === list.firstElementChild) list.scrollTop = 0;
+    else if (row === list.querySelector(".mic-row, .mic-showall")) list.scrollTop = 0;
     else if (rr.bottom > lr.bottom - pad) list.scrollTop += rr.bottom - (lr.bottom - pad);
     else if (rr.top < lr.top + pad) list.scrollTop -= lr.top + pad - rr.top;
     this.listScroll = list.scrollTop;
@@ -653,7 +663,7 @@ export class MicSetupScreen implements Screen {
           h("p", "parts-title", "Listening to test tones…"),
           h("p", "phone-hint", "Keep the room quiet and the microphones where they will be used."),
           h("div", "calib-progress", h("span", {})),
-          h("p", "key-hint", h("kbd", {}, "Esc"), " Cancel"),
+          h("p", "key-hint", ...key("Esc", "Cancel", "back")),
         ]
       : [
           h("p", "pause-label", "Calibration"),
@@ -672,30 +682,31 @@ export class MicSetupScreen implements Screen {
             ),
           ),
           (this.calibResults ?? []).length === 0 ? h("p", "phone-hint", "No active microphone. Switch one on first.") : null,
-          h("p", "key-hint", h("kbd", {}, "↑↓"), " Scroll  ", h("kbd", {}, "Enter"), " OK"),
+          h("div", "parts-foot", goButton("Enter", "OK", "confirm")),
+          h("p", "key-hint", ...key("↑↓", "Scroll")),
         ];
     return h("div", "pause-menu", h("div", "pause-panel calib-panel", inner));
   }
 
   /** Key hints for the focused control. */
   private renderKeys(it: Item): void {
-    const k = (key: string, label: string) => [h("kbd", {}, key), ` ${label}  `];
+    const k = key;
     const lr: Record<Item["kind"], (HTMLElement | string)[]> = {
-      player: k("Enter", "Active on / off"),
-      name: [...k("A–Z", "Type the name"), ...k("⌫", "Delete")],
-      gecko: k("Enter", "Change the gecko"),
+      player: k("Enter", "Active on / off", "confirm"),
+      name: [...k("A–Z", "Type the name"), ...k("⌫", "Delete", "backspace")],
+      gecko: k("Enter", "Change the gecko", "confirm"),
       difficulty: k("←→", "Change difficulty"),
-      always: k("Enter", "Always sings on / off"),
-      calibrate: k("Enter", "Start calibration"),
+      always: k("Enter", "Always sings on / off", "confirm"),
+      calibrate: k("Enter", "Start calibration", "confirm"),
       channel: k("←→", "Left / Right / Both"),
       offset: [...k("←→", "Latency ±25 ms"), ...k("Shift", "±5 ms")],
-      showAll: k("Enter", this.showAll ? "Hide other inputs" : "Show all inputs"),
+      showAll: k("Enter", this.showAll ? "Hide other inputs" : "Show all inputs", "confirm"),
     };
     this.keys.replaceChildren(
       ...lr[it.kind],
       ...k("↑↓", "Player"),
-      ...k("Tab", "Next field (Shift: previous)"),
-      ...k("Esc", "Back"),
+      ...k("Tab", "Next field (Shift: previous)", "tab"),
+      ...k("Esc", "Back", "back"),
     );
   }
 

@@ -4,9 +4,11 @@
  * opens the releases page).
  */
 import { shell, type UpdateInfo } from "../bridge";
+import type { Action } from "../input";
 import { settings } from "../settings";
 import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
+import { key } from "../ui/keys";
 import type { SelectZone } from "./state";
 import type { ToolbarItem } from "./toolbar";
 
@@ -48,51 +50,52 @@ export class SelectFooter {
   }
 
   renderHints(s: HintState): void {
-    const k = (key: string, label: string) => [h("kbd", {}, key), ` ${label}  `];
+    const k = (keys: string, label: string, press?: Action) => key(keys, label, press);
     if (s.filterOpen) {
+      // Only text: a click outside the panel closes it already.
       this.hints.replaceChildren(...k("↑↓", "Choose"), ...k("←→", "Change"), ...k("Ctrl F", "Done"), ...k("Esc", "Close"));
       return;
     }
     if (s.zone === "toolbar") {
       // Esc: the search, then the filters; then back to the selected song (none: to the search field).
       const esc = s.query
-        ? k("Esc", "Clear search")
+        ? k("Esc", "Clear search", "back")
         : s.filtered
-          ? k("Esc", "All songs")
+          ? k("Esc", "All songs", "back")
           : s.focusIndex >= 0
-            ? k("Esc", "Back to the songs")
+            ? k("Esc", "Back to the songs", "back")
             : s.tool !== "search"
-              ? k("Esc", "Search")
+              ? k("Esc", "Search", "back")
               : [];
       if (s.tool === "search") {
         this.hints.replaceChildren(
           ...k("A–Z", "Search"),
-          ...k("↓", s.focusIndex >= 0 ? "Back to the songs" : "Browse"),
+          ...k("↓", s.focusIndex >= 0 ? "Back to the songs" : "Browse", "down"),
           ...k("←→", "Toolbar"),
           ...esc,
-          ...k("Tab", "Sort"),
-          ...k("Ctrl F", "Filter"),
-          ...k("Ctrl R", "Random"),
+          ...k("Tab", "Sort", "tab"),
+          ...k("Ctrl F", "Filter", "filter"),
+          ...k("Ctrl R", "Random", "random"),
         );
         return;
       }
-      this.hints.replaceChildren(...k("←→", "Choose"), ...k("Enter", "Open"), ...k("A–Z", "Search"), ...esc);
+      this.hints.replaceChildren(...k("←→", "Choose"), ...k("Enter", "Open", "confirm"), ...k("A–Z", "Search"), ...esc);
       return;
     }
     this.hints.replaceChildren(
       ...k("↑↓←→", "Browse"),
-      ...k("Enter", "Sing"),
+      ...k("Enter", "Sing", "confirm"),
       // While searching (or filtering), how to get out of it comes first.
-      ...(s.query ? k("Esc", "Clear search") : s.filtered ? k("Esc", "All songs") : k("A–Z", "Search")),
-      ...k("Tab", "Sort"),
-      ...k("Ctrl F", "Filter"),
-      ...k("Ctrl R", "Random"),
-      ...k("Ctrl M", settings.value.previewMuted ? "Preview on" : "Mute preview"),
+      ...(s.query ? k("Esc", "Clear search", "back") : s.filtered ? k("Esc", "All songs", "back") : k("A–Z", "Search")),
+      ...k("Tab", "Sort", "tab"),
+      ...k("Ctrl F", "Filter", "filter"),
+      ...k("Ctrl R", "Random", "random"),
+      ...k("Ctrl M", settings.value.previewMuted ? "Preview on" : "Mute preview", "mute"),
       h("kbd", {}, "Home"),
       " ",
       ...k("End", "First / last"),
       // Nothing left to clear: Esc goes to the toolbar from anywhere in the list.
-      ...(s.query || s.filtered ? [] : k("Esc", "Menu")),
+      ...(s.query || s.filtered ? [] : k("Esc", "Menu", "back")),
     );
   }
 }

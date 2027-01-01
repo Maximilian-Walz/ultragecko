@@ -48,23 +48,6 @@
   outline-offset: 2px;
 }
 
-/* The name is typed in place: a caret while its row is focused. */
-.gecko-name .value-text {
-  min-height: 1.2em;
-  text-align: right;
-  white-space: pre;
-}
-
-.gecko-name.focused .value-text::after {
-  content: "";
-  display: inline-block;
-  width: 2px;
-  height: 1.1em;
-  margin-left: 2px;
-  vertical-align: -0.15em;
-  background: var(--cyan);
-}
-
 .gecko-stage {
   min-height: 0;
   display: flex;

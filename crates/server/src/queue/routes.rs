@@ -26,8 +26,10 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::sync::watch;
 
 use super::{
-    Lane, QResult, Queue, QueueConfig, QueueError, QueueSong, QueueView, Seat, Viewer,
-    lineup::LineupPlayer, requests::same_song, valid_device_id,
+    Lane, Parts, QResult, Queue, QueueConfig, QueueError, QueueSong, QueueView, Seat, Viewer,
+    lineup::LineupPlayer,
+    requests::{Wish, same_song},
+    valid_device_id,
 };
 use crate::{
     api::{
@@ -55,6 +57,10 @@ const MAX_GUEST_OFFSET: u32 = 1_000_000;
 /// Guest library requests (search, covers) running at once; more wait.
 /// Each holds a blocking thread and possibly a fresh SQLite connection.
 const MAX_GUEST_LIBRARY_REQUESTS: usize = 4;
+
+/// How often a quiet event stream says that it is still there (phones
+/// reconnect after missing a few, `web/mic/src/guest/api.ts`).
+const KEEP_ALIVE: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 struct Ctx {
@@ -169,7 +175,7 @@ async fn playable_song(lib: &Option<Arc<Library>>, id: String) -> Result<QueueSo
 }
 
 /// Live views: one `queue` event now and after every change (coalesced),
-/// keep-alive comments in between.
+/// `alive` events in between ([`KEEP_ALIVE`]).
 fn events(
     queue: Arc<Queue>,
     viewer: Viewer,
@@ -207,7 +213,13 @@ fn events(
             Some((Ok(ev), (queue, rx, viewer, guard, false)))
         },
     );
-    Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+    // An event, not a comment: pages only see events, and a phone that slept
+    // must notice that its stream is dead.
+    Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(KEEP_ALIVE)
+            .event(Event::default().event("alive").data("")),
+    )
 }
 
 // ---------------------------------------------------------------- host
@@ -220,6 +232,10 @@ pub fn host_router(queue: Arc<Queue>, host: Arc<LibraryHost>) -> Router {
         .route("/config", put(host_config))
         .route("/playing", post(host_start).delete(host_stop))
         .route("/playing/lanes", put(host_lanes))
+        .route(
+            "/playing/parts",
+            put(host_parts).post(host_part).delete(host_parts_done),
+        )
         .route("/seats", put(host_seats))
         .route("/lineup", put(host_lineup_open).delete(host_lineup_close))
         .route("/lineup/players", put(host_lineup_players))
@@ -406,6 +422,43 @@ async fn host_lanes(State(c): State<Ctx>, headers: HeaderMap, body: Bytes) -> Re
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => queue_error(e),
     }
+}
+
+/// The game asks who sings which part of the duet.
+async fn host_parts(State(c): State<Ctx>, headers: HeaderMap, body: Bytes) -> Response {
+    let parts: Parts = match parse_body_up_to(MAX_PLAYERS_BODY, &headers, &body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    host_view_after(&c, c.queue.set_parts(Some(parts)))
+}
+
+async fn host_parts_done(State(c): State<Ctx>) -> Response {
+    host_view_after(&c, c.queue.set_parts(None))
+}
+
+/// `mic_key` is the host's only: a guest changes their own phone's part.
+#[derive(Deserialize)]
+struct PartBody {
+    part: u8,
+    #[serde(default)]
+    mic_key: Option<String>,
+}
+
+async fn host_part(State(c): State<Ctx>, headers: HeaderMap, body: Bytes) -> Response {
+    let b: PartBody = match parse_body(&headers, &body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    host_view_after(
+        &c,
+        c.queue
+            .set_part(&Viewer::Host, b.mic_key.as_deref(), b.part),
+    )
+}
+
+fn host_view_after(c: &Ctx, done: QResult<()>) -> Response {
+    reply(done.map(|()| c.queue.view(&Viewer::Host)))
 }
 
 #[derive(Deserialize)]
@@ -595,6 +648,7 @@ pub fn guest_router(queue: Arc<Queue>, host: Arc<LibraryHost>) -> Router {
         .route("/queue/{id}/vote", post(guest_vote))
         .route("/requests", post(guest_request))
         .route("/lineup", post(guest_lineup_join))
+        .route("/playing/part", post(guest_part))
         .fallback(|| async { error(StatusCode::NOT_FOUND, "not_found", "no such endpoint") })
         // Bodies are tiny JSON objects; refuse bigger ones before buffering.
         .layer(axum::extract::DefaultBodyLimit::max(MAX_BODY))
@@ -868,6 +922,30 @@ async fn guest_lineup_join(
     )
 }
 
+async fn guest_part(
+    State(c): State<Ctx>,
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let viewer = match require_guest(&headers) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if let Err(e) = c.queue.take_edit_token(remote.ip()) {
+        return queue_error(e);
+    }
+    let b: PartBody = match parse_body(&headers, &body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    reply(
+        c.queue
+            .set_part(&viewer, None, b.part)
+            .map(|()| c.queue.view(&viewer)),
+    )
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Direction {
@@ -927,11 +1005,15 @@ struct RequestBody {
     title: String,
     #[serde(default)]
     artist: String,
+    /// Which version, or anything else the host should know.
+    #[serde(default)]
+    note: String,
     #[serde(default)]
     name: Option<String>,
 }
 
-/// Asks for a song the library does not have.
+/// Asks for a song the library does not have, or (with a note) for another
+/// version of one.
 async fn guest_request(
     State(c): State<Ctx>,
     ConnectInfo(remote): ConnectInfo<SocketAddr>,
@@ -952,7 +1034,9 @@ async fn guest_request(
     if b.title.chars().count() > MAX_QUERY_CHARS {
         return error(StatusCode::BAD_REQUEST, "bad_request", "title too long");
     }
-    if let Some(lib) = c.library() {
+    if b.note.trim().is_empty()
+        && let Some(lib) = c.library()
+    {
         let (title, artist) = (b.title.clone(), b.artist.clone());
         let _slot = c.library_slots.acquire().await;
         match api::run(lib, move |conn| in_library(conn, &title, &artist)).await {
@@ -961,7 +1045,7 @@ async fn guest_request(
                 return error(
                     StatusCode::CONFLICT,
                     "in_library",
-                    "the game already has this song; search for its title",
+                    "the game already has this song; for another version, say which in the note",
                 );
             }
             Err(r) => return r,
@@ -969,7 +1053,15 @@ async fn guest_request(
     }
     reply(
         c.queue
-            .request(&viewer, &b.title, &b.artist, b.name.as_deref())
+            .request(
+                &viewer,
+                Wish {
+                    title: &b.title,
+                    artist: &b.artist,
+                    note: &b.note,
+                },
+                b.name.as_deref(),
+            )
             .map(|()| c.queue.view(&viewer)),
     )
 }

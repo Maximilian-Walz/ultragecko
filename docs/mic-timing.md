@@ -85,7 +85,8 @@ settings (`mics.<key>.offsetMs`, keyed by a stable mic key, so it survives resta
   equipment, not the person).
 
 It is given to the scorer as `latency_ms`, which subtracts it from every frame's song
-time. Range ±1000 ms, adjustable in mic setup (5 ms, Shift 1 ms).
+time. Range ±1000 ms, adjustable in mic setup (25 ms steps, 5 ms with Shift). All
+channels of one input device get the same offset.
 
 Mic keys: local `local:<device label>#mono|L|R` (labels, not deviceIds: Chromium salts
 deviceIds per origin, and the UI's origin includes the port the shell picks freely);
@@ -97,13 +98,16 @@ phones `phone:<device_id>` (a random id the phone keeps in its localStorage), el
 Mic setup → "Calibrate latency" (`mics/calibration.ts`, tone schedule in
 `mics/calibration-schedule.ts`):
 
-1. A 12.6 s recording of 12 tones (160 ms, alternating E5/A5, irregular gaps of
+1. An 11.65 s recording of 12 tones (160 ms, alternating E5/A5, irregular gaps of
    720–1060 ms) is played **through an `AudioEngine`**, like a song, so every tone has
    a song time and frames map to it exactly like singing does.
-2. For every connected mic, frames are collected for the whole recording plus 600 ms.
-3. Per tone: in a window from 150 ms before to 850 ms after the tone, find the longest
-   run of frames on the tone's pitch class (±0.6 semitone); the tone's measured delay is
-   the run's centre minus the tone's centre.
+2. For every connected, active mic (a player), frames are collected for the whole
+   recording plus 600 ms.
+3. Per tone: in a window from 150 ms before to 850 ms after the tone, find where its pitch
+   class (±0.6 semitone) starts: the first matching frame from which at least 70 % (and at
+   least 5) of the frames in the next 80 ms match. The measured delay is that frame's time
+   plus 6 ms (the detector reports a tone slightly early) minus the tone's start. Only the
+   start counts: a room's echo changes a tone's end, length and centre.
 4. Result: the median delay over the tones heard; spread = 1.4826 × the median absolute
    deviation (a robust standard deviation).
 5. Applied only if at least 9 of 12 tones were heard and the spread is at most 10 ms;
@@ -150,4 +154,4 @@ With fake devices nothing is acoustic, so the test cannot measure a real room's 
 latency; it checks that the model is consistent (marker-aligned perfect singing scores
 ~10000 on Hard, a 300 ms delay is measured as 300 ms and compensated), and logs the
 latencies the browser reports and how old frames are when they arrive. Real hardware
-needs the calibration; see the README for what to check first.
+needs the calibration (Microphones & players → Calibrate latency).

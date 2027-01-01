@@ -97,7 +97,8 @@ read-only view of the library (search, song summary, cover image) under
   tags; see "Song tags") computed from the stored headers in place, and the
   next scan re-reads every chart once (for `#TAGS` and `#ULTRAGECKO-FROM`),
   keeping media, codec sniffs and loudness (schema 7; schema 6 existed only in
-  development builds and is upgraded the same way).
+  development builds and is upgraded the same way); schema 8 adds the two
+  indexes for the list by year, in place.
 
 ### Loudness
 
@@ -200,6 +201,7 @@ them with `duplicate: true`.
 | `GET`, `PUT /api/v1/library` | The song folder in use; switch it (local only) |
 | `POST /api/v1/library/retry` | Try an unavailable song folder again (local only) |
 | `GET`, `PUT /api/v1/settings` | The game UI's settings (local, not part of the library API) |
+| `GET`, `POST /api/v1/highscores` | Highscores (local, not part of the library API) |
 | `/api/v1/queue/…` | The party song queue, host side (see `docs/queue-api.md`) |
 
 ### `GET /api/v1/songs`
@@ -342,7 +344,7 @@ under 1 ms. If the file no longer matches the id, the response is `409 stale`.
 | `parse_ok` | `true` if there is no error diagnostic. Unlike `playable`, this ignores media. |
 | `headers` | Every header value in the units written in the file. Multi-value headers are lists, `voice_names` is keyed by voice number, and `extra` holds unknown, duplicate or unparsable headers as `[KEY, value]` pairs. |
 | `diagnostics` | `[{line, severity, kind, message}]` in file order. `severity` is `info`, `warning` or `error`. `kind` is core's `DiagnosticKind` in `snake_case`, such as `missing_end_marker`, `notes_out_of_order` or `unparsable_line`. |
-| `media` | Keyed by `audio`, `video`, `cover`, `background`, `vocals`, `instrumental`; only declared kinds are present. Each entry is `{declared, available, url, missing_reason}`, where `missing_reason` is `not_found` or `outside_folder`. |
+| `media` | Keyed by `audio`, `video`, `cover`, `background`, `vocals`, `instrumental`; only declared kinds are present. Each entry is `{declared, available, url, missing_reason, codec}`, where `missing_reason` is `not_found` or `outside_folder` and `codec` (audio only, else `null`) is the sniffed format as in `audio_codec`. |
 | `txt_url` | URL of the raw `.txt` file. |
 | `duplicates` | `[{library_id, path}]`: other files with the same content. |
 | `modified_at` | Modification time of the `.txt` file. |

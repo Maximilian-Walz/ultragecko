@@ -71,7 +71,7 @@ export class QueueTab {
           h(
             "li",
             "request",
-            h("span", "song-text", h("span", "song-title", r.title), r.artist ? h("span", "song-artist", r.artist) : null),
+            h("span", "song-text", h("span", "song-title", r.title), r.artist ? h("span", "song-artist", r.artist) : null, r.notes.length ? h("span", "request-note", r.notes.join(" · ")) : null),
             h("span", "entry-by", r.mine ? (r.count > 1 ? `You and ${r.count - 1} more` : "You") : r.count > 1 ? `${r.added_by} and ${r.count - 1} more` : r.added_by),
           ),
         ),

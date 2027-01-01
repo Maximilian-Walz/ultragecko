@@ -1093,7 +1093,7 @@ async fn origins_list_and_filter() {
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
 
-/// The next data frame of an event stream (an SSE event; keep-alives are 15 s apart).
+/// The next data frame of an event stream (an SSE event; `alive` ones are 10 s apart).
 async fn next_event(body: &mut Body) -> String {
     let frame = tokio::time::timeout(Duration::from_secs(5), body.frame())
         .await
@@ -1183,4 +1183,110 @@ fn names_are_cleaned() {
     assert!(queue::valid_device_id("0123456789abcdef01234567"));
     assert!(!queue::valid_device_id("0123456"));
     assert!(!queue::valid_device_id("abc/../../defgh"));
+}
+
+#[tokio::test]
+async fn duet_parts_change_on_the_phone_while_the_game_asks() {
+    let f = fixture();
+    let (_, host, guest) = f.apps(RELAXED);
+    let parts = json!({"voices": ["Mona", "Kip"], "singers": [
+        {"mic_key": format!("phone:{DEV_A}"), "part": 0},
+        {"mic_key": "local:Mic#L", "part": 1},
+    ]});
+    let set = async |dev: &'static str, part: u8| {
+        let (s, v) = call("POST", "/guest/v1/playing/part")
+            .device(dev)
+            // Ignored: a phone only ever changes its own part.
+            .json(json!({"part": part, "mic_key": "local:Mic#L"}))
+            .send(&guest)
+            .await;
+        (s, v["error"]["code"].as_str().unwrap_or("").to_string(), v)
+    };
+    let open = || call("PUT", "/api/v1/queue/playing/parts").json(parts.clone());
+
+    // Nothing plays: nothing to choose.
+    let (s, v) = open().send(&host).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(set(DEV_A, 1).await.1, "parts_closed");
+
+    call("POST", "/api/v1/queue/playing")
+        .json(json!({"song_id": f.id("Song 1")}))
+        .send(&host)
+        .await;
+    let (_, v) = open().send(&host).await;
+    assert_eq!(v["now_playing"]["parts"]["singers"], parts["singers"]);
+
+    let (s, _, v) = set(DEV_A, 1).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        v["now_playing"]["parts"],
+        json!({"voices": ["Mona", "Kip"], "mine": 1})
+    );
+    assert_eq!(set(DEV_A, 2).await.1, "bad_request");
+    assert_eq!(set(DEV_B, 1).await.1, "not_a_singer");
+
+    // The game changes anybody's and sees the phone's choice.
+    let (_, v) = call("POST", "/api/v1/queue/playing/parts")
+        .json(json!({"mic_key": "local:Mic#L", "part": 0}))
+        .send(&host)
+        .await;
+    let singers = v["now_playing"]["parts"]["singers"].as_array().unwrap();
+    let now: Vec<_> = singers.iter().map(|s| s["part"].as_u64()).collect();
+    assert_eq!(now, [Some(1), Some(0)]);
+
+    // Decided: closed.
+    let (_, v) = call("DELETE", "/api/v1/queue/playing/parts")
+        .send(&host)
+        .await;
+    assert!(v["now_playing"].get("parts").is_none(), "{v}");
+    assert_eq!(set(DEV_A, 0).await.1, "parts_closed");
+
+    let bad = json!({"voices": ["Mona"], "singers": [{"mic_key": "x", "part": 1}]});
+    let (s, _) = call("PUT", "/api/v1/queue/playing/parts")
+        .json(bad)
+        .send(&host)
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_refused_part_does_not_join() {
+    let f = fixture();
+    let (_, host, guest) = f.apps(RELAXED);
+    let players = json!([lineup_player(&format!("phone:{DEV_A}"), "Anna", true)]);
+    let (_, v) = call("PUT", "/api/v1/queue/lineup")
+        .json(json!({"song_id": f.id("Song 1"), "players": players}))
+        .send(&host)
+        .await;
+    let (s, _) = call("POST", "/guest/v1/lineup")
+        .device(DEV_A)
+        .json(json!({"lineup_id": v["lineup"]["id"], "join": true, "part": 7}))
+        .send(&guest)
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (_, v) = call("GET", "/api/v1/queue").send(&host).await;
+    assert_eq!(places(&v), ["-", "-", "-", "-"]);
+}
+
+#[tokio::test]
+async fn a_note_asks_for_another_version() {
+    let f = fixture();
+    let (_, host, guest) = f.apps(RELAXED);
+    let ask = async |body: Value| {
+        call("POST", "/guest/v1/requests")
+            .device(DEV_A)
+            .json(body)
+            .send(&guest)
+            .await
+    };
+    let (_, v) = ask(json!({"title": "Song 1", "name": "Anna"})).await;
+    assert_eq!(v["error"]["code"], "in_library", "{v}");
+    let (s, v) = ask(json!({"title": "Song 1", "note": " as a  duet ", "name": "Anna"})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["requests"][0]["notes"], json!(["as a duet"]));
+    // The library's own version does not settle it.
+    let (_, v) = call("POST", "/api/v1/queue/requests/check")
+        .send(&host)
+        .await;
+    assert_eq!(v["requests"][0]["title"], "Song 1", "{v}");
 }

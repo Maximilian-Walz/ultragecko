@@ -16,7 +16,10 @@
  * "You sing as the orange gecko" (the one the name gets), changing the gecko, a phone the host switched off; a phone that drops out keeps
  * its place. Who always sings is in from the start; when nobody
  * else could join, nobody is asked. The switch on the phone and the one in the game are the
- * same: off, the phone lets go of its microphone and sends nothing.
+ * same: off, the phone lets go of its microphone and sends nothing. A duet asks who sings which
+ * part: changed on the phone and in the game, each sees the other's. A phone whose connections
+ * or microphone died while it slept gets them back by itself. The mouse: a click on the results
+ * stays there, Continue goes on; Back buttons; a local player's gecko.
  */
 import { _electron as electron, chromium, type Browser, type ElectronApplication, type Page } from "playwright-core";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -155,6 +158,113 @@ async function fromTheQueue(game: Page, songs: string[]): Promise<void> {
   await quitSong(game);
 }
 
+/** What only worked with keys: going back, a player's gecko, leaving the results. */
+async function byMouse(game: Page, songs: string[]): Promise<void> {
+  console.log("\n# With the mouse");
+  const screen = () => game.evaluate("document.querySelector('#app > .screen').className") as Promise<string>;
+  const on = (sel: string) => waitFor(game, `!!document.querySelector(${JSON.stringify(`#app > ${sel}`)})`, 3000);
+  await game.evaluate("window.ugApp.settings()");
+  await game.click(".back-btn");
+  check(!!(await on(".select")) || (await game.evaluate("window.ugApp.current === window.ugApp.select")) === true, "Settings: ‹ Back", await screen());
+  await game.evaluate("window.ugApp.micSetup(() => window.ugApp.show(window.ugApp.select))");
+  await sleep(300);
+  await game.click(".mic-line.is-player .mic-look.editable");
+  check(!!(await on(".geckos")), "a click on a local player's gecko opens it", await screen());
+  await shot(game, "11-gecko");
+  await game.click(".geckos .back-btn");
+  check(!!(await on(".mics")), "‹ Back to the microphones", await screen());
+  await game.click(".mic-line.is-player .gecko-edit");
+  check(!!(await on(".geckos")), "so does Change", await screen());
+  await game.click(".geckos .key-btn[data-press=back]");
+  await on(".mics");
+  await shot(game, "12-mics");
+  await game.click(".mics .back-btn");
+  check((await game.evaluate("window.ugApp.current === window.ugApp.select")) === true, "Microphones & players: ‹ Back", await screen());
+
+  await game.click(".select-hints [data-press=filter]");
+  check(!!(await waitFor(game, "!!document.querySelector('.filter-panel:not([hidden])')", 2000)), "the song list's key hints: Filter opens the panel");
+  await game.click(".select-foot");
+  check(!!(await waitFor(game, "!document.querySelector('.filter-panel:not([hidden])')", 2000)), "a click beside it closes it");
+  await game.click(".queue-keys [data-press=queueOpen]");
+  check(!!(await waitFor(game, "!!document.querySelector('.queue-manager')", 2000)), "List opens the queue");
+  await game.keyboard.press("Escape");
+  await sleep(300);
+
+  await game.evaluate(`window.ugQueue.add(${JSON.stringify(songs[1])})`);
+  await game.evaluate(`window.ugApp.sing(${JSON.stringify(songs[0])}, { singers: [{ slot: 0, key: null, name: 'X', difficulty: 'easy' }], toMs: 1500 })`);
+  await waitOrFail(game, "!!document.querySelector('.queue-handoff.counting')", "the results counting down", 30_000);
+  await game.click(".results h1");
+  await game.mouse.click(5, 400);
+  await sleep(300);
+  check(!!(await on(".results")) && !!(await game.evaluate("!!document.querySelector('.queue-handoff.counting')")), "a click on the results does nothing", await screen());
+  await shot(game, "13-results");
+  await game.click(".results .go-btn");
+  await sleep(300);
+  check((await game.evaluate("window.ugApp.current === window.ugApp.select")) === true, "Continue goes on at once", await screen());
+  await game.evaluate("window.ugQueue.clear()");
+}
+
+/** Who sings which part, once the song is about to start. */
+async function duetParts(game: Page, anna: Page, duet: string): Promise<void> {
+  console.log("\n# Duet parts");
+  await game.evaluate(`window.ugApp.sing(${JSON.stringify(duet)})`);
+  await cardShows(anna, /Sing this song/);
+  await anna.click(JOIN);
+  await cardShows(anna, /You're in/);
+  await game.keyboard.press("1");
+  await waitFor(game, "document.querySelectorAll('.join-place.taken').length === 2", 3000);
+  await game.keyboard.press("Enter");
+  await waitOrFail(game, "!!document.querySelector('.parts-list')", "the game asking for the parts", 30_000);
+  check(!!(await cardShows(anna, /Which part do you sing/)), "the phone asks, too", await card(anna));
+  const voices = (await anna.evaluate("window.ugGuest.store.view.now_playing.parts.voices")) as string[];
+  const inGame = "[...document.querySelectorAll('.parts-row')].find((r) => r.textContent.startsWith('Anna')).querySelector('.parts-voice > span').textContent";
+  const onPhone = "document.querySelector('#join .join-voices [aria-pressed=true]')?.textContent";
+  const now = voices.indexOf((await game.evaluate(inGame)) as string);
+  const other = voices[(now + 1) % voices.length];
+  await anna.locator("#join .join-voices button").nth((now + 1) % voices.length).click();
+  check(!!(await waitFor(game, `${inGame} === ${JSON.stringify(other)}`, 3000)), "changed on the phone: the game follows", await game.evaluate(inGame));
+  await shot(game, "14-parts");
+  await shot(anna, "14-phone-parts");
+  await game.locator(".parts-row", { hasText: "Anna" }).locator(".arrow").first().click();
+  check(!!(await waitFor(anna, `${onPhone} === ${JSON.stringify(voices[now])} || ${voices.length} > 2`, 3000)), "changed in the game: the phone follows", await anna.evaluate(onPhone));
+  await anna.locator("#join .join-voices button").nth((now + 1) % voices.length).click();
+  await waitFor(game, `${inGame} === ${JSON.stringify(other)}`, 3000);
+  await game.click(".parts-panel .go-btn");
+  await waitOrFail(game, PLAYING, "the duet playing", 30_000);
+  const track = await game.evaluate("window.ugApp.current.players.find((p) => p.name === 'Anna').track");
+  check(track === (now + 1) % voices.length, "a click on Start song: Anna sings what she chose", track);
+  check(!!(await waitFor(anna, "document.getElementById('join').hidden", 3000)), "the phone's card is gone");
+  await game.mouse.move(300, 300);
+  await game.mouse.move(320, 320);
+  await sleep(300);
+  await shot(game, "15-menu-button");
+  await game.click(".sing-menu-button .key-btn");
+  check((await game.evaluate("window.ugApp.current.state")) === "paused", "moving the mouse shows a button for the pause menu");
+  await quitSong(game);
+}
+
+/** A phone that slept: what died meanwhile comes back without a reload. */
+async function afterSleep(game: Page, anna: Page): Promise<void> {
+  console.log("\n# A phone that slept");
+  const heard = "performance.now() - (window.ugMics().live(window.ugMics().list().find((m) => m.label === 'Anna').key)?.lastFrameAt ?? 0) < 400";
+  await waitOrFail(game, heard, "Anna's phone being heard", 5000);
+  await anna.evaluate("window.__tracks.forEach((t) => t.stop())");
+  check(!!(await waitFor(anna, "window.__tracks.at(-1).readyState === 'live'", 6000)) && !!(await waitFor(game, heard, 3000)), "the phone took the microphone away: it is opened again");
+  check(!!(await waitFor(anna, "document.getElementById('resume').hidden", 3000)), "without asking for a tap");
+  // No Wi-Fi for a while: long waits between attempts, until the page is looked at again.
+  await anna.evaluate("window.__down = true; window.ugMic.drop()");
+  await waitOrFail(anna, "/retrying in 10/.test(document.getElementById('conn').textContent)", "the long wait", 15_000);
+  await anna.evaluate("window.__down = false; window.dispatchEvent(new Event('online'))");
+  check(!!(await waitFor(anna, "document.getElementById('conn').textContent === 'connected'", 1500)), "back online: connected at once", await anna.textContent("#conn"));
+  // Connections that are dead but still look open: neither socket nor stream has said anything for long.
+  const id = await anna.textContent("#micid");
+  await anna.evaluate("(() => { window.__ws.onmessage = null; const now = Date.now.bind(Date); Date.now = () => now() + 60_000; })()");
+  check(!!(await waitFor(anna, `document.getElementById('conn').textContent === 'connected' && document.getElementById('micid').textContent !== ${JSON.stringify(id)}`, 5000)), "a silent connection is replaced", await anna.textContent("#micid"));
+  check(!!(await waitFor(game, heard, 5000)), "and the game hears the phone");
+  await sleep(6000);
+  check((await anna.evaluate("window.ugGuest.store.connected")) === true, "the live queue, too");
+}
+
 const JOIN = "#join-button";
 const card = (p: Page) => p.evaluate("document.querySelector('#join:not([hidden]) .join-state')?.textContent ?? null") as Promise<string | null>;
 const cardShows = (p: Page, re: RegExp) => waitFor(p, `${re}.test(document.querySelector('#join:not([hidden]) .join-state')?.textContent ?? '')`, 12_000);
@@ -163,7 +273,7 @@ async function openPhone(browser: Browser, url: string, name: string | null): Pr
   const context = await browser.newContext({ viewport: { width: 390, height: 780 }, ignoreHTTPSErrors: true, permissions: ["microphone"] });
   await automate(context);
   // `__down`: reconnecting fails, as while a phone has no Wi-Fi.
-  await context.addInitScript("window.WebSocket = new Proxy(window.WebSocket, { construct: (W, [url]) => new W(window.__down ? 'wss://127.0.0.1:1/' : url) })");
+  await context.addInitScript("window.WebSocket = new Proxy(window.WebSocket, { construct: (W, [url]) => (window.__ws = new W(window.__down ? 'wss://127.0.0.1:1/' : url)) })");
   await context.addInitScript(
     "window.__tracks = []; const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async (c) => { const s = await gum(c); window.__tracks.push(...s.getTracks()); return s; }",
   );
@@ -175,7 +285,7 @@ async function openPhone(browser: Browser, url: string, name: string | null): Pr
   return page;
 }
 
-async function phones(game: Page, browser: Browser, url: string, songs: string[]): Promise<void> {
+async function phones(game: Page, browser: Browser, url: string, songs: string[], duet: string | null): Promise<void> {
   console.log("\n# Phones");
   // One local player; more are made up where the nine places must fill.
   await game.evaluate("window.ugMics().players().slice(1).forEach((p) => window.ugSettings.setPlayer(p.key, p.key, false))");
@@ -289,6 +399,10 @@ async function phones(game: Page, browser: Browser, url: string, songs: string[]
   check(!!(await waitFor(anna, "/You are the red gecko/.test(document.getElementById('seat').textContent)", 5000)), "who always sings sees their gecko before any song");
   await sleep(1500);
   await shot(game, "10-menu");
+  await game.evaluate("(() => { const s = window.ugSettings, p = window.ugMics().players(); s.setAlways(p.find((m) => m.name === 'Anna').key, 'Anna', false); window.ugApp.show(window.ugApp.select); })()");
+  if (duet) await duetParts(game, anna, duet);
+  else console.log("SKIP  duet parts (no duet in this library)");
+  await afterSleep(game, anna);
 }
 
 async function main(): Promise<void> {
@@ -309,6 +423,7 @@ async function main(): Promise<void> {
       "three songs",
       120_000,
     );
+    const duet = (await game.evaluate("fetch('/api/v1/songs?duet=true&limit=60').then((r) => r.json()).then((r) => r.items.find((s) => s.playable)?.id ?? null)")) as string | null;
     // The phones' address, as the QR code card shows it.
     const url = await waitOrFail<string>(game, "[...document.querySelectorAll('.mics *')].map((e) => (e.children.length ? '' : e.textContent)).find((t) => /^https:.*\\/mic$/.test(t))", "the phones' address");
     await game.evaluate("window.ugMics().list().filter((m) => m.key.endsWith('#L')).forEach((m, i) => { window.ugSettings.setPlayer(m.key, m.label, true); window.ugSettings.updateMic(m.key, m.label, { name: `Player ${i + 1}` }); })");
@@ -316,12 +431,13 @@ async function main(): Promise<void> {
     await sleep(500);
     await byHand(game, songs);
     await fromTheQueue(game, songs);
+    await byMouse(game, songs);
     browser = await chromium.launch({
       executablePath: findChromium(),
       headless: true,
       args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--ignore-certificate-errors"],
     });
-    await phones(game, browser, url.replace(/\/\/[^:/]+/, "//127.0.0.1"), songs);
+    await phones(game, browser, url.replace(/\/\/[^:/]+/, "//127.0.0.1"), songs, duet);
   } catch (e) {
     check(false, "the test runs through", e instanceof Error ? (e.stack ?? e.message) : String(e));
   } finally {

@@ -3,19 +3,16 @@
  * Ctrl+R) gives any look. The big gecko sings along: it swaps listening, singing and streak in
  * place as on the sing screen, or holds one pose.
  *
- * Opened from a player in the mic setup it is that player's gecko, saved as it changes.
- * Settings → Preview geckos only tries looks out: a typed name shows the gecko it gets, and
- * nothing is saved.
+ * Opened from a player in the mic setup: it is that player's gecko, saved as it changes.
  */
 import { avatarFromName, COLORS, contrast, MIN_CONTRAST, PATTERN_COLORS, PATTERNS, randomAvatar } from "@ultragecko/pitch/gecko/avatar.ts";
 import { geckoSprite } from "@ultragecko/pitch/gecko/picture.ts";
 import { GECKO_COLORS, GECKO_POSES as POSES, type GeckoAvatar, type GeckoPose } from "@ultragecko/pitch/gecko/svg.ts";
 import type { InputEvent } from "../input";
-import { mics } from "../mics/manager";
-import { NAME_MAX } from "../settings";
 import type { SoundName } from "../theme/sfx";
 import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
+import { backButton, key } from "../ui/keys";
 import type { Screen } from "./screen";
 
 /** A made-up line of a song, repeated: pose and how long it holds. */
@@ -71,7 +68,6 @@ export interface GeckoOwner {
 
 export class GeckoScreen implements Screen {
   readonly el: HTMLElement;
-  private name: string;
   private avatar: GeckoAvatar;
   private stage: Stage = "sing";
   private index = 0;
@@ -92,23 +88,10 @@ export class GeckoScreen implements Screen {
 
   constructor(
     private readonly onBack: () => void,
-    private readonly owner?: GeckoOwner,
+    private readonly owner: GeckoOwner,
   ) {
-    this.name = owner?.name ?? (mics().players()[0]?.name ?? "Player 1").slice(0, NAME_MAX);
-    this.avatar = owner?.gecko ?? avatarFromName(this.name);
-    const nameRow: Row = {
-      label: "Name",
-      help: "Type a name to see the gecko it gets (Backspace deletes). The same name always gets the same gecko.",
-      value: () => this.name,
-    };
-    const resetRow: Row = {
-      label: "From the name",
-      help: "Back to the gecko the name gets. It then changes with the name until you choose one here again.",
-      value: () => (this.owner?.gecko ? "Use it ›" : "In use"),
-      action: () => this.reset(),
-    };
+    this.avatar = owner.gecko ?? avatarFromName(owner.name);
     this.rows = [
-      ...(owner ? [] : [nameRow]),
       {
         label: "Colour",
         help: "The gecko's skin and its neon outline.",
@@ -160,7 +143,12 @@ export class GeckoScreen implements Screen {
         value: () => "Surprise me ›",
         action: () => this.shuffle(),
       },
-      ...(owner ? [resetRow] : []),
+      {
+        label: "From the name",
+        help: "Back to the gecko the name gets. It then changes with the name until you choose one here again.",
+        value: () => (this.owner.gecko ? "Use it ›" : "In use"),
+        action: () => this.reset(),
+      },
     ];
     this.rowEls = this.rows.map((row, i) => this.rowEl(row, i));
     for (const pose of POSES) {
@@ -171,7 +159,7 @@ export class GeckoScreen implements Screen {
     this.el = h(
       "div",
       "screen settings geckos",
-      h("header", "screen-head", h("h1", {}, owner ? `${owner.name}’s gecko` : "Preview geckos")),
+      h("header", "screen-head", backButton(), h("h1", {}, `${owner.name}’s gecko`)),
       h(
         "div",
         "settings-body",
@@ -179,19 +167,7 @@ export class GeckoScreen implements Screen {
         h("div", "gecko-stage", this.stageCanvas),
         h("div", "gecko-poses", [...this.tiles.values()].map((t) => t.el)),
       ),
-      h(
-        "p",
-        "key-hint",
-        h("kbd", {}, "↑↓"),
-        " Select  ",
-        h("kbd", {}, "←→"),
-        " Change  ",
-        ...(owner ? [] : [h("kbd", {}, "A–Z"), " Type the name  "]),
-        h("kbd", {}, "Ctrl R"),
-        " Shuffle  ",
-        h("kbd", {}, "Esc"),
-        " Back",
-      ),
+      h("p", "key-hint", ...key("↑↓", "Select"), ...key("←→", "Change"), ...key("Ctrl R", "Shuffle", "random"), ...key("Esc", "Back", "back")),
     );
   }
 
@@ -201,7 +177,7 @@ export class GeckoScreen implements Screen {
     return h(
       "li",
       {
-        class: `settings-row${row.label === "Name" ? " gecko-name" : ""}${row.adjust ? "" : " fixed"}${row.swatches ? " with-swatches" : ""}`,
+        class: `settings-row${row.adjust ? "" : " fixed"}${row.swatches ? " with-swatches" : ""}`,
         "data-sfx": rowSound(row) ?? "move",
         onclick: () => {
           this.focus(i);
@@ -237,15 +213,9 @@ export class GeckoScreen implements Screen {
 
   private change(to: Partial<GeckoAvatar>): void {
     this.avatar = { ...this.avatar, ...to };
-    if (this.owner) this.owner.save((this.owner.gecko = this.avatar));
+    this.owner.save((this.owner.gecko = this.avatar));
     this.render();
     void this.draw();
-  }
-
-  private setName(name: string): void {
-    if (name === this.name) return refuse(); // nothing to delete, or full
-    this.name = name;
-    this.change(avatarFromName(name));
   }
 
   private shuffle(): void {
@@ -253,9 +223,9 @@ export class GeckoScreen implements Screen {
   }
 
   private reset(): void {
-    if (!this.owner?.gecko) return refuse();
+    if (!this.owner.gecko) return refuse();
     this.owner.save((this.owner.gecko = null));
-    this.avatar = avatarFromName(this.name);
+    this.avatar = avatarFromName(this.owner.name);
     this.render();
     void this.draw();
   }
@@ -335,10 +305,6 @@ export class GeckoScreen implements Screen {
 
   handleInput(e: InputEvent): boolean {
     const row = this.rows[this.index];
-    if (row.label === "Name" && (e.text !== undefined || e.action === "backspace")) {
-      this.setName(e.text !== undefined ? (this.name + e.text).slice(0, NAME_MAX) : this.name.slice(0, -1));
-      return true;
-    }
     switch (e.action) {
       case "up":
         this.focus((this.index + this.rows.length - 1) % this.rows.length);
@@ -353,9 +319,7 @@ export class GeckoScreen implements Screen {
         return true;
       case "confirm":
         if (row.action) row.action();
-        else if (row.adjust) row.adjust(1);
-        // Enter on the name finishes it: on to the colour.
-        else this.focus(this.index + 1);
+        else row.adjust?.(1);
         return true;
       case "random":
         this.shuffle();

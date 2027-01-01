@@ -13,7 +13,7 @@ Source of truth: `crates/server/src/queue/` (`mod.rs`: state, rules, persistence
 
 | Listener | Prefix | Who | Can do |
 | --- | --- | --- | --- |
-| HTTPS, all interfaces (phones) | `/guest/v1` | any device on the LAN | search the library, one song's summary and cover image; read the queue; add, move and remove **its own** entries |
+| HTTPS, all interfaces (phones) | `/guest/v1` | any device on the LAN | search the library, one song's summary and cover image; read the queue; add, move and remove **its own** entries; vote, request songs, join the line-up, choose its own duet part |
 | HTTP, `127.0.0.1` only | `/api/v1/queue` | the game UI | everything: add without caps, move/remove any entry, clear, start/stop songs, report lane scores, settings |
 
 The full `/api/v1` (song files including `.txt`, audio and video, settings, highscores, scan
@@ -46,7 +46,7 @@ the `X-Device-Id` header; the event stream, which cannot send headers, as `?devi
 - **Ownership:** guests remove and move only their own entries (`403 not_yours` otherwise).
   The host can change everything.
 - **Per-guest cap:** a guest may have at most `max_per_guest` songs waiting (1–20, set in the
-  game's settings: "Songs per guest"). 0 is "Auto", the game's default: about 12 waiting songs
+  game's settings: "Songs & votes per guest"). 0 is "Auto", the game's default: about 12 waiting songs
   shared between the phones here, 1–5 each (a phone counts until 10 minutes after it was last
   seen). `you.max` is the cap now. Songs that were sung or removed no longer count; queued songs
   stay when the cap drops. `409 limit_reached`. The host has no cap.
@@ -54,8 +54,12 @@ the `X-Device-Id` header; the event stream, which cannot send headers, as `?devi
   the next song, one's own song, or the same song twice. It is spent until that song was sung
   or removed, then it comes back. `you.votes_left` is never negative when the cap drops.
 - **Requests:** songs the library does not have (`requests`), most wanted first. The same title
-  and artist again only raises `count`. At most 200, 10 per guest, 80 characters a field. One
-  goes when the host ticks it off or the library has the song (`409 in_library` when asking for it).
+  and artist (ignoring case and punctuation) is one request: another guest only raises `count`,
+  the same guest again gets `409 already_requested`. At most 200, 10 per guest, 80 characters a
+  field. An optional `note` ("as a duet", "the live version") is kept per guest and shown with the
+  request (`notes`, each text once); asking again with another note replaces one's own. One goes
+  when the host ticks it off or the library has the song (`409 in_library` when asking for it).
+  With a note neither applies: another version may be meant, so only the host removes it.
 - **No duplicates:** a song can be in the queue once (`409 already_queued`); guests also
   cannot queue the song that is playing.
 - **Only playable songs** can be added (`422 not_playable`).
@@ -124,7 +128,7 @@ queue switched off and is not persisted.
   as `waiting`, until they say they are ready by joining again. They can leave. Waiting alone
   does not start the game's countdown.
 - In a duet (`voices` has the voices' names) joining may name a `part` (0-based voice); joining
-  again changes it. The game asks only when somebody has not chosen.
+  again changes it. The game asks only when somebody has not chosen, see "Duet parts".
 - `full`: every place is taken, or every connected player has joined. The game's countdown
   follows it.
 - It ends when the song starts (`POST /playing`), when the game closes it
@@ -148,6 +152,19 @@ queue switched off and is not persisted.
 `slots` are the places to show: the taken ones and as many free ones as connected players
 could still take. `mine` and `can_join` (the game counts this phone as a connected player) are for guests; the
 game's view has each singer's `mic_key` instead, which guests never see.
+
+## Duet parts
+
+The line-up is over once the song starts, but the game may still ask who sings which part before
+the music plays. While it asks, `now_playing.parts` is there, and a singer can choose on their
+phone too:
+
+- The game opens the question with `PUT /api/v1/queue/playing/parts`, sets a part chosen on the
+  computer with `POST` and ends it with `DELETE`. It follows the phones' choices through the
+  event stream.
+- A guest sets only their own part, with `POST /guest/v1/playing/part {part}`: `409 parts_closed`
+  once the song runs, `409 not_a_singer` if their phone does not sing it.
+- Not persisted; it ends with the song at the latest.
 
 ## Persistence
 
@@ -174,9 +191,10 @@ Errors use the library API's body: `{"error": {"code", "message"}}`.
 | `GET /songs/{id}/cover` | The cover image (index-resolved, like `/api/v1/songs/{id}/cover`; `Cache-Control: private, max-age=3600`); `?w=<px>` returns a cached thumbnail as described in `docs/library-api.md`, and the phone page adds `&v=<cover_version>` so a replaced cover gets a new URL. No other file kind exists here. |
 | `GET /queue` | `QueueView` for the device in `X-Device-Id` (without the header: no `mine`, no `you`). |
 | `POST /queue/{entry_id}/vote` | Vote a song up, see "Rules". Returns the `QueueView`. |
-| `POST /requests` `{title, artist, name}` | Ask for a song that is not in the library. Returns the `QueueView`. |
+| `POST /requests` `{title, artist, name, note?}` | Ask for a song that is not in the library. Returns the `QueueView`. |
+| `POST /playing/part` `{part}` | Choose one's own part (0-based voice) while the game asks, see "Duet parts". Returns the `QueueView`. |
 | `POST /lineup` `{lineup_id, join, part?}` | Join (`true`) or leave (`false`) the open line-up with this phone, see "Line-up". Returns the `QueueView`; counts as an edit for the rate limit. |
-| `GET /queue/events?device=ID` | Server-Sent Events: an event `queue` with the `QueueView` now and after every change; keep-alive comments every 15 s. |
+| `GET /queue/events?device=ID` | Server-Sent Events: an event `queue` with the `QueueView` now and after every change; an event `alive` every 10 s, so a phone that slept notices a dead stream (it opens a new one after 25 s without any event). |
 | `POST /queue` `{song_id, name}` | Add (needs `X-Device-Id`). `201` with the `QueueEntry`. |
 | `DELETE /queue/{entry_id}` | Remove one of your entries. Returns the `QueueView`. |
 | `POST /queue/{entry_id}/move` `{direction: "up" \| "down"}` | Swap with your own previous/next entry (no-op at the ends). Returns the `QueueView`. |
@@ -213,7 +231,7 @@ Errors use the library API's body: `{"error": {"code", "message"}}`.
      "artist": "Atlas Kettle", "display_artist": "Atlas Kettle", "year": null, "duet": false, "has_cover": true, "tags": []},
      "added_by": "Ben", "by_host": false, "added_at": 1797602431, "mine": false, "votes": 2, "voted": true}
   ],
-  "requests": [{"id": 5, "title": "Night Bus", "artist": "", "added_by": "Ben", "count": 2, "mine": false}],
+  "requests": [{"id": 5, "title": "Night Bus", "artist": "", "added_by": "Ben", "count": 2, "mine": false, "notes": ["the live version"]}],
   "you": {"queued": 0, "max": 3, "votes_left": 2, "player": 1}
 }
 ```
@@ -248,6 +266,9 @@ microphone (see `PUT /seats`).
 | `PUT /config` `{enabled, auto_advance, max_per_guest}` | Settings (the game UI pushes its settings here). |
 | `POST /playing` `{song_id, entry_id?}` | A song started (see above). Returns the now-playing view. |
 | `PUT /playing/lanes` `{lanes: [{player, name, color, score, gecko, mic_key}]}` | Live lanes (max 9; `player` is the place, default: the position; colour must be `#rgb`/`#rrggbb`/`#rrggbbaa`, scores are clamped to 10000). `204`. |
+| `PUT /playing/parts` `{voices: [name], singers: [{mic_key, part}]}` | Ask who sings which part, see "Duet parts" (`now_playing.parts`: the game sees `singers`, a guest only `mine`). |
+| `POST /playing/parts` `{mic_key, part}` | A part chosen on the computer. |
+| `DELETE /playing/parts` | Every part is settled. |
 | `DELETE /playing?requeue=bool` | The song ended. |
 | `PUT /seats` `{seats: [{player, mic_key}], inactive?: [mic_key]}` | Players who sing every song and their microphones, and the phones switched off (max 256; seats: max 9, `player` 1–9, `mic_key` at most 96 bytes). Bumps the revision only when they changed. `204`. Not persisted. |
 | `PUT /lineup` `{song_id, entry_id?, players}` | Open the line-up for a song (max 64 players), see "Line-up". |
@@ -265,4 +286,4 @@ microphone (see `PUT /seats`).
 - Tests: `crates/server/tests/queue_api.rs` (rules, caps, validation, rate limit,
   persistence, live events), the LAN exposure test in `crates/server/src/main.rs`, and
   `pnpm queue-e2e --library DIR` (`shell/e2e/queue-e2e.mts`: the real app in Electron and
-  two headless Chromium phones) and `pnpm join-e2e` (the line-up).
+  two headless Chromium phones) and `pnpm join-e2e` (the line-up, duet parts, a phone that slept).

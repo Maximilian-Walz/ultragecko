@@ -249,16 +249,21 @@ impl Lineup {
         Ok(())
     }
 
-    /// The player is there, and sings `part` of a duet (`None`: as before).
-    pub fn confirm(&mut self, mic_key: &str, part: Option<u8>) -> QResult<()> {
-        if let Some(p) = part {
-            if usize::from(p) >= self.voices.len() {
-                return Err(QueueError::bad_request("no such voice"));
+    pub fn check_part(&self, part: Option<u8>) -> QResult<()> {
+        match part {
+            Some(p) if usize::from(p) >= self.voices.len() => {
+                Err(QueueError::bad_request("no such voice"))
             }
+            _ => Ok(()),
+        }
+    }
+
+    /// The player is there, and sings `part` of a duet (`None`: as before).
+    pub fn confirm(&mut self, mic_key: &str, part: Option<u8>) {
+        if let Some(p) = part {
             self.parts.insert(mic_key.to_string(), p);
         }
         self.waiting.take_if(|k| k == mic_key);
-        Ok(())
     }
 
     pub fn leave(&mut self, mic_key: &str) {

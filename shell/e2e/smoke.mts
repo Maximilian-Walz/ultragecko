@@ -779,7 +779,7 @@ const MOCK_DEVICES = `(() => {
  * (meters and notes fill in on the first frames and change the layout).
  */
 const MIC_ROW_VISIBLE = `(() => { const list = document.querySelector('.mics-list'); const f = list?.querySelector('.focused'); if (!f) return { ok: false, why: 'no focus' };
-  const row = f.closest('.mic-row, .mic-showall, .mic-action') ?? f; const lr = list.getBoundingClientRect(); const rr = row.getBoundingClientRect();
+  const row = f.closest('.mic-row, .mic-showall') ?? f; const lr = list.getBoundingClientRect(); const rr = row.getBoundingClientRect();
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); const margin = 3;
   const fadeT = list.classList.contains('fade-top') ? 1.4 * rem : 0; const fadeB = list.classList.contains('fade-bottom') ? 1.4 * rem : 0;
   const inside = rr.top >= lr.top + fadeT + margin && rr.bottom <= lr.bottom - fadeB - margin;
@@ -1070,6 +1070,8 @@ async function main(): Promise<void> {
     };
     const keyOf = (f: Focus) => (JSON.parse(f.key!) as { key: string }).key;
     await step([], (f) => f.cls === "mic-action" && /Start calibration/.test(f.hint), "starts on Calibrate latency", "03d-mics-nav-calibrate");
+    const order = (await page.evaluate("[...document.querySelector('.mics-table').children].map((e) => e.className.split(' ')[0])")) as string[];
+    check(order.join() === "mic-action,mics-columns,mics-list-wrap", "Calibrate latency stands above the table's head", order);
     const f0 = await step(["ArrowDown"], (f) => f.label === "Active" && /Active on \/ off/.test(f.hint), "↓ goes to the first mic's Active switch");
     const m0 = keyOf(f0);
     check((await mic(m0)).player, "players' inputs come first in the list", m0);
@@ -1122,6 +1124,13 @@ async function main(): Promise<void> {
     );
     await step(["ArrowLeft"], (f) => f.label === "Channel", "← back to Left");
     check((await mic(m0)).player && (await mic(m0)).name === "Ann" && !(await mic(right)).player, "the player is back on the left channel");
+    // Through Right to Both: the channel that appears is a player of its own once switched on.
+    await step(["ArrowRight", "ArrowRight"], (f) => f.label === "Channel", "→ → to Both");
+    await page.evaluate(`window.ugSettings.setPlayer(${JSON.stringify(m0)}, 'x', true)`);
+    const both = [await mic(m0), await mic(right)];
+    check(both.every((m) => m.player) && both[1].name === "Ann" && /^Player \d$/.test(both[0].name), "Both: the second player has a name of its own", both.map((m) => m.name));
+    await page.evaluate(`window.ugSettings.setPlayer(${JSON.stringify(m0)}, 'x', false)`);
+    await step(["ArrowLeft", "ArrowLeft"], (f) => f.label === "Channel", "← ← back to Left");
     await step(Array(6).fill("Shift+Tab"), (f) => f.label === "Active" && keyOf(f) === m0, "Shift+Tab back to the switch");
     const f1 = await step(["ArrowDown"], (f) => f.label === "Active" && keyOf(f) !== m0, "↓ goes to the next mic's switch");
     const m1 = keyOf(f1);

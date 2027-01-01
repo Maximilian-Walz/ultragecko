@@ -8,6 +8,7 @@ import { api, unplayableReason, type Highscore, type SongDetail, type SongSummar
 import { artistOf, shownTitle } from "@ultragecko/pitch/queue.ts";
 import { tagChips } from "../ui/tags";
 import { formatTime, h } from "../ui/dom";
+import { key } from "../ui/keys";
 import { icon } from "./icons";
 import type { PreviewPlayer } from "./preview";
 import { listOf, placeholder } from "./song-art";
@@ -78,7 +79,7 @@ export class DetailPanel {
               h("div", "detail-art detail-idle-art", icon("search")),
               h("h2", "detail-title", "Pick a song"),
               h("p", "detail-idle-text", list.total > 0 ? "Type to search, or press ↓ to browse." : "Type to search."),
-              h("p", "detail-meta", h("kbd", {}, "Ctrl R"), " Random song"),
+              h("p", "detail-meta", ...key("Ctrl R", "Random song", "random")),
             ]
           : []),
       );
