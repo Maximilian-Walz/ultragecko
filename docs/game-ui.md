@@ -56,8 +56,8 @@ electron (shell/)  ──spawn──▶  ultragecko serve --http-port 0 --https-
   `%APPDATA%\ultragecko\electron`, because Electron's default profile folder would be the
   server's data directory itself. The server is spawned with `windowsHide` (no console
   window on Windows).
-- Library overview (`web/app/src/screens/library.ts`, Settings → Library overview): five lists with
-  their counts: the guests' song requests (from the queue) and, from `/api/v1/problems`, songs
+- Library overview (`web/app/src/screens/library.ts`, Settings → Library overview): six lists with
+  their counts: the guests' song requests and the flagged songs (both from the queue) and, from `/api/v1/problems`, songs
   that cannot be sung (plus unreadable files), songs there more than once (`same_song`; duets and other versions are songs of their own), missing
   pictures and small faults (`playable=true`). `library-problems.ts` puts the reasons in plain
   words. It changes no song; "Show the file" gets the absolute path from `/api/v1/library/file`
@@ -287,7 +287,9 @@ screen is left only by its button or a key, never by a click anywhere else.
   sides show the change at once (`queueParts` in `queue/index.ts`). A mouse movement while the
   song plays shows a small "Esc Menu" button at the top. Space pauses in place (a small "Paused" chip; Space resumes, Esc opens the
   menu). Pause menu: Esc/F10; Resume, Restart, Finish song (results with the scores as
-  they stand; highscores are saved), Quit; the menu is the same glass card as results and
+  they stand; highscores are saved), Something's wrong (`queue/flag-panel.ts`: choosing it saves
+  a flag with the place in the song; then a reason and a typed note are optional, and the menu
+  is back; Ctrl+E does the same on the results, phones have a link at the song), Quit; the menu is the same glass card as results and
   settings (neon "Paused" heading, glass rows, the usual cyan focus, key hints). Title
   card: big while the song loads and for up to 2.8 s in all (never later than 4 s before
   the first note); its title is a neon sign that strikes on from unlit glass tubes

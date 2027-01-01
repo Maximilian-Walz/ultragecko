@@ -15,7 +15,9 @@
 //!   entries, with per-guest caps and rate limits.
 //! - [`lineup`] is who joined to sing the next song.
 //! - [`requests`] are the songs guests miss in the library.
+//! - [`flags`] are the songs somebody says something is wrong with.
 
+pub mod flags;
 pub mod lineup;
 pub mod requests;
 pub mod routes;
@@ -37,6 +39,7 @@ use crate::{
     gecko::{self, Gecko},
     library::tags,
 };
+use flags::{Complaint, Flag, FlagView};
 use lineup::{Lineup, LineupPlayer, LineupView};
 use requests::{Request, RequestView};
 
@@ -257,6 +260,7 @@ struct State {
     entries: Vec<Entry>,
     playing: Option<Playing>,
     requests: Vec<Request>,
+    flags: Vec<Flag>,
     /// Live, not persisted.
     #[serde(skip)]
     seats: Vec<Seat>,
@@ -306,6 +310,10 @@ pub struct QueueView {
     /// Songs guests miss in the library, most wanted first.
     #[serde(default)]
     pub requests: Vec<RequestView>,
+    /// Songs somebody says something is wrong with, newest first; only for
+    /// the game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flags: Option<Vec<FlagView>>,
     /// For guests: their own numbers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub you: Option<GuestInfo>,
@@ -807,6 +815,7 @@ impl Queue {
                 .map(|l| l.view(my_mic.as_deref(), matches!(viewer, Viewer::Host))),
             entries,
             requests: requests::view(&st.requests, device),
+            flags: matches!(viewer, Viewer::Host).then(|| flags::view(&st.flags)),
             you,
         }
     }
@@ -1074,6 +1083,51 @@ impl Queue {
             let before = st.requests.len();
             st.requests.retain(|r| !ids.contains(&r.id));
             if st.requests.len() == before {
+                return Err(QueueError::not_found());
+            }
+            Ok(())
+        })
+    }
+
+    /// Notes that something is wrong with a song. Guests need a name.
+    pub fn flag(
+        &self,
+        viewer: &Viewer,
+        song: QueueSong,
+        name: Option<&str>,
+        what: Complaint,
+    ) -> QResult<()> {
+        let name = name.and_then(clean_name);
+        let by = match viewer {
+            Viewer::Host => None,
+            Viewer::Anonymous => return Err(QueueError::bad_request("missing device id")),
+            Viewer::Guest(d) => Some((
+                d.as_str(),
+                name.as_deref().ok_or_else(|| {
+                    QueueError::bad_request("a name of 1 to 24 characters is required")
+                })?,
+            )),
+        };
+        self.mutate(|st| {
+            let id = st.next_id;
+            flags::add(&mut st.flags, id, song, by, what, now_unix())?;
+            st.next_id += 1;
+            Ok(())
+        })
+    }
+
+    /// The song of a flag.
+    pub fn flagged_song(&self, id: u64) -> Option<QueueSong> {
+        let st = self.state.lock().unwrap();
+        st.flags.iter().find(|f| f.id == id).map(|f| f.song.clone())
+    }
+
+    /// Ticks a flagged song off, with all its reports.
+    pub fn remove_flag(&self, id: u64) -> QResult<()> {
+        self.mutate(|st| {
+            let before = st.flags.len();
+            st.flags.retain(|f| f.id != id);
+            if st.flags.len() == before {
                 return Err(QueueError::not_found());
             }
             Ok(())

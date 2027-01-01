@@ -532,6 +532,10 @@ pub struct ProblemEntry {
     pub missing_media: Vec<MissingMedia>,
     /// This file has the same content as the listed song `id` and is hidden from listings.
     pub duplicate: bool,
+    /// The notes go on this long (ms) after the audio has ended: the audio is
+    /// cut short, or the notes' timing is wrong. Known once the loudness pass
+    /// has decoded the file.
+    pub cut_short_ms: Option<f64>,
 }
 
 /// A declared but unavailable media file.

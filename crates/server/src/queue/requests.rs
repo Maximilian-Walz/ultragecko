@@ -59,7 +59,7 @@ pub fn same_song(request: (&str, &str), title: &str, artist: &str) -> bool {
     key(request.0) == key(title) && (key(request.1).is_empty() || key(request.1) == key(artist))
 }
 
-fn clean(s: &str) -> String {
+pub(super) fn clean(s: &str) -> String {
     let s: String = s
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })

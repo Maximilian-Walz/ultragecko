@@ -67,6 +67,40 @@ export interface SongRequest {
   mine: boolean;
 }
 
+/** What can be wrong with a song, and how it is called. */
+export const FLAG_REASONS = [
+  ["ends_early", "Ends too early"],
+  ["timing", "Lyrics or notes out of time"],
+  ["notes", "Wrong notes"],
+  ["lyrics", "Wrong lyrics"],
+  ["sound", "Bad sound"],
+  ["video", "Wrong or missing video"],
+] as const;
+export type FlagReason = (typeof FLAG_REASONS)[number][0];
+/** Longest note of a flag, in characters. */
+export const FLAG_NOTE_MAX = 200;
+
+/** A song somebody says something is wrong with. */
+export interface SongFlag {
+  id: number;
+  song: QueueSong;
+  /** Oldest first, at least one. */
+  reports: FlagReport[];
+}
+
+export interface FlagReport {
+  /** null: flagged on the computer. */
+  name: string | null;
+  /** null: something else, or not said. */
+  reason: FlagReason | null;
+  /** May be empty. */
+  note: string;
+  /** Where in the song, if known. */
+  at_ms: number | null;
+  /** Unix seconds. */
+  flagged_at: number;
+}
+
 export interface QueueLane {
   /** 1-based player number. */
   player: number;
@@ -120,6 +154,8 @@ export interface QueueView {
   entries: QueueEntry[];
   /** Songs guests miss in the library, most wanted first. */
   requests: SongRequest[];
+  /** Flagged songs, newest first; only for the game UI. */
+  flags?: SongFlag[];
   /** Guests only: their own numbers. */
   you?: GuestInfo;
 }

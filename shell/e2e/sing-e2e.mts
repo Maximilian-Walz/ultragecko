@@ -1575,7 +1575,7 @@ async function pitchDotIntroTest(page: Page, q: string, key: string, part: Part,
   const f = await sample();
   check(f.voice && !f.show && f.dot.alpha === 0, "pitch dot: hidden behind the pause menu", f);
   // Quit to song select.
-  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await waitOrFail(page, `${screenName} === 'select'`, "song select", 10_000);
 }

@@ -156,6 +156,16 @@
   margin-bottom: 0.5rem;
 }
 
+.library-by {
+  display: block;
+  font-size: 1.1rem;
+  color: var(--text-3);
+}
+
+.library-action + .library-action {
+  margin-left: 0.6rem;
+}
+
 .library-file {
   font-size: 1.1rem;
   color: var(--text-3);

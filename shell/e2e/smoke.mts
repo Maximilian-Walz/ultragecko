@@ -738,6 +738,7 @@ async function leakChecks(page: Page): Promise<void> {
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await waitOrFail(page, `${screenName} === 'select'`, "song select after quitting", 5000);
   }
@@ -1328,6 +1329,7 @@ async function main(): Promise<void> {
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await sleep(600);
     check((await page.evaluate(screenName)) === "select", "Quit returns to song select");
@@ -1343,6 +1345,7 @@ async function main(): Promise<void> {
     check(!!started2 && (legacy as { kind: string }).kind !== "video", "legacy video falls back to a still image", legacy);
     await shot(page, "09-legacy-video-fallback");
     await page.keyboard.press("Escape");
+    await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
@@ -1415,6 +1418,7 @@ async function main(): Promise<void> {
       }
       await shot(page, `11-sing-${players}-players`);
       await page.keyboard.press("Escape");
+      await page.keyboard.press("ArrowDown");
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("ArrowDown");

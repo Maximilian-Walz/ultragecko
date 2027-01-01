@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { reasons } from "../src/library-problems.ts";
 
-const song = { playable: true, needs_conversion: false, duplicate: false, missing_media: [], diagnostics: [] };
+const song = { playable: true, needs_conversion: false, duplicate: false, missing_media: [], diagnostics: [], cut_short_ms: null as number | null };
 const fault = (kind: string, severity: "warning" | "error", line: number | null, message = kind) => ({ kind, severity, line, message });
 
 test("why a song cannot be sung", () => {
@@ -10,6 +10,10 @@ test("why a song cannot be sung", () => {
   assert.deepEqual(reasons({ ...song, playable: false, missing_media: [{ kind: "audio", declared: "a.mp3", reason: "not_found" }] }), ["The audio file “a.mp3” is not in the song's folder."]);
   assert.match(reasons({ ...song, missing_media: [{ kind: "cover", declared: "../c.jpg", reason: "outside_folder" }] })[0], /outside the song's folder/);
   assert.equal(reasons({ ...song, playable: false }).length, 1, "there is always a reason");
+});
+
+test("music that ends before the notes", () => {
+  assert.match(reasons({ ...song, cut_short_ms: 18_700 })[0], /ends 19 seconds before the last note/);
 });
 
 test("old notations the game understands are no fault", () => {

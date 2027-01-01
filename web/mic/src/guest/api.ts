@@ -1,6 +1,6 @@
 // Client for the guest API on the phone listener (`/guest/v1`, docs/queue-api.md).
 import type { Page } from "@ultragecko/pitch/api-types.ts";
-import type { GuestSong, OriginCount, QueueEntry, QueueView } from "@ultragecko/pitch/queue.ts";
+import type { FlagReason, GuestSong, OriginCount, QueueEntry, QueueView } from "@ultragecko/pitch/queue.ts";
 import { deviceId } from "../identity.ts";
 import { onWake } from "../wake.ts";
 
@@ -97,6 +97,10 @@ export const guestApi = {
   /** Asks for a song that is not in the library. */
   requestSong(title: string, artist: string, note: string, name: string): Promise<QueueView> {
     return request("POST", "/requests", { title, artist, note, name });
+  },
+  /** Says that something is wrong with a song. */
+  flag(songId: string, reason: FlagReason | null, note: string, name: string): Promise<QueueView> {
+    return request("POST", "/flags", { song_id: songId, reason, note, name });
   },
   /**
    * Joins the open song with this phone, or leaves it. Joining again says that one who was

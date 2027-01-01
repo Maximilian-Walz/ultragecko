@@ -6,6 +6,7 @@ import { artistOf, shownTitle, type GuestSong } from "@ultragecko/pitch/queue.ts
 import { guestApi, GuestApiError, type SongFilters } from "./api.ts";
 import { artistLine, cover, formatLength, h, tagChips } from "./dom.ts";
 import { isFavorite, searchFavorites, toggleFavorite } from "./favorites.ts";
+import { flagButton } from "./flag.ts";
 import { askName, closeSheet, openSheet, toast } from "./sheet.ts";
 import { store } from "./store.ts";
 
@@ -427,6 +428,7 @@ export function openSong(s: GuestSong): void {
       heartButton(s, "detail-fav"),
       h("button", { type: "button", class: "secondary", "data-close": "" }, "Close"),
     ),
+    flagButton(s),
   );
   // Keep the button state live while the sheet is open (someone else may add it).
   let unsub: (() => void) | null = null;

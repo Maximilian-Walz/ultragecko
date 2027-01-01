@@ -502,6 +502,35 @@ async function main(): Promise<void> {
     const benHeader = await ben.page.locator("#now").textContent();
     check(/Now playing/.test(benHeader ?? "") && /Added by Anna/.test(benHeader ?? "") && !/player 1/.test(benHeader ?? ""), "other guests see who added it, not someone else's lane", benHeader);
 
+    // --- "Something's wrong": on a phone, in the pause menu, on the results ---------------
+    const reports = `(window.ugQueue.view.flags ?? []).flatMap((f) => f.reports.map((r) => [f.song.title, r.name, r.reason, r.note, r.at_ms !== null]))`;
+    await ben.tab("queue");
+    await ben.page.click(".playing-card .flag-link");
+    await ben.page.click(".flag-reason:has(input[value=lyrics])");
+    await ben.page.fill("#flag-note", "second verse");
+    await shot(ben.page, "phone-15-flag");
+    await ben.page.click(".flag-form button.primary");
+    await waitFor(game, `${reports}.length === 1`, 5000);
+    check(JSON.stringify(await game.evaluate(reports)) === JSON.stringify([[titleA, "Ben", "lyrics", "second verse", false]]), "a phone flags the song that is playing", await game.evaluate(reports));
+    check((await ben.view())!.flags === undefined, "phones do not get the list of flagged songs");
+    await game.keyboard.press("Escape");
+    for (let i = 0; i < 3; i++) await game.keyboard.press("ArrowDown");
+    await game.keyboard.press("Enter");
+    await waitFor(game, `${reports}.length === 2`, 5000);
+    check(JSON.stringify(((await game.evaluate(reports)) as unknown[])[1]) === JSON.stringify([titleA, null, null, "", true]), "pause menu: one press saves the flag, with the place in the song", await game.evaluate(reports));
+    await game.keyboard.press("ArrowDown");
+    await game.keyboard.type("too soon 1");
+    await sleep(200);
+    await shot(game, "game-2b-flag");
+    await game.keyboard.press("Enter");
+    await waitFor(game, "!document.querySelector('.flag-panel')", 5000);
+    check(JSON.stringify(((await game.evaluate(reports)) as unknown[]).slice(1)) === JSON.stringify([[titleA, null, "ends_early", "too soon 1", true]]), "then a reason and a note complete it", await game.evaluate(reports));
+    const menu = await game.evaluate("[window.ugApp.current.state, document.querySelector('.pause-menu:not(.covered) .menu-item:nth-child(4)')?.textContent]");
+    check(JSON.stringify(menu) === '["paused","✓ Flagged"]', "the pause menu is back and says so", menu);
+    await shot(game, "game-2c-flagged-menu");
+    await game.keyboard.press("Escape");
+    check(!!(await waitFor(game, "window.ugApp.current.state === 'playing'", 3000)), "Esc goes on singing");
+
     // --- results hand-off ---------------------------------------------------------------
     await game.evaluate("window.ugApp.current.finish(true, true)");
     await waitOrFail(game, "document.querySelector('.queue-handoff.counting')", "the hand-off countdown", 5000);
@@ -512,10 +541,17 @@ async function main(): Promise<void> {
     check(v.now_playing === null, "the finished song is no longer playing", v.now_playing);
     await sleep(1200);
     await shot(game, "game-3-results-handoff-countdown");
+    await game.keyboard.press("Control+E");
+    await sleep(300);
+    await shot(game, "game-3b-results-flag");
+    const open = await game.evaluate("[!!document.querySelector('.results > .flag-panel'), !!document.querySelector('.queue-handoff.counting')]");
+    await game.keyboard.press("Escape");
+    const after = await game.evaluate("[!!document.querySelector('.flag-panel'), 'saved' in window.ugApp.current, document.querySelector('.flag-key')?.textContent]");
+    check(JSON.stringify([open, after]) === '[[true,false],[false,true,"✓ Flagged"]]', "Ctrl+E on the results flags the song and stops the countdown; Esc stays on the results", { open, after });
     await game.keyboard.press("ArrowLeft"); // any key cancels
     await sleep(300);
     const cancelled = await game.evaluate("!document.querySelector('.queue-handoff.counting') && !!document.querySelector('.handoff-go')");
-    check(!!cancelled, "any key cancels the countdown");
+    check(!!cancelled, "the countdown is off");
     await shot(game, "game-4-results-handoff-cancelled");
     await sleep(11_000);
     check((await game.evaluate("'saved' in window.ugApp.current")) === true, "after cancelling, nothing starts by itself");

@@ -23,7 +23,7 @@
  * The phone URL (mic setup QR code and text) advertises a made-up LAN address
  * (192.168.1.50), so no screenshot shows the machine's real address.
  *
- * Output (1920x1080 unless noted): song-select, mic-setup, settings, sing-2-players,
+ * Output (1920x1080 unless noted): song-select, mic-setup, settings, library, sing-2-players,
  * sing-title-card, sing-9-players, results-4-players, phone (three phone tabs side by side),
  * sing.gif (animated, ~7 s, unless --no-anim).
  */
@@ -487,6 +487,8 @@ async function main(): Promise<void> {
       const e = view.entries.findLast((x) => x.added_by === "Lina");
       if (e) await post(`queue/${e.id}/vote`, {});
       await post("requests", { title: "Night Bus to Nowhere", artist: "The Commuters", note: "the live version", name: "Omar" });
+      await post("requests", { title: "Paper Boats", artist: "Ada & the Harbour", name: "Omar" });
+      await post("requests", { title: "Last Train Home", artist: "Neon Gardeners", note: "as a duet, please", name: "Omar" });
     });
 
     // --- song select: second row, a song with highscores --------------------------------------
@@ -527,6 +529,12 @@ async function main(): Promise<void> {
       while (w.nextNode()) if (w.currentNode.textContent!.includes(dir)) w.currentNode.textContent = "/home/party/UltraStar";
     }, path.basename(library));
     await shot(page, "settings");
+
+    // --- library overview: what guests asked for ------------------------------------------------
+    await page.evaluate("[...document.querySelectorAll('.settings-row')].find((e) => e.querySelector('.settings-label').textContent === 'Library overview').click()");
+    await waitFor(page, "document.querySelectorAll('.library-row').length >= 3 && ![...document.querySelectorAll('.library-count')].some((e) => e.textContent.includes('…'))", 8000);
+    await sleep(800);
+    await shot(page, "library");
     await page.evaluate("window.ugApp.show(window.ugApp.select)");
     await sleep(500);
 

@@ -12,7 +12,7 @@ import { api } from "./api";
 import { shell } from "./bridge";
 import { installKeyboard, setInputTarget } from "./input";
 import { mics } from "./mics/manager";
-import { installQueue, queueHandoff, queueParts, queueSingerPrompt, queueSongEnded, queueSongStarted } from "./queue";
+import { installQueue, queueFlagPanel, queueHandoff, queueParts, queueSingerPrompt, queueSongEnded, queueSongStarted } from "./queue";
 import { GeckoScreen } from "./screens/gecko";
 import { LibraryScreen } from "./screens/library";
 import { LibraryPickerScreen } from "./screens/library-picker";
@@ -121,10 +121,11 @@ class App {
       {
         onSingers: start,
         remoteParts: queueParts,
+        flag: queueFlagPanel,
         onFinished: (result) => {
           queueSongEnded();
           const results = new ResultsScreen(result, () => this.show(this.select));
-          queueHandoff(results);
+          queueHandoff(results, result.song);
           this.show(results);
         },
         onQuit: () => {

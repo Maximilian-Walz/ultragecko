@@ -745,17 +745,23 @@ fn missing_media(conn: &Connection, rowid: i64) -> rusqlite::Result<Vec<MissingM
     .collect()
 }
 
+/// How long (ms) a song's notes go on after its audio has ended; NULL when
+/// they do not (a last note held a little too long is no fault).
+const CUT_SHORT: &str = "(SELECT s.notes_end_ms - m.audio_ms FROM media m
+     WHERE m.song_rowid = s.rowid AND m.kind = 'audio' AND s.notes_end_ms > m.audio_ms + 2000)";
+
 /// `GET /problems`.
 pub fn problems(conn: &Connection, q: &ProblemQuery) -> QResult<ProblemsResponse> {
     let (limit, offset) = page_bounds(q.limit, q.offset);
+    let warnings = format!(
+        "({CUT_SHORT} IS NOT NULL OR (s.warning_count > 0 AND EXISTS (SELECT 1 FROM diagnostics d
+         WHERE d.song_rowid = s.rowid AND d.severity = 'warning' AND d.kind <> 'deprecated')))"
+    );
     let mut conds = vec![match q.filter.as_deref().unwrap_or("all") {
         "all" => "(s.error_count > 0 OR s.warning_count > 0 OR s.missing_count > 0 OR s.needs_conversion OR NOT s.is_primary)",
         "errors" => "s.error_count > 0",
         // Without old notations the game understands (`deprecated`): nothing to look at.
-        "warnings" => {
-            "s.warning_count > 0 AND EXISTS (SELECT 1 FROM diagnostics d
-             WHERE d.song_rowid = s.rowid AND d.severity = 'warning' AND d.kind <> 'deprecated')"
-        }
+        "warnings" => &warnings,
         "missing_media" => "s.missing_count > 0",
         "duplicates" => "NOT s.is_primary",
         "unplayable" => "NOT s.playable",
@@ -813,23 +819,25 @@ pub fn problems(conn: &Connection, q: &ProblemQuery) -> QResult<ProblemsResponse
     args.push(Value::Integer(limit.into()));
     args.push(Value::Integer(offset.into()));
     let order = match q.filter.as_deref() {
-        Some("same_song") => "s.group_key, s.is_duet, s.is_primary DESC,",
-        _ => "s.playable, s.error_count DESC,",
+        Some("same_song") => "s.group_key, s.is_duet, s.is_primary DESC,".to_string(),
+        Some("warnings") => format!("s.playable, {CUT_SHORT} DESC, s.error_count DESC,"),
+        _ => "s.playable, s.error_count DESC,".to_string(),
     };
     let sql = format!(
-        "SELECT {SUMMARY_COLS}, s.is_primary FROM songs s WHERE {where_}
+        "SELECT {SUMMARY_COLS}, s.is_primary, {CUT_SHORT} FROM songs s WHERE {where_}
          ORDER BY {order} s.library_id, s.rel_path LIMIT ? OFFSET ?"
     );
     let mut stmt = conn.prepare(&sql)?;
-    let rows: Vec<(i64, SongSummary, bool)> = stmt
+    let rows: Vec<(i64, SongSummary, bool, Option<f64>)> = stmt
         .query_map(params_from_iter(args.iter()), |r| {
             let (rowid, s) = summary_from_row(r)?;
-            Ok((rowid, s, r.get(SUMMARY_N)?))
+            Ok((rowid, s, r.get(SUMMARY_N)?, r.get(SUMMARY_N + 1)?))
         })?
         .collect::<Result<_, _>>()?;
     let mut items = Vec::with_capacity(rows.len());
-    for (rowid, s, primary) in rows {
+    for (rowid, s, primary, cut_short_ms) in rows {
         items.push(ProblemEntry {
+            cut_short_ms,
             diagnostics: problem_diagnostics(conn, rowid)?,
             missing_media: missing_media(conn, rowid)?,
             id: s.id,
@@ -881,6 +889,30 @@ pub fn file_path(
         p.extend(path.split('/'));
         p
     }))
+}
+
+/// Absolute path of a song's `.txt`. An edited file has another id: then the
+/// one with the same title and artist (and as much a duet) counts.
+pub fn song_path(
+    conn: &Connection,
+    id: &str,
+    title: &str,
+    artist: &str,
+    duet: bool,
+) -> rusqlite::Result<Option<std::path::PathBuf>> {
+    let found: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT library_id, rel_path FROM songs
+             WHERE song_id = ?1 OR (title = ?2 AND artist = ?3 AND is_duet = ?4)
+             ORDER BY song_id = ?1 DESC, is_primary DESC LIMIT 1",
+            rusqlite::params![id, title, artist, duet],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    match found {
+        Some((library_id, path)) => file_path(conn, library_id, &path),
+        None => Ok(None),
+    }
 }
 
 fn unreadable_files(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<UnreadableFile>> {

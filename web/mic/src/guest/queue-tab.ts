@@ -7,6 +7,7 @@ import { shownTitle, type NowPlaying, type QueueEntry, type QueueView } from "@u
 import { guestName, onNameChange } from "../identity.ts";
 import { guestApi, GuestApiError } from "./api.ts";
 import { artistLine, cover, h } from "./dom.ts";
+import { flagButton } from "./flag.ts";
 import { askName, toast } from "./sheet.ts";
 import { store } from "./store.ts";
 
@@ -221,5 +222,6 @@ function nowPlayingCard(np: NowPlaying): HTMLElement {
           ),
         )
       : null,
+    flagButton(np.song),
   );
 }

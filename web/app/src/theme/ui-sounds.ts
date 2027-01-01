@@ -50,6 +50,7 @@ export function actionSound(e: InputEvent): SoundName | null {
     case "queueNext":
     case "queueOpen":
     case "update":
+    case "flag":
     case "filter":
       return "confirm";
     case "back":

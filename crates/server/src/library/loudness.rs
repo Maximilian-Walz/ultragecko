@@ -46,6 +46,9 @@ pub struct Loudness {
     pub lufs: f64,
     /// True peak over all channels, dBTP (may be above 0 for clipped masters).
     pub peak_db: f64,
+    /// How long the file plays; `None` when it was not decoded to its end
+    /// or too much of it is damaged to tell.
+    pub audio_ms: Option<f64>,
 }
 
 /// Result of [`measure`].
@@ -87,6 +90,8 @@ const MAX_BAD_PACKETS: u32 = 64;
 /// A file whose decoding breaks off (a damaged stretch the decoder cannot
 /// resynchronise after) is measured up to there if it got this far.
 const MIN_PARTIAL_SECONDS: u64 = 30;
+/// More packets than this left out (about half a second): the length is unknown.
+const MAX_BAD_FOR_LENGTH: u32 = 20;
 
 fn codecs() -> &'static CodecRegistry {
     static REGISTRY: OnceLock<CodecRegistry> = OnceLock::new();
@@ -221,6 +226,8 @@ fn measure_opened(opened: Opened, keep_going: &mut dyn FnMut() -> bool) -> Outco
     let mut frames: u64 = 0;
     let mut next_check: u64 = 0;
     let mut bad_in_a_row = 0u32;
+    let mut bad = 0u32;
+    let mut to_end = false;
     // Enough decoded to stand for the file when the rest is damaged?
     let enough = |meter: &Option<(EbuR128, u32, u32)>, frames: u64| {
         meter
@@ -230,7 +237,10 @@ fn measure_opened(opened: Opened, keep_going: &mut dyn FnMut() -> bool) -> Outco
     loop {
         let packet = match format.next_packet() {
             Ok(Some(p)) => p,
-            Ok(None) => break,
+            Ok(None) => {
+                to_end = true;
+                break;
+            }
             // A truncated file: measure what is there.
             Err(SymError::IoError(_)) if meter.is_some() => break,
             Err(SymError::ResetRequired) => break,
@@ -248,6 +258,7 @@ fn measure_opened(opened: Opened, keep_going: &mut dyn FnMut() -> bool) -> Outco
             Err(SymError::DecodeError(e)) => {
                 // Players skip a corrupt frame; so does the measurement.
                 bad_in_a_row += 1;
+                bad += 1;
                 if bad_in_a_row > MAX_BAD_PACKETS {
                     if enough(&meter, frames) {
                         break;
@@ -305,7 +316,7 @@ fn measure_opened(opened: Opened, keep_going: &mut dyn FnMut() -> bool) -> Outco
             break;
         }
     }
-    let Some((m, channels, _)) = meter else {
+    let Some((m, channels, rate)) = meter else {
         return Outcome::Failed("no audio decoded".into());
     };
     let lufs = match m.loudness_global() {
@@ -322,6 +333,8 @@ fn measure_opened(opened: Opened, keep_going: &mut dyn FnMut() -> bool) -> Outco
     Outcome::Measured(Loudness {
         lufs,
         peak_db: 20.0 * peak.log10(),
+        audio_ms: (to_end && bad <= MAX_BAD_FOR_LENGTH)
+            .then(|| frames as f64 * 1000.0 / f64::from(rate)),
     })
 }
 

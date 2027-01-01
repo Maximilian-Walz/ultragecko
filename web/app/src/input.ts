@@ -10,7 +10,7 @@
  * use bare letters. Commands are named keys (arrows, Enter, Esc, Tab, Space where nothing
  * is typed, F-keys) or Ctrl+letter (Ctrl+R random song, Ctrl+M mute the preview, Ctrl+O
  * songs from one origin, Ctrl+D duets / no duets, Ctrl+T songs with one tag, Ctrl+F the filter panel, Ctrl+U open the download page of an available update; song queue:
- * Ctrl+A add, Ctrl+N sing next, Ctrl+L queue list). Other
+ * Ctrl+A add, Ctrl+N sing next, Ctrl+L queue list; results: Ctrl+E something is wrong with the song). Other
  * Ctrl/Alt/Meta combinations are left to the shell (devtools, zoom).
  */
 
@@ -47,6 +47,8 @@ export type Action =
   | "queueNext"
   /** Song queue: open the queue list (Ctrl+L). */
   | "queueOpen"
+  /** Results: something is wrong with the song (Ctrl+E). */
+  | "flag"
   /** Song select: open the releases page when an update is available (Ctrl+U). */
   | "update";
 
@@ -99,6 +101,7 @@ const CTRL_ACTIONS: Record<string, Action> = {
   KeyN: "queueNext",
   KeyL: "queueOpen",
   KeyU: "update",
+  KeyE: "flag",
 };
 
 let target: InputHandler | null = null;

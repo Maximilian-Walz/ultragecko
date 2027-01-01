@@ -462,6 +462,48 @@
   margin-top: 1.6rem;
 }
 
+/* "Something's wrong" lies over the menu (and over the results). */
+.pause-menu.covered > .pause-panel {
+  visibility: hidden;
+}
+
+.pause-menu .flag-panel {
+  background: none;
+}
+
+.flag-panel {
+  z-index: 20;
+}
+
+.flag-panel .pause-panel {
+  width: 46rem;
+}
+
+.flag-about {
+  white-space: normal;
+}
+
+.flag-panel .menu-list {
+  margin-top: 1.2rem;
+}
+
+.flag-panel .menu-item {
+  font-size: 1.3rem;
+  padding: 0.5rem 1.1rem;
+}
+
+.flag-note {
+  margin-top: 1rem;
+  padding: 0.5rem 1.1rem;
+  border-bottom: 1.5px solid var(--edge);
+  font-size: 1.3rem;
+  overflow-wrap: anywhere;
+}
+
+.flag-note.empty {
+  color: var(--text-3);
+}
+
 .menu-list {
   list-style: none;
   margin: 2rem 0 0;

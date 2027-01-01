@@ -812,6 +812,46 @@ button.icon.remove.armed {
   margin-top: 0.75rem;
 }
 
+/* ---------------------------------------------------------------- something's wrong (flag.ts) */
+
+button.flag-link {
+  display: block;
+  width: auto;
+  margin: 0.8rem auto 0;
+  font-size: 0.9rem;
+}
+.flag-reasons {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.8rem;
+}
+.flag-reason input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+}
+.flag-reason {
+  position: relative;
+  display: block;
+}
+.flag-reason span {
+  display: block;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+}
+.flag-reason input:checked + span {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 1px var(--cyan);
+}
+.flag-reason input:focus-visible + span {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
 /* ---------------------------------------------------------------- your gecko (gecko-editor.ts) */
 
 .gecko-head {

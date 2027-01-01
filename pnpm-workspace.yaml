@@ -29,3 +29,7 @@ minimumReleaseAgeExclude:
 # (the Windows build is NSIS): its install script is not needed.
 allowBuilds:
   electron-winstaller: false
+# electron-updater asks for ~7.7.3, which has GHSA-rfgr-cjwv-66j6 (slow on crafted version
+# ranges). Drop this once electron-updater allows a fixed one.
+overrides:
+  "electron-updater>semver": ^7.8.6

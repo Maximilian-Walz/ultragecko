@@ -156,7 +156,8 @@ export class Handoff {
     if (e) this.start(e, auto);
   }
 
-  private cancel(): void {
+  /** Stops the countdown. */
+  cancel(): void {
     if (!this.counting) return;
     this.counting = false;
     window.clearInterval(this.timer);

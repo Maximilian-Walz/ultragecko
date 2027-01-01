@@ -773,7 +773,8 @@ fn write_song(
                 loudness_lufs = CASE WHEN resolved IS excluded.resolved THEN loudness_lufs END,
                 loudness_peak_db = CASE WHEN resolved IS excluded.resolved THEN loudness_peak_db END,
                 loudness_key = CASE WHEN resolved IS excluded.resolved THEN loudness_key END,
-                loudness_note = CASE WHEN resolved IS excluded.resolved THEN loudness_note END",
+                loudness_note = CASE WHEN resolved IS excluded.resolved THEN loudness_note END,
+                audio_ms = CASE WHEN resolved IS excluded.resolved THEN audio_ms END",
         )?;
         for (kind, declared) in &r.media {
             let (resolved, reason) = resolution(dirs, song_dir, declared);
@@ -903,7 +904,7 @@ fn probe_audio(
     // A changed file's loudness is stale: the loudness pass measures it again.
     let mut update = tx.prepare(
         "UPDATE media SET codec = ?, probe_key = ?, loudness_lufs = NULL, loudness_peak_db = NULL,
-         loudness_note = NULL WHERE song_rowid = ? AND kind = 'audio'",
+         loudness_note = NULL, audio_ms = NULL WHERE song_rowid = ? AND kind = 'audio'",
     )?;
     for (rowid, codec, key) in probed {
         update.execute(params![codec, key, rowid])?;

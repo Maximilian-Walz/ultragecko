@@ -113,9 +113,18 @@ export interface RemoteParts {
   close(): void;
 }
 
+/** An open "Something's wrong" panel (queue/flag-panel.ts). */
+export interface FlagPrompt {
+  readonly el: HTMLElement;
+  sound: SoundName | null | undefined;
+  handleInput(e: InputEvent): boolean;
+}
+
 export interface SingCallbacks {
   /** The game asks who sings which voice; `onChange`: changed on a phone. */
   remoteParts?(voices: string[], singers: PartOf[], onChange: (p: PartOf) => void): RemoteParts;
+  /** "Something's wrong" in the pause menu: flags the song at `atMs` and asks what it is. */
+  flag?(song: SongDetail, atMs: number, onClose: () => void): FlagPrompt;
   /** The singers are known (after `askSingers`), or the song can not be played after all. */
   onSingers?(): void;
   onFinished(result: SingResult): void;
@@ -195,6 +204,8 @@ export class SingScreen implements Screen {
   /** Small "paused" chip of a quick pause (Space), when no menu is open. */
   private pauseChip: HTMLElement | null = null;
   private pauseIndex = 0;
+  /** Over the pause menu. */
+  private flagPrompt: FlagPrompt | null = null;
   private prompt: SingerPrompt | null = null;
   private partsPanel: HTMLElement | null = null;
   private partsIndex = 0;
@@ -444,6 +455,7 @@ export class SingScreen implements Screen {
     this.background = null;
     this.pauseMenu?.remove();
     this.pauseMenu = null;
+    this.flagPrompt = null;
     this.pauseChip?.remove();
     this.pauseChip = null;
     this.partsPanel?.remove();
@@ -895,7 +907,7 @@ export class SingScreen implements Screen {
 
   // --- pause menu ------------------------------------------------------------------------
 
-  private static readonly PAUSE_ITEMS = ["Resume", "Restart", "Finish song", "Quit to song select"] as const;
+  private static readonly PAUSE_ITEMS = ["Resume", "Restart", "Finish song", "Something's wrong", "Quit to song select"] as const;
 
   /** Pauses playback; `menu`: open the pause menu, else only show the small paused chip. */
   private pause(menu: boolean): void {
@@ -951,6 +963,7 @@ export class SingScreen implements Screen {
   private resume(): void {
     this.pauseMenu?.remove();
     this.pauseMenu = null;
+    this.flagPrompt = null;
     this.pauseChip?.remove();
     this.pauseChip = null;
     if (this.state !== "paused") return;
@@ -977,9 +990,27 @@ export class SingScreen implements Screen {
     this.pauseMenu?.querySelectorAll(".menu-item").forEach((el, i) => el.classList.toggle("focused", i === this.pauseIndex));
   }
 
+  /** Flags the song where it is paused; the menu is there again afterwards. */
+  private flagSong(): void {
+    const menu = this.pauseMenu;
+    if (!menu || !this.song || !this.cb.flag) return;
+    this.flagPrompt = this.cb.flag(this.song, this.engine.songTimeMs(), () => {
+      this.flagPrompt = null;
+      menu.classList.remove("covered");
+      const item = menu.querySelectorAll(".menu-item")[SingScreen.PAUSE_ITEMS.indexOf("Something's wrong")];
+      item.textContent = "✓ Flagged";
+      this.pauseIndex = 0;
+      this.renderPause();
+    });
+    menu.classList.add("covered");
+    menu.append(this.flagPrompt.el);
+  }
+
   private choosePause(i: number): void {
+    if (SingScreen.PAUSE_ITEMS[i] === "Something's wrong") return this.flagSong();
     this.pauseMenu?.remove();
     this.pauseMenu = null;
+    this.flagPrompt = null;
     this.pauseChip?.remove();
     this.pauseChip = null;
     switch (SingScreen.PAUSE_ITEMS[i]) {
@@ -1066,6 +1097,12 @@ export class SingScreen implements Screen {
             this.pause(true);
             this.sound = "confirm";
           } else return false;
+          return true;
+        }
+        if (this.flagPrompt) {
+          const prompt = this.flagPrompt;
+          prompt.handleInput(e);
+          this.sound = prompt.sound;
           return true;
         }
         if (e.action === "up") this.pauseIndex = (this.pauseIndex + items - 1) % items;

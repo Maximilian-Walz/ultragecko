@@ -1290,3 +1290,103 @@ async fn a_note_asks_for_another_version() {
         .await;
     assert_eq!(v["requests"][0]["title"], "Song 1", "{v}");
 }
+
+/// Anybody can say that something is wrong with a song; only the game sees
+/// the list, and it survives a restart.
+#[tokio::test]
+async fn songs_are_flagged_and_ticked_off() {
+    let f = fixture();
+    let (_, host, guest) = f.apps(RELAXED);
+    let song = f.id("Song 1");
+    let from_phone = async |device: &str, body: Value| {
+        call("POST", "/guest/v1/flags")
+            .device(device)
+            .json(body)
+            .send(&guest)
+            .await
+    };
+    let (s, v) = from_phone(
+        DEV_A,
+        json!({"song_id": song, "name": "Anna", "reason": "ends_early"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(v.get("flags").is_none(), "guests do not see the list: {v}");
+    // The same again only changes the note; another reason is another report.
+    from_phone(
+        DEV_A,
+        json!({"song_id": song, "name": "Anna", "reason": "ends_early", "note": " the last  line "}),
+    )
+    .await;
+    from_phone(DEV_A, json!({"song_id": song, "name": "Anna"})).await;
+    let (s, v) = call("POST", "/api/v1/queue/flags")
+        .json(json!({"song_id": song, "reason": "lyrics", "at_ms": 61000}))
+        .send(&host)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    // First only flagged, then said what: one report, where it was noticed.
+    for body in [
+        json!({"song_id": song, "at_ms": 90000}),
+        json!({"song_id": song, "at_ms": 95000, "reason": "sound", "note": "crackles"}),
+    ] {
+        call("POST", "/api/v1/queue/flags")
+            .json(body)
+            .send(&host)
+            .await;
+    }
+    let (_, v) = call("GET", "/api/v1/queue").send(&host).await;
+    let flags = v["flags"].as_array().unwrap();
+    assert_eq!(flags.len(), 1, "{v}");
+    assert_eq!(flags[0]["song"]["title"], "Song 1");
+    let reports: Vec<_> = flags[0]["reports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| json!([r["name"], r["reason"], r["note"], r["at_ms"]]))
+        .collect();
+    assert_eq!(
+        json!(reports),
+        json!([
+            ["Anna", "ends_early", "the last line", null],
+            ["Anna", null, "", null],
+            [null, "lyrics", "", 61000],
+            [null, "sound", "crackles", 90000]
+        ])
+    );
+    for (body, code) in [
+        (json!({"song_id": song}), StatusCode::BAD_REQUEST),
+        (
+            json!({"song_id": song, "name": "B", "reason": "nonsense"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({"song_id": song, "name": "B", "note": "x".repeat(201)}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({"song_id": "0123456789abcdef01234567", "name": "B"}),
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        assert_eq!(from_phone(DEV_A, body.clone()).await.0, code, "{body}");
+    }
+
+    let id = flags[0]["id"].as_u64().unwrap();
+    let (s, v) = call("GET", &format!("/api/v1/queue/flags/{id}/file"))
+        .send(&host)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(std::path::Path::new(v["path"].as_str().unwrap()).is_file());
+
+    let (_, host, _) = f.apps(RELAXED);
+    let (_, v) = call("GET", "/api/v1/queue").send(&host).await;
+    assert_eq!(v["flags"][0]["reports"].as_array().unwrap().len(), 4);
+    let (s, v) = call("DELETE", &format!("/api/v1/queue/flags/{id}"))
+        .send(&host)
+        .await;
+    assert_eq!((s, &v["flags"]), (StatusCode::OK, &json!([])));
+    let (s, _) = call("DELETE", &format!("/api/v1/queue/flags/{id}"))
+        .send(&host)
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

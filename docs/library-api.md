@@ -98,7 +98,8 @@ read-only view of the library (search, song summary, cover image) under
   next scan re-reads every chart once (for `#TAGS` and `#ULTRAGECKO-FROM`),
   keeping media, codec sniffs and loudness (schema 7; schema 6 existed only in
   development builds and is upgraded the same way); schema 8 adds the two
-  indexes for the list by year, in place.
+  indexes for the list by year, in place; schema 9 adds the audio length, which the
+  next loudness pass fills in (the loudness stays meanwhile).
 
 ### Loudness
 
@@ -517,7 +518,7 @@ duplicate files that listings hide.
 
 | Parameter | Meaning |
 | --- | --- |
-| `filter` | `all` (default: errors, warnings, missing media, duplicates or audio that needs conversion), `errors`, `warnings`, `missing_media`, `duplicates`, `unplayable`, `needs_conversion`, `same_song` (every file of a song there is more than once, identical or not; a duet, another version such as live or radio edit, or another language is another song). `warnings` leaves out files with nothing but old notations (`deprecated`) |
+| `filter` | `all` (default: errors, warnings, missing media, duplicates or audio that needs conversion), `errors`, `warnings`, `missing_media`, `duplicates`, `unplayable`, `needs_conversion`, `same_song` (every file of a song there is more than once, identical or not; a duet, another version such as live or radio edit, or another language is another song). `warnings` leaves out files with nothing but old notations (`deprecated`) and includes songs whose notes go on more than 2 s after the audio has ended |
 | `playable` | `true` or `false`: only songs that can or cannot be played |
 | `kind` | Only files with a diagnostic of this kind (e.g. `missing_end_marker`) |
 | `missing` | Only files missing this media kind, or `any` |
@@ -527,9 +528,11 @@ Response: the `Page` fields (`total`, `offset`, `limit`, `items`) plus
 `unreadable`.
 
 - Items are sorted with unplayable files first, then by number of errors,
-  then by path; with `same_song` by song, the listed file first.
+  then by path; with `same_song` by song, the listed file first; with `warnings` songs cut short first.
 - Each item is `{id, title, artist, library_id, path, playable, needs_conversion, problems,
-  diagnostics, missing_media, duplicate}`. Its `diagnostics` hold warnings
+  diagnostics, missing_media, duplicate, cut_short_ms}`. `cut_short_ms` is how long the notes
+  go on after the audio has ended, `null` when they do not (or the length is not known: the
+  loudness pass measures it). Its `diagnostics` hold warnings
   and errors only; `missing_media` entries are `{kind, declared, reason}`.
 - `unreadable` lists files the last scan could not read or index, such as
   permission errors or non-UTF-8 file names. It is only filled on the first

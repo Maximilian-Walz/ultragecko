@@ -60,6 +60,13 @@ the `X-Device-Id` header; the event stream, which cannot send headers, as `?devi
   request (`notes`, each text once); asking again with another note replaces one's own. One goes
   when the host ticks it off or the library has the song (`409 in_library` when asking for it).
   With a note neither applies: another version may be meant, so only the host removes it.
+- **Flags** (`crates/server/src/queue/flags.rs`): songs somebody says something is wrong with
+  (`flags`, only for the game), kept in `queue.json` until the host ticks them off; no song file
+  changes. A report has an optional `reason` (`ends_early`, `timing`, `notes`, `lyrics`, `sound`,
+  `video`; absent: something else or not said), a `note` (at most 200 characters) and `at_ms`, where
+  in the song it was. The same person with the same reason replaces their note; a reason or note
+  completes a report that had neither and keeps its `at_ms`. At most 300 songs (`409 flags_full`),
+  20 reports a song (`409 already_flagged`) and 20 songs per guest (`409 limit_reached`).
 - **No duplicates:** a song can be in the queue once (`409 already_queued`); guests also
   cannot queue the song that is playing.
 - **Only playable songs** can be added (`422 not_playable`).
@@ -192,6 +199,7 @@ Errors use the library API's body: `{"error": {"code", "message"}}`.
 | `GET /queue` | `QueueView` for the device in `X-Device-Id` (without the header: no `mine`, no `you`). |
 | `POST /queue/{entry_id}/vote` | Vote a song up, see "Rules". Returns the `QueueView`. |
 | `POST /requests` `{title, artist, name, note?}` | Ask for a song that is not in the library. Returns the `QueueView`. |
+| `POST /flags` `{song_id, name, reason?, note?}` | Say that something is wrong with a song, see "Flags". Returns the `QueueView`. |
 | `POST /playing/part` `{part}` | Choose one's own part (0-based voice) while the game asks, see "Duet parts". Returns the `QueueView`. |
 | `POST /lineup` `{lineup_id, join, part?}` | Join (`true`) or leave (`false`) the open line-up with this phone, see "Line-up". Returns the `QueueView`; counts as an edit for the rate limit. |
 | `GET /queue/events?device=ID` | Server-Sent Events: an event `queue` with the `QueueView` now and after every change; an event `alive` every 10 s, so a phone that slept notices a dead stream (it opens a new one after 25 s without any event). |
@@ -262,6 +270,9 @@ microphone (see `PUT /seats`).
 | `DELETE /{entry_id}` | Remove any entry. |
 | `POST /{entry_id}/move` `{to}` | Move to position `to` (0 = next; clamped). |
 | `DELETE /requests/{id}` | Tick a song request off. |
+| `POST /flags` `{song_id, reason?, note?, at_ms?}` | Flag a song. |
+| `DELETE /flags/{id}` | Tick a flagged song off. |
+| `GET /flags/{id}/file` | `{path}`: where its file is on this computer now; an edited file (another id) is found by title and artist. |
 | `POST /requests/check` | Drop the requests the library has by now. |
 | `PUT /config` `{enabled, auto_advance, max_per_guest}` | Settings (the game UI pushes its settings here). |
 | `POST /playing` `{song_id, entry_id?}` | A song started (see above). Returns the now-playing view. |

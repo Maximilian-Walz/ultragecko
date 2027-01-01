@@ -1,10 +1,10 @@
 /**
- * Library overview (Settings → Library overview): what guests asked for, and which songs need
- * attention, sorted by what it means for singing and not by the technical kind of problem.
+ * Library overview (Settings → Library overview): what guests asked for, which songs somebody
+ * flagged while singing, and which need attention, sorted by what it means for singing and not by the technical kind of problem.
  * Nothing here changes a song: Enter shows its file in the file manager.
  */
 import type { ProblemEntry, UnreadableFile } from "@ultragecko/pitch/api-types.ts";
-import type { SongRequest } from "@ultragecko/pitch/queue.ts";
+import { artistOf, FLAG_REASONS, shownTitle, type FlagReport, type SongFlag, type SongRequest } from "@ultragecko/pitch/queue.ts";
 import { api, ApiError, type ProblemFilter } from "../api";
 import { shell } from "../bridge";
 import type { InputEvent } from "../input";
@@ -13,11 +13,11 @@ import { plural, reasons } from "../library-problems";
 import { queue } from "../queue";
 import type { SoundName } from "../theme/sfx";
 import { refuse } from "../theme/ui-sounds";
-import { h } from "../ui/dom";
+import { formatTime, h } from "../ui/dom";
 import { backButton, key } from "../ui/keys";
 import type { Screen } from "./screen";
 
-type Row = { kind: "request"; request: SongRequest } | { kind: "song"; song: ProblemEntry } | { kind: "file"; file: UnreadableFile };
+type Row = { kind: "request"; request: SongRequest } | { kind: "flag"; flag: SongFlag } | { kind: "song"; song: ProblemEntry } | { kind: "file"; file: UnreadableFile };
 
 interface Tab {
   label: string;
@@ -25,8 +25,8 @@ interface Tab {
   about: string;
   /** Nothing to show. */
   none: string;
-  /** null: the song requests. */
-  filter: ProblemFilter | null;
+  /** "requests", "flags": kept with the song queue, ticked off by hand. */
+  filter: ProblemFilter | "requests" | "flags";
 }
 
 export const TABS: readonly Tab[] = [
@@ -34,7 +34,13 @@ export const TABS: readonly Tab[] = [
     label: "Requested",
     about: "Songs guests asked for on their phones that are not in the library, most wanted first. A request goes away by itself once the song is there.",
     none: "No open requests. Guests can ask for a song on their phone when the search does not find it.",
-    filter: null,
+    filter: "requests",
+  },
+  {
+    label: "Flagged",
+    about: "Songs somebody said something is wrong with: in the pause menu, on the results screen or on a phone. Tick one off once it is fixed.",
+    none: "No flagged songs. If something is off while you sing, choose “Something's wrong” in the pause menu.",
+    filter: "flags",
   },
   {
     label: "Can't be sung",
@@ -108,7 +114,7 @@ export class LibraryScreen implements Screen {
         ...key("←→", "List"),
         ...key("↑↓", "Select"),
         ...key("Enter", "Show the file", "confirm"),
-        ...key("Backspace", "Tick off a request", "backspace"),
+        ...key("Backspace", "Tick off", "backspace"),
         ...key("Ctrl R", "Rescan", "random"),
         ...key("Esc", "Back", "back"),
       ),
@@ -120,7 +126,9 @@ export class LibraryScreen implements Screen {
     // Songs that were added to the library since they were asked for.
     void queue.checkRequests().catch(() => {});
     this.unsub = queue.subscribe((v) => {
-      this.lists[0] = { rows: v.requests.map((request) => ({ kind: "request", request })), total: v.requests.length, loaded: 0, songs: 0 };
+      const own = (rows: Row[]): List => ({ rows, total: rows.length, loaded: 0, songs: 0 });
+      this.lists[TABS.findIndex((t) => t.filter === "requests")] = own(v.requests.map((request) => ({ kind: "request", request })));
+      this.lists[TABS.findIndex((t) => t.filter === "flags")] = own((v.flags ?? []).map((flag) => ({ kind: "flag", flag })));
       this.render();
     });
     this.render();
@@ -157,7 +165,7 @@ export class LibraryScreen implements Screen {
     const load = ++this.load;
     await Promise.all(
       TABS.map(async (t, i) => {
-        if (!t.filter) return;
+        if (typeof t.filter === "string") return;
         try {
           const p = await api.problems({ ...t.filter, limit: PAGE });
           if (load !== this.load || !this.mounted) return;
@@ -177,7 +185,7 @@ export class LibraryScreen implements Screen {
   private async loadMore(): Promise<void> {
     const [tab, load] = [this.tab, this.load];
     const [list, filter] = [this.lists[tab], TABS[tab].filter];
-    if (this.more || !filter || list.loaded >= list.songs || this.index < list.rows.length - 2 * JUMP) return;
+    if (this.more || typeof filter === "string" || list.loaded >= list.songs || this.index < list.rows.length - 2 * JUMP) return;
     this.more = true;
     try {
       const p = await api.problems({ ...filter, limit: PAGE, offset: list.loaded });
@@ -211,14 +219,14 @@ export class LibraryScreen implements Screen {
   private async showFile(): Promise<void> {
     const row = this.row;
     if (!row || row.kind === "request") return refuse();
-    const { library_id, path } = row.kind === "song" ? row.song : row.file;
     try {
-      const file = await api.songFile(library_id, path);
+      const at = row.kind === "song" ? row.song : row.kind === "file" ? row.file : null;
+      const file = row.kind === "flag" ? await queue.flagFile(row.flag.id) : await api.songFile(at!.library_id, at!.path);
       if (shell?.showFile) shell.showFile(file);
       else this.say(file);
     } catch (e) {
       refuse();
-      this.say(`The file cannot be shown: ${e instanceof ApiError ? e.message : String(e)}`);
+      this.say(`The file cannot be shown: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -258,10 +266,11 @@ export class LibraryScreen implements Screen {
   private renderSide(): void {
     const row = this.row;
     this.side.replaceChildren(h("p", "library-about", TABS[this.tab].about), ...(row ? details(row) : []));
-    if (row?.kind === "request") {
-      this.side.append(h("button", { class: "library-action", type: "button", tabindex: -1, "data-sfx": "back", onclick: () => this.tickOff() }, "Tick off"));
-    } else if (row) {
+    if (row && row.kind !== "request") {
       this.side.append(h("button", { class: "library-action", type: "button", tabindex: -1, "data-sfx": "confirm", onclick: () => void this.showFile() }, "Show the file"));
+    }
+    if (row?.kind === "request" || row?.kind === "flag") {
+      this.side.append(h("button", { class: "library-action", type: "button", tabindex: -1, "data-sfx": "back", onclick: () => this.tickOff() }, "Tick off"));
     }
   }
 
@@ -282,11 +291,11 @@ export class LibraryScreen implements Screen {
 
   private tickOff(): boolean {
     const row = this.row;
-    if (row?.kind !== "request") {
+    if (row?.kind !== "request" && row?.kind !== "flag") {
       refuse();
       return false;
     }
-    void queue.requestDone(row.request.id).catch((e: unknown) => this.say(`That did not work: ${e instanceof Error ? e.message : String(e)}`));
+    void (row.kind === "flag" ? queue.flagDone(row.flag.id) : queue.requestDone(row.request.id)).catch((e: unknown) => this.say(`That did not work: ${e instanceof Error ? e.message : String(e)}`));
     return true;
   }
 
@@ -347,6 +356,14 @@ function rowContent(row: Row): HTMLElement[] {
       h("span", "library-row-side", r.count > 1 ? `${r.count} guests` : r.added_by),
     ];
   }
+  if (row.kind === "flag") {
+    const { song, reports } = row.flag;
+    const names = [...new Set(reports.map((r) => r.name).filter((n) => n !== null))];
+    return [
+      h("div", "library-row-text", h("p", "library-row-title", shownTitle(song)), h("p", "library-row-meta", `${artistOf(song)} · ${[...new Set(reports.map(reasonText))].join(", ")}`)),
+      h("span", "library-row-side", names.length > 1 ? plural(names.length, "guest") : (names[0] ?? "")),
+    ];
+  }
   if (row.kind === "file") {
     return [h("div", "library-row-text", h("p", "library-row-title", row.file.path), h("p", "library-row-meta", "Cannot be read"))];
   }
@@ -355,6 +372,17 @@ function rowContent(row: Row): HTMLElement[] {
     h("div", "library-row-text", h("p", "library-row-title", s.title || s.path), h("p", "library-row-meta", s.artist)),
     ...(s.duplicate ? [h("span", "library-row-side", "identical copy")] : []),
   ];
+}
+
+/** "Ends too early", or a stand-in when nobody said what it is. */
+function reasonText(r: FlagReport): string {
+  return FLAG_REASONS.find(([reason]) => reason === r.reason)?.[1] ?? (r.note ? "Something else" : "No reason given");
+}
+
+/** "Anna, 1 Jan, at 3:05 in the song". */
+function reportedBy(r: FlagReport): string {
+  const day = new Date(r.flagged_at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return [r.name ?? "On this computer", day, r.at_ms !== null ? `at ${formatTime(r.at_ms)} in the song` : ""].filter(Boolean).join(", ");
 }
 
 /** The side panel's text on the selected row. */
@@ -366,6 +394,14 @@ function details(row: Row): HTMLElement[] {
       ...(r.artist ? [h("p", "library-artist", r.artist)] : []),
       h("p", {}, r.count > 1 ? `${r.added_by} and ${plural(r.count - 1, "other guest")} asked for it.` : `${r.added_by} asked for it.`),
       ...r.notes.map((n) => h("p", "library-quote", `“${n}”`)),
+    ];
+  }
+  if (row.kind === "flag") {
+    const { song, reports } = row.flag;
+    return [
+      h("h2", {}, shownTitle(song)),
+      h("p", "library-artist", artistOf(song)),
+      h("ul", "library-reasons", reports.map((r) => h("li", {}, reasonText(r), r.note ? `: “${r.note}”` : "", h("span", "library-by", reportedBy(r))))),
     ];
   }
   if (row.kind === "file") return [h("h2", {}, "Cannot be read"), h("p", {}, row.file.message), h("p", "library-file", row.file.path)];

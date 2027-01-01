@@ -434,7 +434,16 @@ async function overview(): Promise<void> {
   mkdirSync(data);
   writeFileSync(path.join(data, "library.json"), JSON.stringify({ path: lib }));
   const ask = (id: number, title: string, devices: string[], notes: [string, string][] = []) => ({ id, title, artist: "Wish", added_by: "Ben", devices, notes });
-  writeFileSync(path.join(data, "queue.json"), JSON.stringify({ next_id: 9, requests: [ask(1, "Night Bus", ["a", "b"], [["a", "the live version"]]), ask(2, "Other Song", ["a"])] }));
+  // Flagged before its file was edited: the id is another one now, title and artist still match.
+  const flag = {
+    id: 3,
+    song: { id: "0123456789abcdef01234567", title: "No Cover", artist: "Plain", year: null, duet: false, has_cover: false },
+    reports: [
+      { device: "a", name: "Anna", reason: "ends_early", note: "the last chorus is missing", at_ms: null, flagged_at: 1797602431 },
+      { device: null, name: null, reason: null, note: "", at_ms: 185_000, flagged_at: 1797602477 },
+    ],
+  };
+  writeFileSync(path.join(data, "queue.json"), JSON.stringify({ next_id: 9, requests: [ask(1, "Night Bus", ["a", "b"], [["a", "the live version"]]), ask(2, "Other Song", ["a"])], flags: [flag] }));
   const { app, page } = await launch(data);
   const counts = `[...document.querySelectorAll('.library-tab')].map(t => t.querySelector('.library-count').textContent).join()`;
   const titles = `[...document.querySelectorAll('.library-row .library-row-title')].map(e => e.textContent).join('|')`;
@@ -451,7 +460,7 @@ async function overview(): Promise<void> {
     await press(page, "ArrowDown", 3);
     await press(page, "Enter");
     const n = await waitFor<string>(page, `(() => { const c = ${counts}; return c && !c.includes('…') ? c : null; })()`, 8000);
-    check(n === "2,1,2,1,1", "overview: requests, can't be sung, more than once, missing pictures, small faults", n);
+    check(n === "2,1,1,2,1,1", "overview: requests, flagged, can't be sung, more than once, missing pictures, small faults", n);
     check((await text(titles)) === "Night Bus|Other Song" && /Ben and 1 other guest/.test(await text(side)) && /the live version/.test(await text(side)), "the most wanted request first, with its note", await text(side));
     await shot(page, "overview-requests");
     // A list longer than the screen scrolls inside; the hints stay on the screen.
@@ -470,6 +479,17 @@ async function overview(): Promise<void> {
     check(!!(await waitFor(page, `${titles} === 'Other Song'`, 4000)), "Backspace ticks a request off");
     await press(page, "Enter");
     check((await shown())?.length === 0, "a request has no file to show");
+
+    await press(page, "ArrowRight");
+    const flagged = await text(side);
+    check((await text(titles)) === "No Cover" && /Ends too early: “the last chorus is missing”Anna, /.test(flagged) && /No reason givenOn this computer, .*at 3:05 in the song/.test(flagged), "a flagged song: who says what, and where in the song", flagged);
+    await shot(page, "overview-flagged");
+    await press(page, "Enter");
+    await sleep(400);
+    check(JSON.stringify(await shown()) === JSON.stringify([bare]), "Enter shows its file, though it was edited since", await shown());
+    await app.evaluate(() => void ((globalThis as { __shown?: string[] }).__shown = []));
+    await press(page, "Backspace");
+    check(!!(await waitFor(page, `${counts}.startsWith('1,0,')`, 4000)), "Backspace ticks a flagged song off", await text(counts));
 
     await press(page, "ArrowRight");
     check((await text(titles)) === "No Audio" && /audio file “song.mp3” is not in the song's folder/.test(await text(side)), "a song without its audio, and why", await text(side));
@@ -492,8 +512,8 @@ async function overview(): Promise<void> {
     // The cause is gone: after a rescan the list is empty.
     copyFileSync(audio, path.join(lib, "silent", "song.mp3"));
     await press(page, "Control+r");
-    check(!!(await waitFor(page, `${counts} === '1,0,2,1,1'`, 15_000)), "after a rescan the repaired song is gone from the list", await text(counts));
-    await page.click(".library-tab:nth-child(2)");
+    check(!!(await waitFor(page, `${counts} === '1,0,0,2,1,1'`, 15_000)), "after a rescan the repaired song is gone from the list", await text(counts));
+    await page.click(".library-tab:nth-child(3)");
     check(/Every song can be sung/.test(await text("document.querySelector('.library-rows').textContent")), "an empty list says so (and a click opens it)");
     await press(page, "Escape");
     check((await text(screenName)) === "settings" && (await text("document.querySelector('.settings-row.focused .settings-label').textContent")) === "Library overview", "Esc: back on its row in the settings");

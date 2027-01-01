@@ -548,15 +548,15 @@ impl Library {
             }
             _ => {}
         }
-        let (lufs, peak) = match &outcome {
-            loudness::Outcome::Measured(l) => (Some(l.lufs), Some(l.peak_db)),
-            _ => (None, None),
+        let (lufs, peak, audio_ms) = match &outcome {
+            loudness::Outcome::Measured(l) => (Some(l.lufs), Some(l.peak_db), l.audio_ms),
+            _ => (None, None, None),
         };
         let written = self.with_conn(|conn| -> anyhow::Result<usize> {
             Ok(conn
                 .prepare_cached(
                     "UPDATE media SET loudness_lufs = ?1, loudness_peak_db = ?2, loudness_key = ?3,
-                     loudness_note = ?4
+                     loudness_note = ?4, audio_ms = ?7
                      WHERE kind = 'audio' AND resolved = ?5 AND probe_key = ?3
                        AND song_rowid IN (SELECT rowid FROM songs WHERE library_id = ?6)",
                 )?
@@ -566,7 +566,8 @@ impl Library {
                     job.probe_key,
                     outcome.note(),
                     job.rel,
-                    job.library_id
+                    job.library_id,
+                    audio_ms
                 ])?)
         });
         if let Err(e) = written {
@@ -730,6 +731,37 @@ mod tests {
                 .iter()
                 .all(|s| s.loudness_lufs.is_some() && s.peak_db.is_some())
         );
+    }
+
+    /// Notes that go on after the music has ended are found once its length is known.
+    #[test]
+    fn notes_after_the_end_of_the_audio_are_a_fault() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, lib) = library(tmp.path(), &[-20.0, -20.0]);
+        // 3 s of music; the last note ends after 16 beats of 150 ms at 100 BPM, or after 60.
+        for (i, last) in [(0, 12), (1, 56)] {
+            fs::write(
+                root.join(format!("s{i}/song.txt")),
+                format!("#TITLE:T{i}\n#ARTIST:A\n#MP3:a.wav\n#BPM:100\n: 0 4 0 la\n- 6\n: {last} 4 0 la\nE\n"),
+            )
+            .unwrap();
+        }
+        let faults = || {
+            let q = crate::api::types::ProblemQuery {
+                filter: Some("warnings".into()),
+                ..Default::default()
+            };
+            let got = lib.with_conn(|c| query::problems(c, &q)).unwrap();
+            got.page
+                .items
+                .into_iter()
+                .map(|p| (p.title, p.cut_short_ms.map(|ms| ms.round())))
+                .collect::<Vec<_>>()
+        };
+        lib.scan_blocking().unwrap();
+        assert_eq!(faults(), []);
+        lib.measure_loudness();
+        assert_eq!(faults(), [("T1".to_string(), Some(6000.0))]);
     }
 
     /// A cancelled library measures nothing; a busy game pauses the pass

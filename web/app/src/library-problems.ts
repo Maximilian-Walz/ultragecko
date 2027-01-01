@@ -15,13 +15,16 @@ const MEDIA: Record<string, string> = {
 /** Different faults shown for one song at most. */
 const MAX_FAULTS = 6;
 
-export function reasons(s: Pick<ProblemEntry, "playable" | "needs_conversion" | "duplicate" | "missing_media" | "diagnostics">): string[] {
+export function reasons(s: Pick<ProblemEntry, "playable" | "needs_conversion" | "duplicate" | "missing_media" | "diagnostics" | "cut_short_ms">): string[] {
   const out: string[] = [];
   if (s.duplicate) out.push("An identical copy of a song that is listed already. This file can go.");
   if (s.needs_conversion) out.push("Its audio is in an old format (MP2) that the game cannot play, often in a file that is called .mp3. Convert it to a real MP3 with the same name.");
   for (const m of s.missing_media) {
     const what = MEDIA[m.kind] ?? m.kind;
     out.push(m.reason === "outside_folder" ? `The ${what} “${m.declared}” is outside the song's folder; the game only looks inside.` : `The ${what} “${m.declared}” is not in the song's folder.`);
+  }
+  if (s.cut_short_ms !== null) {
+    out.push(`The music ends ${plural(Math.round(s.cut_short_ms / 1000), "second")} before the last note. Either the audio file is cut short and needs replacing, or the notes do not fit it.`);
   }
   // One line per kind of fault, the serious ones first: a file often has the same one many times.
   const kinds = new Map<string, { text: string; severity: string; times: number }>();

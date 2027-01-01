@@ -42,6 +42,10 @@ microphones and song request remotes.
   (encoding, line endings, headers, media names), unplayable media is converted, and
   each song records whose collection it came from. A separate research prototype
   (`tools/sync-analysis`) finds charts that are out of sync with their audio.
+- **Library overview.** In the settings: the songs guests asked for, and songs that cannot be
+  sung, are there twice, miss a picture or have small faults, each with the reason.
+- **Updates itself** on Windows and as an AppImage, never while somebody sings. You can choose
+  to only be told, or turn it off.
 - **Keyboard first.** Every screen works with arrows, Enter and Esc, from the sofa. The mouse
   works for menus, queue and singers, too.
 
@@ -60,6 +64,8 @@ generated covers.
 | **Title card**: the song title strikes on like a neon sign | **Microphones & players**: local inputs, phones, levels, latency |
 | ![Phone page](docs/screenshots/phone.png) | ![Settings](docs/screenshots/settings.png) |
 | **On a guest's phone**: microphone, song search, queue | **Settings** |
+| ![Library overview](docs/screenshots/library.png) | |
+| **Library overview**: what guests asked for, and songs that need attention | |
 
 <p align="center"><img src="docs/screenshots/sing.gif" alt="A few seconds of singing" width="880"></p>
 
@@ -240,9 +246,10 @@ changed songs are picked up in the background on every start.
 | Everywhere | Arrows move, Enter confirms, Esc goes back, F11 toggles fullscreen |
 | Song select | Type to search; F10 settings; Tab sort; Ctrl+R random song; Ctrl+M preview on/off; Ctrl+F filter panel; Ctrl+D duets / no duets; Ctrl+T songs with one tag; Ctrl+O songs from one person's library; Esc clears the search, then the filters; Home/End, PageUp/PageDown |
 | Party queue | Ctrl+A add the focused song; Ctrl+N sing the next queued song; Ctrl+L open the queue list |
-| Library overview (Settings) | ←/→ choose a list (requests, songs that can't be sung, doubles, missing pictures, small faults); Enter show the file; Backspace tick off a request; Ctrl+R rescan |
+| Library overview (Settings) | ←/→ choose a list (requests, flagged songs, songs that can't be sung, doubles, missing pictures, small faults); Enter show the file; Backspace tick off a request or a flagged song; Ctrl+R rescan |
 | Update note | Ctrl+U restart into the new version, or open the download page (song select, only while the note shows) |
-| Singing | Space pause/resume; Esc pause menu; Enter skip a long intro, break or outro; ←/→ seek 10 s (practice, no highscores); F3 sync overlay |
+| Singing | Space pause/resume; Esc pause menu (also to flag a song when something is wrong with it); Enter skip a long intro, break or outro; ←/→ seek 10 s (practice, no highscores); F3 sync overlay |
+| Results | Enter continue; Ctrl+E something is wrong with the song; Ctrl+M music on/off |
 | Who's singing? (before a song, and for the next song on the results) | 1–9 join / leave; ↑/↓ and Space too; Enter start the song; any other key stops the countdown; Esc back |
 | Microphones & players | ↑/↓ choose a player; Tab next field; ←/→ change a value (Shift: smaller latency steps); Enter or Space flip a switch; Enter on the gecko changes it, on **Calibrate latency** starts that; type to rename |
 

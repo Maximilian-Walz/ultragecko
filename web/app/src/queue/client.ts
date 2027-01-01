@@ -3,7 +3,7 @@
  * Server-Sent Events plus the host's commands. The server owns the queue (it survives a
  * reload of this UI and a server restart); this keeps the latest view.
  */
-import type { LaneReport, LineupPlayer, PartOf, QueueConfig, QueueEntry, QueueView, SeatReport } from "@ultragecko/pitch/queue.ts";
+import type { FlagReason, LaneReport, LineupPlayer, PartOf, QueueConfig, QueueEntry, QueueView, SeatReport } from "@ultragecko/pitch/queue.ts";
 
 export class QueueApiError extends Error {
   constructor(
@@ -163,6 +163,18 @@ export class QueueClient {
   /** Ticks off a song request. */
   requestDone(id: number): Promise<void> {
     return this.apply("DELETE", `/requests/${id}`);
+  }
+  /** Notes that something is wrong with a song; `atMs`: where in it. */
+  flag(songId: string, reason: FlagReason | null, note: string, atMs: number | null): Promise<void> {
+    return this.apply("POST", "/flags", { song_id: songId, reason, note, at_ms: atMs === null ? null : Math.max(0, Math.round(atMs)) });
+  }
+  /** Ticks off a flagged song. */
+  flagDone(id: number): Promise<void> {
+    return this.apply("DELETE", `/flags/${id}`);
+  }
+  /** Where the file of a flagged song is on this computer. */
+  flagFile(id: number): Promise<string> {
+    return call<{ path: string }>("GET", `/flags/${id}/file`).then((r) => r!.path);
   }
   config(cfg: QueueConfig): Promise<void> {
     return call("PUT", "/config", cfg).then(() => {});

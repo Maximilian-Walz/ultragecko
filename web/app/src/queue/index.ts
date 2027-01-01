@@ -4,11 +4,13 @@
  * hand-off, live lane scores for the phones, pushing the queue settings and the seats
  * (which phone is which player, which are switched off) to the server) happens here.
  *
+ * Songs can be flagged ("Something's wrong", flag-panel.ts) also with the queue switched off.
+ *
  * Keys (Ctrl+letter, see input.ts): Ctrl+A adds the focused song, Ctrl+N sings the next
  * queued song (song select and results), Ctrl+L opens the queue list.
  */
 import { exposeForAutomation } from "@ultragecko/pitch/automation.ts";
-import { shownTitle, type LaneReport, type PartOf, type QueueConfig, type QueueEntry, type SeatReport } from "@ultragecko/pitch/queue.ts";
+import { shownTitle, songLine, type LaneReport, type PartOf, type QueueConfig, type QueueEntry, type SeatReport, type Tagged } from "@ultragecko/pitch/queue.ts";
 import type { SongSummary } from "../api";
 import type { InputEvent } from "../input";
 import { addInputLayer, type Screen } from "../screens/screen";
@@ -18,6 +20,7 @@ import { settings } from "../settings";
 import { knownSingers } from "../sing/singers";
 import { refuse } from "../theme/ui-sounds";
 import { QueueApiError, QueueClient } from "./client";
+import { attachFlagging, FlagPanel } from "./flag-panel";
 import { Handoff } from "./handoff";
 import { QueueIndicator, QueueManager, type QueuePreview } from "./indicator";
 import { JoinPanel } from "./join-panel";
@@ -253,9 +256,20 @@ export function queueSongEnded(): void {
   void queue.stopped(false).catch((e: unknown) => console.error("queue", e));
 }
 
-/** Adds the "next in the queue" hand-off (with auto-advance countdown) to a results screen. */
-export function queueHandoff(results: Screen): void {
+/**
+ * Adds the "next in the queue" hand-off (with auto-advance countdown) to a results screen, and
+ * Ctrl+E to flag the song just sung.
+ */
+export function queueHandoff(results: Screen, song: { id: string } & Tagged): void {
   const app = installed;
-  if (!app || !enabled()) return;
-  new Handoff(queue, settings.value.queueAutoAdvance, (e, auto) => app.singQueued(e, auto)).attach(results);
+  if (!app) return;
+  const handoff = enabled() ? new Handoff(queue, settings.value.queueAutoAdvance, (e, auto) => app.singQueued(e, auto)) : null;
+  handoff?.attach(results);
+  // Above the hand-off: the panel takes every key, and opening it stops the countdown.
+  attachFlagging(results, queue, { id: song.id, line: songLine(song) }, () => handoff?.cancel());
+}
+
+/** The pause menu's "Something's wrong": flags the song at `atMs`, then asks what it is. */
+export function queueFlagPanel(song: { id: string } & Tagged, atMs: number, onClose: () => void): FlagPanel {
+  return new FlagPanel(queue, { id: song.id, line: songLine(song), atMs }, onClose);
 }

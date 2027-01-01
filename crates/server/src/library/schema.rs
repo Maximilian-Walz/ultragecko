@@ -8,7 +8,7 @@ use anyhow::Context;
 use rusqlite::Connection;
 
 /// Bump when the schema or the meaning of stored values changes.
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 
 /// An in-place upgrade step: SQL, then an optional Rust step.
 type Upgrade = (
@@ -60,6 +60,14 @@ const UPGRADES: &[Upgrade] = &[
         7,
         "CREATE INDEX songs_year_asc ON songs(is_primary, year IS NULL, year, artist_key, title_key);
          CREATE INDEX songs_year_desc ON songs(is_primary, year IS NULL, year DESC, artist_key, title_key);",
+        None,
+    ),
+    // The length of the audio, which the loudness pass now notes as well:
+    // it looks at the measured files once more. Their loudness stays.
+    (
+        8,
+        "ALTER TABLE media ADD COLUMN audio_ms REAL;
+         UPDATE media SET loudness_key = NULL WHERE loudness_lufs IS NOT NULL;",
         None,
     ),
 ];
@@ -183,6 +191,7 @@ CREATE TABLE media (
     loudness_peak_db REAL,               -- true peak, dBTP
     loudness_key     TEXT,               -- probe_key the file was measured (or tried) at
     loudness_note    TEXT,               -- NULL when measured, else silent / unsupported / failed
+    audio_ms         REAL,               -- how long the file plays, NULL if not known
     PRIMARY KEY (song_rowid, kind)
 ) WITHOUT ROWID;
 
@@ -290,6 +299,7 @@ mod tests {
              ALTER TABLE songs DROP COLUMN group_key;
              ALTER TABLE songs DROP COLUMN display_artist;
              ALTER TABLE songs DROP COLUMN featuring;
+             ALTER TABLE media DROP COLUMN audio_ms;
              PRAGMA user_version = 5;",
         )
         .unwrap();
@@ -421,6 +431,7 @@ mod tests {
                 "ALTER TABLE songs DROP COLUMN display_artist;
                  ALTER TABLE songs DROP COLUMN featuring;
                  DROP INDEX songs_year_asc; DROP INDEX songs_year_desc;
+                 ALTER TABLE media DROP COLUMN audio_ms;
                  PRAGMA user_version = 6;",
             )
             .unwrap();
@@ -447,6 +458,7 @@ mod tests {
             let conn = open(&path).unwrap();
             conn.execute_batch(
                 "DROP INDEX songs_year_asc; DROP INDEX songs_year_desc;
+                 ALTER TABLE media DROP COLUMN audio_ms;
                  PRAGMA user_version = 7;",
             )
             .unwrap();

@@ -815,6 +815,12 @@ export type ProblemEntry = {
    * This file has the same content as the listed song `id` and is hidden from listings.
    */
   duplicate: boolean;
+  /**
+   * The notes go on this long (ms) after the audio has ended: the audio is
+   * cut short, or the notes' timing is wrong. Known once the loudness pass
+   * has decoded the file.
+   */
+  cut_short_ms: number | null;
 };
 
 /**

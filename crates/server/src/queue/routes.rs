@@ -27,6 +27,7 @@ use tokio::sync::watch;
 
 use super::{
     Lane, Parts, QResult, Queue, QueueConfig, QueueError, QueueSong, QueueView, Seat, Viewer,
+    flags::Complaint,
     lineup::LineupPlayer,
     requests::{Wish, same_song},
     valid_device_id,
@@ -242,6 +243,9 @@ pub fn host_router(queue: Arc<Queue>, host: Arc<LibraryHost>) -> Router {
         .route("/lineup/singers", post(host_lineup_join))
         .route("/requests/check", post(host_requests_check))
         .route("/requests/{id}", axum::routing::delete(host_request_done))
+        .route("/flags", post(host_flag))
+        .route("/flags/{id}", axum::routing::delete(host_flag_done))
+        .route("/flags/{id}/file", get(host_flag_file))
         .route("/{id}", axum::routing::delete(host_remove))
         .route("/{id}/move", post(host_move))
         .with_state(Ctx {
@@ -320,6 +324,68 @@ fn in_library(
             || same(&s.display_title, &s.artist)
             || same(&s.display_title, &s.display_artist)
     }))
+}
+
+#[derive(Deserialize)]
+struct FlagBody {
+    song_id: String,
+    /// Guests only.
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(flatten)]
+    what: Complaint,
+}
+
+async fn host_flag(State(c): State<Ctx>, headers: HeaderMap, body: Bytes) -> Response {
+    let b: FlagBody = match parse_body(&headers, &body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let song = match playable_song(&c.library(), b.song_id).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    reply(
+        c.queue
+            .flag(&Viewer::Host, song, None, b.what)
+            .map(|()| c.queue.view(&Viewer::Host)),
+    )
+}
+
+async fn host_flag_done(State(c): State<Ctx>, Path(id): Path<u64>) -> Response {
+    reply(
+        c.queue
+            .remove_flag(id)
+            .map(|()| c.queue.view(&Viewer::Host)),
+    )
+}
+
+/// Where the file of a flagged song is on this computer now.
+async fn host_flag_file(State(c): State<Ctx>, Path(id): Path<u64>) -> Response {
+    let Some(song) = c.queue.flagged_song(id) else {
+        return queue_error(QueueError::not_found());
+    };
+    let Some(lib) = c.library() else {
+        return no_library();
+    };
+    let found = api::run(lib, move |conn| {
+        Ok(query::song_path(
+            conn,
+            &song.id,
+            &song.title,
+            &song.artist,
+            song.duet,
+        )?)
+    });
+    match found.await {
+        Ok(Some(p)) => Json(serde_json::json!({ "path": p.display().to_string() })).into_response(),
+        Ok(None) => error(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "this song is not in the library any more",
+        ),
+        Err(r) => r,
+    }
 }
 
 async fn host_request_done(State(c): State<Ctx>, Path(id): Path<u64>) -> Response {
@@ -647,6 +713,7 @@ pub fn guest_router(queue: Arc<Queue>, host: Arc<LibraryHost>) -> Router {
         .route("/queue/{id}/move", post(guest_move))
         .route("/queue/{id}/vote", post(guest_vote))
         .route("/requests", post(guest_request))
+        .route("/flags", post(guest_flag))
         .route("/lineup", post(guest_lineup_join))
         .route("/playing/part", post(guest_part))
         .fallback(|| async { error(StatusCode::NOT_FOUND, "not_found", "no such endpoint") })
@@ -1010,6 +1077,38 @@ struct RequestBody {
     note: String,
     #[serde(default)]
     name: Option<String>,
+}
+
+/// Says that something is wrong with a song.
+async fn guest_flag(
+    State(c): State<Ctx>,
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let viewer = match require_guest(&headers) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if let Err(e) = c.queue.take_edit_token(remote.ip()) {
+        return queue_error(e);
+    }
+    let b: FlagBody = match parse_body(&headers, &body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let song = {
+        let _slot = c.library_slots.acquire().await;
+        match playable_song(&c.library(), b.song_id).await {
+            Ok(s) => s,
+            Err(r) => return r,
+        }
+    };
+    reply(
+        c.queue
+            .flag(&viewer, song, b.name.as_deref(), b.what)
+            .map(|()| c.queue.view(&viewer)),
+    )
 }
 
 /// Asks for a song the library does not have, or (with a note) for another
