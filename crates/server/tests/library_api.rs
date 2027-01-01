@@ -1097,3 +1097,74 @@ async fn song_tags_and_cover_versions() {
     assert_eq!(duet["has_cover"], true);
     assert!(duet["cover_version"].is_string(), "{duet}");
 }
+
+/// A duet, another version and another language are songs of their own.
+#[tokio::test]
+async fn same_song_tells_versions_apart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("Songs");
+    let solo = ": 0 4 0 a\n: 8 4 0 b\nE\n";
+    let duet = "P1\n: 0 4 0 a\nP2\n: 8 4 0 b\nE\n";
+    for (name, title, more, notes) in [
+        ("pompeii", "Pompeii", "", solo),
+        ("pompeii duet", "Pompeii", "", duet),
+        ("pompeii live", "Pompeii (Live)", "", solo),
+        (
+            "pompeii rendition",
+            "Pompeii",
+            "#RENDITION:Acoustic\n",
+            solo,
+        ),
+        ("help en", "Help", "#LANGUAGE:English\n", solo),
+        ("help de", "Help", "#LANGUAGE:German\n", solo),
+        ("twice a", "Twice", "#LANGUAGE:English\n", solo),
+        ("twice b", "Twice", "#YEAR:1999\n", solo),
+        ("live a", "Stage (Live)", "", solo),
+        ("live b", "Stage", "#RENDITION:Live\n", solo),
+    ] {
+        let dir = root.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.mp3"), b"ID3").unwrap();
+        let head = format!("#TITLE:{title}\n#ARTIST:Band\n{more}#MP3:a.mp3\n#BPM:100\n");
+        fs::write(dir.join("song.txt"), head + notes).unwrap();
+    }
+    let lib = Library::open(&tmp.path().join("library.sqlite"), &[root]).unwrap();
+    lib.scan_blocking().unwrap().unwrap();
+    let app = Router::new().nest("/api/v1", api::router(lib));
+    let same = get_json(&app, "/api/v1/problems?filter=same_song").await;
+    let mut paths: Vec<&str> = same["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["path"].as_str().unwrap())
+        .collect();
+    paths.sort_unstable();
+    assert_eq!(
+        paths,
+        ["live a", "live b", "twice a", "twice b"].map(|d| format!("{d}/song.txt"))
+    );
+}
+
+/// Old notations the game understands are no fault.
+#[tokio::test]
+async fn warnings_leave_out_old_notations() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("Songs");
+    for (name, notes) in [
+        ("old", ": 0 4 0 a\n- 5 6\n: 8 4 0 b\nE\n"),
+        ("zero", ": 0 4 0 a\n- 5 6\n: 8 0 0 b\nE\n"),
+    ] {
+        let dir = root.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        let head = format!("#TITLE:{name}\n#ARTIST:Band\n#MP3:a.mp3\n#BPM:100\n");
+        fs::write(dir.join("song.txt"), head + notes).unwrap();
+    }
+    let lib = Library::open(&tmp.path().join("library.sqlite"), &[root]).unwrap();
+    lib.scan_blocking().unwrap().unwrap();
+    let app = Router::new().nest("/api/v1", api::router(lib));
+    let old = get_json(&app, "/api/v1/problems?kind=deprecated").await;
+    assert_eq!(old["total"], 2);
+    let faults = get_json(&app, "/api/v1/problems?filter=warnings").await;
+    assert_eq!(faults["total"], 1);
+    assert_eq!(faults["items"][0]["path"], "zero/song.txt");
+}

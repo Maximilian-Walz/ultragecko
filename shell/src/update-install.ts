@@ -20,22 +20,30 @@ import type { Installer } from "./updates.js";
 
 /** Starts the game again once this one has exited (app.exit comes right after). */
 export function relaunch(args: string[]): void {
-  const appImage = process.platform === "linux" && app.isPackaged ? ownAppImage(process.env, process.resourcesPath) : null;
+  const appImage = runningAppImage();
   if (appImage) startAfterExit(appImage, args);
   else app.relaunch();
 }
 
-/** How this copy of the game can update itself, or null (.deb, dev, a folder we cannot write). */
+const runningAppImage = (): string | null => (process.platform === "linux" && app.isPackaged ? ownAppImage(process.env, process.resourcesPath) : null);
+
+/** Whether this copy of the game can update itself, or why not (the same names in web/app/src/bridge.ts). */
+export function updateSupport(): "self" | "package" | "folder" | "dev" {
+  if (!app.isPackaged) return "dev";
+  const appImage = runningAppImage();
+  if (!appImage) return process.platform === "win32" ? "self" : "package";
+  try {
+    accessSync(path.dirname(appImage), constants.W_OK);
+    return "self";
+  } catch {
+    return "folder";
+  }
+}
+
+/** How this copy of the game updates itself, or null if it cannot. */
 export function createInstaller(args: string[], feed?: string): Installer | null {
-  if (!app.isPackaged) return null;
-  const appImage = process.platform === "linux" ? ownAppImage(process.env, process.resourcesPath) : null;
-  if (appImage) {
-    try {
-      accessSync(path.dirname(appImage), constants.W_OK);
-    } catch {
-      return null;
-    }
-  } else if (process.platform !== "win32") return null;
+  if (updateSupport() !== "self") return null;
+  const appImage = runningAppImage();
 
   let updater: AppUpdater | null = null;
   let downloaded: string | null = null;

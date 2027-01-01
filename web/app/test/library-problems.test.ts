@@ -12,6 +12,13 @@ test("why a song cannot be sung", () => {
   assert.equal(reasons({ ...song, playable: false }).length, 1, "there is always a reason");
 });
 
+test("old notations the game understands are no fault", () => {
+  const old = fault("deprecated", "warning", 3);
+  assert.deepEqual(reasons({ ...song, diagnostics: [old] }), ["Nothing is wrong with this file."]);
+  assert.deepEqual(reasons({ ...song, diagnostics: [old, fault("zero", "warning", 4)] }), ["Line 4: zero"]);
+  assert.equal(reasons({ ...song, diagnostics: [fault("deprecated", "error", 3)] })[0], "Line 3: deprecated");
+});
+
 test("the same fault many times is one line; errors come first", () => {
   const diagnostics = [fault("zero", "warning", 4, "a note without length"), fault("zero", "warning", 9), fault("zero", "warning", 12), fault("end", "error", null, "no end")];
   assert.deepEqual(reasons({ ...song, diagnostics }), ["no end", "Line 4: a note without length (and 2 more like this)"]);

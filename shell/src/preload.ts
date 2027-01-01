@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld("ultragecko", {
   showFile: (path: string) => ipcRenderer.send("library:show-file", path),
   setUpdates: (mode: string) => ipcRenderer.send("update:mode", mode),
   onUpdate: (listener: (state: unknown) => void) => void ipcRenderer.on("update:state", (_event, state: unknown) => listener(state)),
+  updateSupport: (): Promise<string> => ipcRenderer.invoke("update:support"),
   setSinging: (singing: boolean) => ipcRenderer.send("update:singing", singing),
   restartToUpdate: () => ipcRenderer.send("update:restart"),
   openReleasePage: () => ipcRenderer.send("update:open"),

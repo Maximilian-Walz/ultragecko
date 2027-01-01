@@ -1099,6 +1099,7 @@ async function main(): Promise<void> {
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
+    await sleep(300); // a key press can arrive after the next evaluate
     const tracks0 = await page.evaluate("window.ugApp.current.players.map(p => p.track)");
     await page.keyboard.press("Enter");
     check(!!parts_ && JSON.stringify(tracks0) === "[0,1]", "duet: parts panel, ←/→ cycles a player's voice", tracks0);
@@ -1653,7 +1654,7 @@ async function phoneTests(
     await page.evaluate(`window.ugApp.micSetup(() => window.ugApp.show(window.ugApp.select))`);
     await sleep(1200);
     const rows = (await page.evaluate("[...document.querySelectorAll('.mics-list .mic-row')].map((e) => e.dataset.device)")) as string[];
-    const firstSection = await page.evaluate("document.querySelector('.mics-section')?.firstChild.textContent");
+    const firstSection = await page.evaluate("document.querySelector('.mics-section-title')?.firstChild.textContent");
     check(rows[0] === key && firstSection === "Phones" && rows.length > 1 && rows.slice(1).every((k) => !k.startsWith("phone:")), "mic setup: the phone is listed first, above the local inputs", { firstSection, rows });
     await shot(page, "mic-setup-phone");
     await page.keyboard.press("Escape");

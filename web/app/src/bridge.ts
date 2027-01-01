@@ -18,6 +18,12 @@ export interface UpdateState {
   percent?: number;
 }
 
+/**
+ * Whether this copy of the game can replace itself with a newer one (shell/src/update-install.ts):
+ * `package` (.deb), `folder` (an AppImage in a folder we cannot write) and `dev` cannot.
+ */
+export type UpdateSupport = "self" | "package" | "folder" | "dev";
+
 export interface ShellBridge {
   /** Leaves the game (closes the window; the shell then stops the server). */
   quit(): void;
@@ -32,6 +38,7 @@ export interface ShellBridge {
   setUpdates?(mode: UpdateMode): void;
   /** Called with every change; null: no newer release, or not known (offline, a dev build). */
   onUpdate?(listener: (state: UpdateState | null) => void): void;
+  updateSupport?(): Promise<UpdateSupport>;
   /** Nothing is downloaded while somebody sings. */
   setSinging?(singing: boolean): void;
   /** Quits, installs the update that is ready and starts the game again. */

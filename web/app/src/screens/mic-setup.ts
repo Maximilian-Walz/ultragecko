@@ -35,6 +35,7 @@ import { h } from "../ui/dom";
 import { backButton, goButton, key } from "../ui/keys";
 import { glassScroll } from "../ui/glass-scroll";
 import { switchLook } from "../ui/switch";
+import { showTip, type Tip } from "../ui/tip";
 import type { Screen } from "./screen";
 
 type Item =
@@ -117,7 +118,7 @@ export class MicSetupScreen implements Screen {
   private devices: Device[] = [];
   private keys = h("p", "key-hint");
   private body = h("div", "mics-body");
-  private help = h("p", "mics-help");
+  private help = h("div", "mics-help");
   private raf = 0;
   private unsubs: (() => void)[] = [];
   private calib: CalibrationRun | null = null;
@@ -574,7 +575,14 @@ export class MicSetupScreen implements Screen {
           h("span", {}, `${hiddenDevs.length} more: speaker loopbacks (“Monitor of …”) and aliases such as “Default”`),
         )
       : null;
-    const section = (title: string, n: number) => h("p", "mics-section", title, h("span", "mics-section-count", String(n)));
+    // A section's heading is also the table's head, right above its first row.
+    const section = (title: string, n: number, rows: number, stereo: boolean) =>
+      h(
+        "div",
+        `mics-section${rows ? " mics-columns" : ""}`,
+        h("p", "mics-section-title", h("span", {}, title), h("span", "mics-section-count", String(n))),
+        rows ? [...MIC_COLUMNS.map(([f, label]) => h("span", f, label)), h("span", "channel", stereo ? "Channel" : "")] : null,
+      );
 
     const phoneUrl = this.m.phones.phoneUrl;
     const phones = h(
@@ -592,21 +600,20 @@ export class MicSetupScreen implements Screen {
     const micsList = h(
       "div",
       "mics-list",
-      section("Phones", phoneRows.length),
+      section("Phones", phoneRows.length, phoneRows.length, false),
       phoneRows.length ? phoneRows : h("p", "mics-empty", "No phone connected. Scan the QR code to use a phone as a microphone."),
-      section("Inputs on this computer", locals.length),
+      section("Inputs on this computer", locals.length, localRows.length, this.devices.some((d) => d.stereo)),
       localRows.length || hiddenDevs.length ? localRows : h("p", "mics-empty", "No input devices found. Plug in a microphone."),
       showAllRow,
       this.showAll ? hiddenDevs.flatMap(deviceRow) : null,
     );
     this.calibPanel = this.calib || this.calibResults ? this.buildCalibPanel(list) : null;
-    this.help.textContent = this.helpText(focused);
+    showTip(this.help, this.helpText(focused));
     this.body.replaceChildren(
       h("div", "mics-lower", h(
           "div",
           "mics-table",
           calibItem,
-          h("div", "mics-columns", h("span"), h("span"), ...MIC_COLUMNS.map(([f, label]) => h("span", f, label)), h("span", "channel", this.devices.some((d) => d.stereo) ? "Channel" : "")),
           h("div", "mics-list-wrap", micsList, glassScroll(micsList)),
         ), h("aside", "mics-side", phones, h("div", "mics-help-card", this.help, this.micDetails(focused)))),
       ...(this.calibPanel ? [this.calibPanel] : []),
@@ -648,10 +655,11 @@ export class MicSetupScreen implements Screen {
     const rr = row.getBoundingClientRect();
     // The edge fade (.glass-scroll, 1.4rem) plus a margin; the first and last rows go all the way.
     const pad = parseFloat(getComputedStyle(document.documentElement).fontSize) * 1.4 + 6;
+    const head = list.querySelector<HTMLElement>(".mics-columns")?.offsetHeight ?? 0;
     if (row === list.lastElementChild) list.scrollTop = list.scrollHeight;
     else if (row === list.querySelector(".mic-row, .mic-showall")) list.scrollTop = 0;
     else if (rr.bottom > lr.bottom - pad) list.scrollTop += rr.bottom - (lr.bottom - pad);
-    else if (rr.top < lr.top + pad) list.scrollTop -= lr.top + pad - rr.top;
+    else if (rr.top < lr.top + head + pad) list.scrollTop -= lr.top + head + pad - rr.top;
     this.listScroll = list.scrollTop;
   }
 
@@ -726,7 +734,7 @@ export class MicSetupScreen implements Screen {
     );
   }
 
-  private helpText(it: Item): string {
+  private helpText(it: Item): Tip {
     switch (it.kind) {
       case "player":
         return "Active microphones are players: before each song up to nine of them join, on their phone or on this computer. Hum into a mic to find it: its line lights up. Phones are active as soon as they connect; they have the same switch.";
@@ -738,14 +746,25 @@ export class MicSetupScreen implements Screen {
       {
         const s = settings.strictness(it.key);
         const means = s.cents !== null ? `A note counts up to ${s.cents} cents too high or too low (100 cents are a semitone)` : DIFF_NOTE[s.difficulty];
-        return `How close a sung note must be to count; the octave never matters. ${strictnessLabel(s)}: ${means}.`;
+        const about = "How close a sung note must be to count; the octave never matters.";
+        if (s.cents !== null) return [about, [{ name: strictnessLabel(s), text: `${means}.`, on: true }]];
+        return [about, DIFFICULTIES.map((d) => ({ name: strictnessLabel({ difficulty: d, cents: null }), text: `${DIFF_NOTE[d]}.`, on: d === s.difficulty }))];
       }
       case "always":
         return "Sings every song without being asked, always in the same place. The others can still join the places left.";
       case "calibrate":
         return "Measures each mic's delay (speakers/TV, room, phone) and applies it when the measurement is consistent. Turn the volume up to normal singing level.";
       case "channel":
-        return "Which channels of this stereo input are microphones. Left or Right: one mic (most stereo inputs carry the same signal twice). Both: two mics, one per channel, e.g. a karaoke receiver with two wireless mics.";
+      {
+        const now = this.devices.find((d) => d.id === it.device)?.channels;
+        return [
+          "Which channels of this stereo input are microphones.",
+          [
+            { name: "Left or Right", text: "One mic. Most stereo inputs carry the same signal twice.", on: now === "L" || now === "R" },
+            { name: "Both", text: "Two mics, one per channel, such as a karaoke receiver with two wireless mics.", on: now === "both" },
+          ],
+        ];
+      }
       case "offset":
         return "Latency subtracted from this input's timing. ←/→ 25 ms, Shift 5 ms. Kept per device, so a phone or USB mic gets it back next time.";
       case "showAll":

@@ -58,7 +58,7 @@ electron (shell/)  ──spawn──▶  ultragecko serve --http-port 0 --https-
   window on Windows).
 - Library overview (`web/app/src/screens/library.ts`, Settings → Library overview): five lists with
   their counts: the guests' song requests (from the queue) and, from `/api/v1/problems`, songs
-  that cannot be sung (plus unreadable files), songs there more than once (`same_song`), missing
+  that cannot be sung (plus unreadable files), songs there more than once (`same_song`; duets and other versions are songs of their own), missing
   pictures and small faults (`playable=true`). `library-problems.ts` puts the reasons in plain
   words. It changes no song; "Show the file" gets the absolute path from `/api/v1/library/file`
   and the shell shows it in the file manager (IPC `library:show-file`, `showItemInFolder`; files
@@ -66,6 +66,9 @@ electron (shell/)  ──spawn──▶  ultragecko serve --http-port 0 --https-
 - Updates. The game passes its setting (Settings → Updates: `auto`, `notify`, `off`) and
   whether the sing screen is open to the shell (`setUpdates`, `setSinging`); the shell answers
   through `onUpdate` with `available`, `downloading` (percent) or `ready`.
+  `updateSupport` says whether this copy can replace itself (`self`) or why not (`package`: .deb,
+  `folder`: an AppImage in a folder the game cannot write, `dev`); then Settings offers only
+  "Only tell me" and Off, and its tip says why.
   - Check (`shell/src/update-check.ts`): unless `off`, the shell GETs
     `https://api.github.com/repos/<repo>/releases?per_page=10` with the User-Agent
     `ultragecko-update-check`, no credentials, cookies or identifiers, a 10 s timeout and no
@@ -756,7 +759,8 @@ their starting tone during an intro or a break and see their voice go up and dow
 `sing/pitch-dot.ts` (pure, unit-tested in `web/app/test/pitch-dot.test.ts`), drawn by
 `renderer.ts` (`drawPitchDot`), fed in `screens/sing.ts` (`followLivePitch`).
 
-- **When**: whenever the player's mic delivers a voiced frame above the silence level, from
+- **When**: whenever the detector hears a pitch in the player's mic, from about −50 dBFS on. That
+  is softer than what scoring counts (`SILENCE_LEVEL`): people hum softly to find a note. From
   the moment the lanes show (under the title card, before playback starts, intros, breaks,
   between lines, during notes, practice runs, restarts, quick pause with Space). Hidden
   behind the pause menu and the duet parts panel, and when the setting is Off.

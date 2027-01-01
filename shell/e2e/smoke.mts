@@ -1044,7 +1044,7 @@ async function main(): Promise<void> {
     await sleep(1500);
     // Phones are listed first (their own section), then this computer's inputs.
     const micOrder = (await page.evaluate(`[...document.querySelectorAll('.mics-list > *')].map((e) =>
-      e.classList.contains('mics-section') ? 'section:' + e.firstChild.textContent : e.classList.contains('mic-row') ? 'mic:' + (e.querySelector('.mic-kind')?.textContent === 'Phone' ? 'phone' : 'local') : e.className)`)) as string[];
+      e.classList.contains('mics-section') ? 'section:' + e.querySelector('.mics-section-title').firstChild.textContent : e.classList.contains('mic-row') ? 'mic:' + (e.querySelector('.mic-kind')?.textContent === 'Phone' ? 'phone' : 'local') : e.className)`)) as string[];
     const iPhones = micOrder.indexOf("section:Phones");
     const iLocal = micOrder.findIndex((x) => x.startsWith("section:Inputs"));
     const firstLocal = micOrder.indexOf("mic:local");
@@ -1071,7 +1071,11 @@ async function main(): Promise<void> {
     const keyOf = (f: Focus) => (JSON.parse(f.key!) as { key: string }).key;
     await step([], (f) => f.cls === "mic-action" && /Start calibration/.test(f.hint), "starts on Calibrate latency", "03d-mics-nav-calibrate");
     const order = (await page.evaluate("[...document.querySelector('.mics-table').children].map((e) => e.className.split(' ')[0])")) as string[];
-    check(order.join() === "mic-action,mics-columns,mics-list-wrap", "Calibrate latency stands above the table's head", order);
+    check(order.join() === "mic-action,mics-list-wrap", "Calibrate latency stands above the table", order);
+    const gap = (await page.evaluate(`(() => { const head = document.querySelector('.mics-columns'); const row = head?.nextElementSibling;
+      const u = parseFloat(getComputedStyle(document.documentElement).fontSize); const x = (e) => { const r = e.getBoundingClientRect(); return (r.left + r.right) / 2; };
+      return head && { row: row.className, rem: (row.getBoundingClientRect().top - head.getBoundingClientRect().bottom) / u, off: Math.abs(x(head.querySelector('.player')) - x(row.querySelector('.player'))) / u }; })()`)) as { row: string; rem: number; off: number };
+    check(/mic-row/.test(gap.row) && gap.rem < 1 && gap.off < 0.3, "the table's head stands right above the first row, its columns in line", gap);
     const f0 = await step(["ArrowDown"], (f) => f.label === "Active" && /Active on \/ off/.test(f.hint), "↓ goes to the first mic's Active switch");
     const m0 = keyOf(f0);
     check((await mic(m0)).player, "players' inputs come first in the list", m0);

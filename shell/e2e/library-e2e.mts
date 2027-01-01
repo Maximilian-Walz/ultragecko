@@ -217,8 +217,8 @@ async function changeInSettings(): Promise<void> {
     check(!labels.some((l) => ["Atmosphere", "Sync overlay", "Players", "Encouraging lines", "Preview geckos"].includes(l)), "removed settings are gone", labels);
     const adv = (r0 ?? []).slice(-3);
     check(
-      adv[0]?.group === "Advanced" && adv[0].label === "Updates" && adv[0].value === "Automatic" && adv[1]?.label === "Preview results" && adv[2]?.label === "Preview sounds",
-      "Advanced at the end: Updates (Automatic), Preview results and sounds",
+      adv[0]?.group === "Advanced" && adv[0].label === "Updates" && adv[0].value === "Only tell me" && adv[1]?.label === "Preview results" && adv[2]?.label === "Preview sounds",
+      "Advanced at the end: Updates (a copy run from source only tells), Preview results and sounds",
       adv,
     );
     await shot(page, "settings-library");

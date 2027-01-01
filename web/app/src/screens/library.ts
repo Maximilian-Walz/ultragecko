@@ -44,7 +44,7 @@ export const TABS: readonly Tab[] = [
   },
   {
     label: "More than once",
-    about: "The same artist and title in several files. Identical copies are listed only once when you choose a song; different ones all show up there.",
+    about: "The same song in several files; a duet, a live version or another language counts as a song of its own. Identical copies are listed only once when you choose a song; different ones all show up there.",
     none: "No song is there twice.",
     filter: { filter: "same_song" },
   },

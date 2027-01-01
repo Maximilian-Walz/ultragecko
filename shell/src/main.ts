@@ -44,7 +44,7 @@ import path from "node:path";
 import { resolveServerBin, startServer, startVite } from "./server.js";
 import { runSyncCheck } from "./sync-check.js";
 import { checkForUpdate, RELEASES_PAGE, type UpdateInfo } from "./update-check.js";
-import { createInstaller, relaunch } from "./update-install.js";
+import { createInstaller, relaunch, updateSupport } from "./update-install.js";
 import { UPDATE_MODES, Updates, type UpdateMode } from "./updates.js";
 
 /**
@@ -242,6 +242,7 @@ async function main(): Promise<void> {
   ipcMain.on("update:mode", (event, mode: unknown) => {
     if (fromUi(event) && UPDATE_MODES.includes(mode as UpdateMode)) void updates.setMode(mode as UpdateMode);
   });
+  ipcMain.handle("update:support", () => updateSupport());
   ipcMain.on("update:singing", (event, singing: unknown) => {
     if (fromUi(event)) updates.setSinging(singing === true);
   });

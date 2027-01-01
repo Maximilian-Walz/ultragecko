@@ -13,7 +13,9 @@
  *    removes single-frame outliers (fifth errors, consonants), then a one-pole filter with
  *    τ = 35 ms, run per drawn frame, glides between values. Phone frames come in ~50 ms
  *    batches: the filter turns the steps into a glide instead of a jump.
- *  - Visibility: shown from the first voiced frame (fade in 30 ms); hidden after 4 unvoiced
+ *  - Visibility: whenever the detector hears a pitch, however quiet (it has its own limit,
+ *    about −50 dBFS; scoring wants a little more, SILENCE_LEVEL): people hum softly in the
+ *    intro to find their note. Shown from the first voiced frame (fade in 30 ms); hidden after 4 unvoiced
  *    frames in a row (≈40 ms of silence) or when no voiced frame arrived for 80 ms (local)
  *    / 200 ms (phones: batching, Wi-Fi), fading out over 80 ms.
  *  - Position (`dotLanePitch`): the reference is the note the scorer would judge the voice
@@ -31,7 +33,6 @@
  *    the octave still follows the note, as in scoring.
  */
 import type { Difficulty, Strictness } from "../settings";
-import { SILENCE_LEVEL } from "../mics/types";
 import { LANE_SEMITONES, type Line, type Note, type Track } from "./chart";
 
 /** Semitones the scorer accepts around the target (crates/core `Difficulty::tolerance`). */
@@ -198,8 +199,8 @@ export class LivePitch {
   constructor(readonly holdMs: number) {}
 
   /** One frame arrived at `now` (performance.now()). */
-  push(midi: number | null, level: number, now: number): void {
-    if (midi === null || !Number.isFinite(midi) || level < SILENCE_LEVEL) {
+  push(midi: number | null, now: number): void {
+    if (midi === null || !Number.isFinite(midi)) {
       this.unvoiced++;
       return;
     }

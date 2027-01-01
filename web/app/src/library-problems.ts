@@ -26,6 +26,8 @@ export function reasons(s: Pick<ProblemEntry, "playable" | "needs_conversion" | 
   // One line per kind of fault, the serious ones first: a file often has the same one many times.
   const kinds = new Map<string, { text: string; severity: string; times: number }>();
   for (const d of s.diagnostics) {
+    // Old notations the game understands (the list leaves them out as well).
+    if (d.kind === "deprecated" && d.severity !== "error") continue;
     const known = kinds.get(d.kind);
     if (known) known.times++;
     else kinds.set(d.kind, { text: d.line ? `Line ${d.line}: ${d.message}` : d.message, severity: d.severity, times: 1 });

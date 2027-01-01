@@ -517,7 +517,7 @@ duplicate files that listings hide.
 
 | Parameter | Meaning |
 | --- | --- |
-| `filter` | `all` (default: errors, warnings, missing media, duplicates or audio that needs conversion), `errors`, `warnings`, `missing_media`, `duplicates`, `unplayable`, `needs_conversion`, `same_song` (every file of an artist + title there is more than once, identical or not) |
+| `filter` | `all` (default: errors, warnings, missing media, duplicates or audio that needs conversion), `errors`, `warnings`, `missing_media`, `duplicates`, `unplayable`, `needs_conversion`, `same_song` (every file of a song there is more than once, identical or not; a duet, another version such as live or radio edit, or another language is another song). `warnings` leaves out files with nothing but old notations (`deprecated`) |
 | `playable` | `true` or `false`: only songs that can or cannot be played |
 | `kind` | Only files with a diagnostic of this kind (e.g. `missing_end_marker`) |
 | `missing` | Only files missing this media kind, or `any` |
@@ -527,7 +527,7 @@ Response: the `Page` fields (`total`, `offset`, `limit`, `items`) plus
 `unreadable`.
 
 - Items are sorted with unplayable files first, then by number of errors,
-  then by path; with `same_song` by artist and title, the listed file first.
+  then by path; with `same_song` by song, the listed file first.
 - Each item is `{id, title, artist, library_id, path, playable, needs_conversion, problems,
   diagnostics, missing_media, duplicate}`. Its `diagnostics` hold warnings
   and errors only; `missing_media` entries are `{kind, declared, reason}`.

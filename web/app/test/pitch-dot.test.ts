@@ -140,7 +140,7 @@ test("live pitch: median removes single outliers, octave errors do not move it",
   let now = 0;
   const feed = (midi: number | null, level = 0.1) => {
     now += 10;
-    p.push(midi, level, now);
+    p.push(midi, now);
     p.update(now);
   };
   for (let i = 0; i < 20; i++) feed(60);
@@ -169,21 +169,21 @@ test("live pitch: shown while voiced, hidden quickly when silent or when frames 
   assert.equal(p.alpha, 0);
   for (let i = 0; i < 5; i++) {
     now += 10;
-    p.push(57, 0.05, now);
+    p.push(57, now);
     p.update(now);
   }
   assert.ok(p.voiced(now) && p.alpha === 1);
   // Two unvoiced frames (a dropout): still shown.
   for (let i = 0; i < 2; i++) {
     now += 10;
-    p.push(null, 0.05, now);
+    p.push(null, now);
     p.update(now);
   }
   assert.ok(p.voiced(now));
-  // A quiet but pitched frame is silence too; four in a row hide it.
+  // Four in a row hide it.
   for (let i = 0; i < 2; i++) {
     now += 10;
-    p.push(57, 0.001, now);
+    p.push(null, now);
     p.update(now);
   }
   assert.ok(!p.voiced(now));
@@ -195,7 +195,7 @@ test("live pitch: shown while voiced, hidden quickly when silent or when frames 
   let t = 0;
   for (let b = 0; b < 6; b++) {
     t += 50;
-    for (let k = 0; k < 5; k++) q.push(64 + k * 0.01, 0.05, t);
+    for (let k = 0; k < 5; k++) q.push(64 + k * 0.01, t);
     for (let f = 0; f < 3; f++) q.update(t + f * 16);
     assert.ok(q.voiced(t + 40), `batch ${b}`);
   }
@@ -205,10 +205,10 @@ test("live pitch: shown while voiced, hidden quickly when silent or when frames 
 test("live pitch: a new tone after a pause starts where it is (no glide)", () => {
   const p = new LivePitch(80);
   let now = 0;
-  for (let i = 0; i < 10; i++) p.push(60, 0.1, (now += 10));
+  for (let i = 0; i < 10; i++) p.push(60, (now += 10));
   p.update(now);
-  for (let i = 0; i < 30; i++) p.push(null, 0.0, (now += 10));
-  p.push(65, 0.1, (now += 10));
+  for (let i = 0; i < 30; i++) p.push(null, (now += 10));
+  p.push(65, (now += 10));
   p.update(now);
   assert.equal(p.value, 65);
   p.reset();

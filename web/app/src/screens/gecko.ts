@@ -13,6 +13,7 @@ import type { SoundName } from "../theme/sfx";
 import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
 import { backButton, key } from "../ui/keys";
+import { showTip, type Tip } from "../ui/tip";
 import type { Screen } from "./screen";
 
 /** A made-up line of a song, repeated: pose and how long it holds. */
@@ -48,7 +49,7 @@ interface Swatch {
 
 interface Row {
   label: string;
-  help: string | (() => string);
+  help: Tip | (() => Tip);
   value(): string;
   /** ←/→; a row without it has nothing to change. */
   adjust?(dir: number): void;
@@ -73,7 +74,7 @@ export class GeckoScreen implements Screen {
   private index = 0;
   private readonly rows: Row[];
   private readonly rowEls: HTMLElement[];
-  private readonly help = h("p", "settings-help");
+  private readonly help = h("div", "settings-help");
   private readonly stageCanvas = h("canvas", "gecko-stage-art");
   private readonly tiles = new Map<GeckoPose, { el: HTMLElement; canvas: HTMLCanvasElement }>();
   private readonly sprites = new Map<GeckoPose, HTMLCanvasElement>();
@@ -133,7 +134,12 @@ export class GeckoScreen implements Screen {
       },
       {
         label: "Big gecko",
-        help: "Sings along: listening, singing and streak swap in place, as on the sing screen. Or hold one pose to look at it closely.",
+        help: () => [
+          [
+            { name: "Sings along", text: "Listening, singing and streak swap in place, as on the sing screen.", on: this.stage === "sing" },
+            { name: "One pose", text: "Holds still, to look at it closely.", on: this.stage !== "sing" },
+          ],
+        ],
         value: () => stageLabel(this.stage),
         adjust: (dir) => this.setStage(cycle(STAGES, this.stage, dir)),
       },
@@ -294,7 +300,7 @@ export class GeckoScreen implements Screen {
       el.querySelectorAll(".swatch").forEach((s, k) => s.classList.toggle("on", row.swatches![k].on()));
     });
     const help = this.rows[this.index].help;
-    this.help.textContent = typeof help === "string" ? help : help();
+    showTip(this.help, typeof help === "function" ? help() : help);
     this.rowEls[this.index].scrollIntoView({ block: "nearest" });
   }
 

@@ -473,7 +473,7 @@ export class SingScreen implements Screen {
       this.liveSubs.push(
         this.mics.subscribe(p.micKey, (frames) => {
           const now = performance.now();
-          for (const f of frames) live.push(f.midi, f.level, now);
+          for (const f of frames) live.push(f.midi, now);
         }),
       );
     }

@@ -485,8 +485,10 @@ pub struct ProblemQuery {
     /// Which songs to list: `all` (default: errors, warnings, missing media,
     /// audio that needs conversion, or duplicates), `errors`, `warnings`,
     /// `missing_media`, `duplicates`, `unplayable`, `needs_conversion`, or
-    /// `same_song`: every file of an artist + title there is more than once
-    /// (identical or not), sorted by those.
+    /// `same_song`: every file of a song there is more than once (identical or
+    /// not), sorted by song. A duet, another version (live, radio edit, ...)
+    /// or another language is another song. `warnings` leaves out files with
+    /// nothing but old notations (`deprecated`).
     pub filter: Option<String>,
     /// Only songs that can (`true`) or cannot be played.
     pub playable: Option<bool>,

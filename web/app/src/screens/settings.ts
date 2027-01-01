@@ -1,11 +1,13 @@
 /** Settings screen: a vertical list of adjustable items, operated with arrows/Enter/Esc. */
 import { api, ApiError, type LibraryInfo } from "../api";
+import { shell, type UpdateSupport } from "../bridge";
 import type { InputEvent } from "../input";
 import { chooseFolder, FOLDER_HINT, scanning, shortPath, songsText } from "../library";
-import { AV_OFFSET_LIMIT_MS, QUEUE_COUNTDOWNS_S, QUEUE_SLOTS_LIMIT, settings, UPDATE_MODES, type Settings } from "../settings";
+import { AV_OFFSET_LIMIT_MS, QUEUE_COUNTDOWNS_S, QUEUE_SLOTS_LIMIT, settings, UPDATE_MODES, type Settings, type UpdateMode } from "../settings";
 import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
 import { backButton, key } from "../ui/keys";
+import { onOff, showTip, type Tip } from "../ui/tip";
 import type { Screen } from "./screen";
 
 /** What a row shows besides the settings: the song library's state. */
@@ -13,6 +15,8 @@ interface View {
   lib: LibraryInfo | null;
   /** Outcome of the last library action (shown in the help), or null. */
   libNote: string | null;
+  /** Whether this copy of the game can update itself (null: not known, as in a browser). */
+  updates: UpdateSupport | null;
 }
 
 interface Item {
@@ -25,10 +29,10 @@ interface Item {
   action?: "changeFolder" | "rescan";
   /** Shows a value only (nothing to adjust). */
   info?: boolean;
-  help: string | ((v: View) => string);
+  help: Tip | ((v: View) => Tip);
   value(s: Settings, v: View): string;
   /** dir = −1/+1; fine = smaller steps. */
-  adjust(dir: number, fine: boolean): void;
+  adjust(dir: number, fine: boolean, v: View): void;
 }
 
 /** Sub-screens opened from the list. */
@@ -100,13 +104,13 @@ const QUEUE_ITEMS: Item[] = [
   {
     group: "Party queue",
     label: "Song queue",
-    help: "Guests pick songs on their phones (the QR code under Microphones) and the game plays them in order. Off: phones can still browse songs.",
+    help: () => [onOff(settings.value.queueEnabled, "Guests pick songs on their phones (the QR code is under Microphones & players) and the game plays them in order.", "Phones can browse the songs, but not pick any.")],
     value: (s) => (s.queueEnabled ? "On" : "Off"),
     adjust: () => settings.update({ queueEnabled: !settings.value.queueEnabled }),
   },
   {
     label: "Queue auto-advance",
-    help: "After the results, start the next queued song after a countdown (any key cancels).",
+    help: () => [onOff(settings.value.queueAutoAdvance, "After the results the next song in the queue starts after a countdown. Any key cancels it.", "The next song waits until you start it.")],
     value: (s) => (s.queueAutoAdvance ? "On" : "Off"),
     adjust: () => settings.update({ queueAutoAdvance: !settings.value.queueAutoAdvance }),
   },
@@ -118,7 +122,13 @@ const QUEUE_ITEMS: Item[] = [
   },
   {
     label: "Songs & votes per guest",
-    help: "How many songs one guest may have waiting in the queue at a time, and how many votes they have to move other songs up (a vote comes back once its song was sung). Auto: about 12 songs shared out between the phones that are here, 1 to 5 each.",
+    help: () => [
+      "How many songs one guest may have waiting in the queue, and how many votes they have to move other songs up. A vote comes back once its song was sung.",
+      [
+        { name: "Auto", text: "About 12 songs shared out between the phones that are here, 1 to 5 each.", on: !settings.value.queueSlots },
+        { name: `1 to ${QUEUE_SLOTS_LIMIT}`, text: "Always this many for everyone.", on: !!settings.value.queueSlots },
+      ],
+    ],
     value: (s) => (s.queueSlots ? String(s.queueSlots) : "Auto"),
     adjust: (dir) => settings.update({ queueSlots: Math.max(0, Math.min(QUEUE_SLOTS_LIMIT, settings.value.queueSlots + dir)) }),
   },
@@ -127,6 +137,20 @@ const QUEUE_ITEMS: Item[] = [
 const cycle = <T,>(list: readonly T[], cur: T, dir: number): T => list[(list.indexOf(cur) + dir + list.length) % list.length];
 const EFFECT_LABEL = { off: "Off", subtle: "Subtle", full: "Full" } as const;
 const UPDATE_LABEL = { auto: "Automatic", notify: "Only tell me", off: "Off" } as const;
+const UPDATE_TEXT: Record<UpdateMode, string> = {
+  auto: "A new version is downloaded in the background, never while somebody sings, and installed when you quit the game.",
+  notify: "You get a note with a link when there is a new version. Nothing is downloaded.",
+  off: "The game does not look for new versions.",
+};
+/** Why this copy cannot replace itself (shell/src/update-install.ts). */
+const NO_SELF_UPDATE: Record<Exclude<UpdateSupport, "self">, string> = {
+  package: "This game was installed as a package (.deb), so it cannot update itself: download the new package from the link in the note and install it over this one.",
+  folder: "The game may not write to the folder it is in, so it cannot update itself. Move the AppImage to a folder of your own to change that.",
+  dev: "This copy runs from the source code: it does not look for new versions.",
+};
+/** The choices this copy has: without a way to update itself, Automatic is the note with the link. */
+const updateModes = (v: View): readonly UpdateMode[] => (v.updates && v.updates !== "self" ? UPDATE_MODES.filter((m) => m !== "auto") : UPDATE_MODES);
+const updateMode = (m: UpdateMode, v: View): UpdateMode => (updateModes(v).includes(m) ? m : "notify");
 const SOUND_LABEL = { off: "Off", subtle: "Subtle", normal: "Normal" } as const;
 
 /** Look and sound (theme/). */
@@ -134,13 +158,33 @@ const LOOK_ITEMS: Item[] = [
   {
     group: "Look & sound",
     label: "Effects",
-    help: "Animations: sparks, fireflies for golden notes, flickering signs, the score counting up. Subtle keeps a few, Off shows none. Never over the lyrics.",
+    help: () => {
+      const { effects } = settings.value;
+      return [
+        "Animations in the menus and while singing, never over the lyrics.",
+        [
+          { name: "Full", text: "Sparks, fireflies for golden notes, flickering signs, the score counting up.", on: effects === "full" },
+          { name: "Subtle", text: "Only a few of them, and calmer.", on: effects === "subtle" },
+          { name: "Off", text: "None.", on: effects === "off" },
+        ],
+      ];
+    },
     value: (s) => EFFECT_LABEL[s.effects],
     adjust: (dir) => settings.update({ effects: cycle(["off", "subtle", "full"] as const, settings.value.effects, dir) }),
   },
   {
     label: "Interface sounds",
-    help: "Short sounds for moving, choosing and going back in the menus. Silent while singing (only the song's title sign buzzes on before it starts) and during the latency calibration.",
+    help: () => {
+      const { uiSounds } = settings.value;
+      return [
+        "Short sounds for moving, choosing and going back in the menus. Silent while singing (only the song's title sign buzzes on before it starts) and during the latency calibration.",
+        [
+          { name: "Normal", text: "Every sound.", on: uiSounds === "normal" },
+          { name: "Subtle", text: "The same sounds, quieter.", on: uiSounds === "subtle" },
+          { name: "Off", text: "No sounds.", on: uiSounds === "off" },
+        ],
+      ];
+    },
     value: (s) => SOUND_LABEL[s.uiSounds],
     adjust: (dir) => settings.update({ uiSounds: cycle(["off", "subtle", "normal"] as const, settings.value.uiSounds, dir) }),
   },
@@ -151,9 +195,17 @@ const ADVANCED_ITEMS: Item[] = [
   {
     group: "Advanced",
     label: "Updates",
-    help: "Automatic: a new version is downloaded in the background, never while somebody sings, and installed when you quit the game. Where the game cannot replace itself (the .deb package) you get a note with a link instead, as with Only tell me. Off: GitHub is not asked at all. The requests carry nothing about you, this computer or your songs.",
-    value: (s) => UPDATE_LABEL[s.updates],
-    adjust: (dir) => settings.update({ updates: cycle(UPDATE_MODES, settings.value.updates, dir) }),
+    help: (v) => {
+      const modes = updateModes(v);
+      const now = updateMode(settings.value.updates, v);
+      return [
+        ...(v.updates && v.updates !== "self" ? [NO_SELF_UPDATE[v.updates]] : []),
+        modes.map((m) => ({ name: UPDATE_LABEL[m], text: UPDATE_TEXT[m], on: m === now })),
+        "Asking GitHub tells it nothing about you, this computer or your songs.",
+      ];
+    },
+    value: (s, v) => UPDATE_LABEL[updateMode(s.updates, v)],
+    adjust: (dir, _fine, v) => settings.update({ updates: cycle(updateModes(v), updateMode(settings.value.updates, v), dir) }),
   },
   {
     label: "Preview results",
@@ -193,29 +245,37 @@ const items: Item[] = [
   {
     label: "Even out song volume",
     help: (v) => {
-      const parts = ["Plays every song at about the same loudness, so the volume needs no adjusting between songs (from the next song on)."];
       const m = loudnessProgress(v.lib);
-      if (m) parts.push(`${m}. Songs not measured yet play at their own volume.`);
-      return parts.join("\n\n");
+      return [
+        onOff(settings.value.evenVolume, "Every song plays at about the same loudness, so the volume needs no adjusting between songs.", "Songs play as loud as their files are."),
+        "Changes apply from the next song on.",
+        ...(m ? [`${m}. Songs not measured yet play at their own volume.`] : []),
+      ];
     },
     value: (s) => (s.evenVolume ? "On" : "Off"),
     adjust: () => settings.update({ evenVolume: !settings.value.evenVolume }),
   },
   {
     label: "Pitch dot",
-    help: "A small dot on each lane's time line shows the pitch you are singing right now, also before a line starts, so you can find your first note.",
+    help: () => [onOff(settings.value.pitchDot, "A small dot on each lane's time line shows the pitch you are singing right now, also before a line starts, so you can find your first note.", "No dot; the notes still fill as you sing them.")],
     value: (s) => (s.pitchDot ? "On" : "Off"),
     adjust: () => settings.update({ pitchDot: !settings.value.pitchDot }),
   },
   {
     label: "Smooth pitch dot",
-    help: "On: the dot glides along at your exact pitch, so on Easy and Medium a note can count although the dot is beside its tube. Off: the dot stays inside the tube for as long as the note counts. Scoring is the same.",
+    help: () => [
+      onOff(settings.value.smoothPitchDot, "The dot glides along at your exact pitch. On Easy and Medium a note can count although the dot is beside its tube.", "The dot stays inside the tube for as long as the note counts."),
+      "Scoring is the same either way.",
+    ],
     value: (s) => (s.smoothPitchDot ? "On" : "Off"),
     adjust: () => settings.update({ smoothPitchDot: !settings.value.smoothPitchDot }),
   },
   {
     label: "Precise difficulty",
-    help: "On: each player gets a limit in cents (100 cents are a semitone) in place of Easy, Medium or Hard: how far a sung note may be off and still count. Set it under Microphones & players. Highscores show the limit.",
+    help: () => [
+      "How far a sung note may be off and still count.",
+      onOff(settings.value.preciseDifficulty, "Each player gets a limit in cents (100 cents are a semitone), set under Microphones & players. Highscores show the limit.", "Each player picks Easy, Medium or Hard."),
+    ],
     value: (s) => (s.preciseDifficulty ? "On" : "Off"),
     adjust: () => settings.update({ preciseDifficulty: !settings.value.preciseDifficulty }),
   },
@@ -236,10 +296,10 @@ function loudnessProgress(lib: LibraryInfo | null): string | null {
  * ←/→ (or ‹ ›) on a row: adjusts its value; refused where nothing changes (a value at its
  * limit, a row with no value to change: links, actions, the song count).
  */
-function change(item: Item, dir: number, fine: boolean): void {
+function change(item: Item, dir: number, fine: boolean, v: View): void {
   if (item.link || item.action || item.info) return refuse();
   const before = JSON.stringify(settings.value);
-  item.adjust(dir, fine);
+  item.adjust(dir, fine, v);
   if (JSON.stringify(settings.value) === before) refuse();
 }
 
@@ -247,9 +307,9 @@ export class SettingsScreen implements Screen {
   readonly el: HTMLElement;
   private index = 0;
   private rows: HTMLElement[] = [];
-  private help = h("p", "settings-help");
+  private help = h("div", "settings-help");
   private unsub: (() => void) | null = null;
-  private view: View = { lib: null, libNote: null };
+  private view: View = { lib: null, libNote: null, updates: null };
   private libTimer = 0;
   private mounted = false;
   private libBusy = false;
@@ -281,9 +341,9 @@ export class SettingsScreen implements Screen {
         h(
           "span",
           "settings-value",
-          h("button", { class: "arrow", tabindex: -1, onclick: () => change(item, -1, false) }, "‹"),
+          h("button", { class: "arrow", tabindex: -1, onclick: () => change(item, -1, false, this.view) }, "‹"),
           h("span", "value-text"),
-          h("button", { class: "arrow", tabindex: -1, onclick: () => change(item, 1, false) }, "›"),
+          h("button", { class: "arrow", tabindex: -1, onclick: () => change(item, 1, false, this.view) }, "›"),
         ),
       ),
     );
@@ -301,6 +361,10 @@ export class SettingsScreen implements Screen {
     this.unsub = settings.subscribe(() => this.render());
     this.render();
     this.pollLibrary();
+    void shell?.updateSupport?.().then((u) => {
+      this.view.updates = u;
+      if (this.mounted) this.render();
+    });
   }
 
   unmount(): void {
@@ -386,7 +450,7 @@ export class SettingsScreen implements Screen {
       row.querySelector(".value-text")!.textContent = items[i].value(s, this.view);
     });
     const help = items[this.index].help;
-    this.help.textContent = typeof help === "string" ? help : help(this.view);
+    showTip(this.help, typeof help === "function" ? help(this.view) : help);
     this.rows[this.index].scrollIntoView({ block: "nearest" });
   }
 
@@ -400,13 +464,13 @@ export class SettingsScreen implements Screen {
         return true;
       case "left":
       case "right":
-        change(items[this.index], e.action === "left" ? -1 : 1, e.fine);
+        change(items[this.index], e.action === "left" ? -1 : 1, e.fine, this.view);
         return true;
       case "confirm": {
         const item = items[this.index];
         if (item.link) this.open(item.link);
         else if (item.action) this.run(item.action);
-        else change(item, 1, false);
+        else change(item, 1, false, this.view);
         return true;
       }
       case "back":

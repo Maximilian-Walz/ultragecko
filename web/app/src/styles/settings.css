@@ -119,8 +119,51 @@
   font-size: 1.45rem;
   line-height: 1.5;
   color: var(--text-2);
-  white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+/* Tips (ui/tip.ts): paragraphs, and one entry per value a row can have. */
+.tip-text {
+  white-space: pre-line;
+}
+
+.tip-text + .tip-text,
+.tip-options + .tip-text,
+.tip-text + .tip-options {
+  margin-top: 0.8em;
+}
+
+.tip-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tip-option {
+  padding: 0.4em 0.8em 0.5em;
+  border-left: 3px solid var(--edge-2);
+}
+
+.tip-option.on {
+  border-left-color: var(--cyan);
+  background: var(--glass);
+}
+
+.tip-name {
+  display: block;
+  color: var(--text);
+}
+
+.tip-option.on .tip-name {
+  color: var(--cyan);
+}
+
+.tip-option .tip-text {
+  display: block;
+  margin: 0;
 }
 
 /* Rows that open something or only show a value: no ‹ › to adjust. */

@@ -140,8 +140,16 @@
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  margin: 0.6rem 0 0.1rem 0.4rem;
+  margin: 0.6rem 0 0.1rem;
+  padding-left: calc(0.6rem + 1px);
   font-size: 0.95rem;
+  color: var(--kicker);
+}
+
+.mics-section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
   color: var(--kicker);
 }
 
@@ -687,14 +695,30 @@
   gap: 0 0.5rem;
 }
 
-.mics-columns {
-  /* The list's own padding plus a row's. */
-  padding: 0 calc(1.3rem + 0.8rem) 0 calc(0.4rem + 0.6rem);
+/* The head stays at the top while its section scrolls by. */
+.mics-section.mics-columns {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  /* A row's border and padding. */
+  padding: 0.3rem calc(0.8rem + 1px) 0.3rem calc(0.6rem + 1px);
+  background: #100822;
   font-size: 0.95rem;
   font-weight: 650;
   line-height: 1.15;
   color: var(--text-2);
   text-align: center;
+}
+
+.mics-columns .mics-section-title {
+  grid-column: span 2;
+}
+
+/* The head is opaque and covers the rows by itself. */
+.mics-table .mics-list {
+  --fade-top: 0rem;
+  padding-top: 0;
 }
 
 .mics-columns .name {

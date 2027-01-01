@@ -751,14 +751,29 @@ pub fn problems(conn: &Connection, q: &ProblemQuery) -> QResult<ProblemsResponse
     let mut conds = vec![match q.filter.as_deref().unwrap_or("all") {
         "all" => "(s.error_count > 0 OR s.warning_count > 0 OR s.missing_count > 0 OR s.needs_conversion OR NOT s.is_primary)",
         "errors" => "s.error_count > 0",
-        "warnings" => "s.warning_count > 0",
+        // Without old notations the game understands (`deprecated`): nothing to look at.
+        "warnings" => {
+            "s.warning_count > 0 AND EXISTS (SELECT 1 FROM diagnostics d
+             WHERE d.song_rowid = s.rowid AND d.severity = 'warning' AND d.kind <> 'deprecated')"
+        }
         "missing_media" => "s.missing_count > 0",
         "duplicates" => "NOT s.is_primary",
         "unplayable" => "NOT s.playable",
         "needs_conversion" => "s.needs_conversion",
         "same_song" => {
-            "(s.artist_key, s.title_key) IN
-             (SELECT artist_key, title_key FROM songs GROUP BY 1, 2 HAVING count(*) > 1)"
+            // A duet, another version (live, radio edit, ...) or another language is another
+            // song. Files that name no language match any. (Both is_primary values: the index.)
+            "EXISTS (SELECT 1 FROM songs o
+             WHERE o.is_primary IN (0, 1) AND o.group_key = s.group_key AND o.rowid <> s.rowid
+               AND o.is_duet = s.is_duet
+               AND NOT EXISTS (SELECT value_key FROM song_values WHERE song_rowid = s.rowid AND field = 'version'
+                               EXCEPT SELECT value_key FROM song_values WHERE song_rowid = o.rowid AND field = 'version')
+               AND NOT EXISTS (SELECT value_key FROM song_values WHERE song_rowid = o.rowid AND field = 'version'
+                               EXCEPT SELECT value_key FROM song_values WHERE song_rowid = s.rowid AND field = 'version')
+               AND (NOT EXISTS (SELECT 1 FROM song_values WHERE song_rowid = s.rowid AND field = 'language')
+                    OR NOT EXISTS (SELECT 1 FROM song_values WHERE song_rowid = o.rowid AND field = 'language')
+                    OR EXISTS (SELECT 1 FROM song_values a JOIN song_values b USING (field, value_key)
+                               WHERE a.field = 'language' AND a.song_rowid = s.rowid AND b.song_rowid = o.rowid)))"
         }
         other => return Err(QueryError::BadRequest(format!("unknown filter {other:?}"))),
     }
@@ -798,7 +813,7 @@ pub fn problems(conn: &Connection, q: &ProblemQuery) -> QResult<ProblemsResponse
     args.push(Value::Integer(limit.into()));
     args.push(Value::Integer(offset.into()));
     let order = match q.filter.as_deref() {
-        Some("same_song") => "s.artist_key, s.title_key, s.is_primary DESC,",
+        Some("same_song") => "s.group_key, s.is_duet, s.is_primary DESC,",
         _ => "s.playable, s.error_count DESC,",
     };
     let sql = format!(
