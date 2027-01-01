@@ -127,7 +127,8 @@ test("replaceFile: the new file is in place and executable; a failure keeps the 
   writeFileSync(update, "new", { mode: 0o600 });
   await replaceFile(update, game);
   assert.equal(readFileSync(game, "utf8"), "new");
-  assert.equal(statSync(game).mode & 0o777, 0o755);
+  // Windows has no such permission (and no AppImage).
+  if (process.platform !== "win32") assert.equal(statSync(game).mode & 0o777, 0o755);
   assert.deepEqual(readdirSync(dir), ["game"], "nothing left behind");
 });
 
