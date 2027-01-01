@@ -89,11 +89,10 @@ chmod +x ultragecko-*-x86_64.AppImage
 ```
 
 It needs FUSE, which desktop distributions have; `libfuse2` is not needed. On Ubuntu 24.04
-and later the AppImage may refuse to start with a message about the "SUID sandbox helper"
-(Ubuntu restricts the user namespaces that Chromium's sandbox uses to programs with an
-AppArmor profile, and an AppImage has none). Then use the `.deb`, which installs that profile,
-or start the AppImage with `--no-sandbox`, which turns off the sandbox of the game's window
-(the game only shows its own pages, but it is a protection less).
+and later the AppImage runs its window without Chromium's sandbox (Ubuntu keeps the user
+namespaces the sandbox needs for programs with an AppArmor profile, and an AppImage has
+none). The game only shows its own pages, but it is a protection less: the `.deb` installs
+that profile and keeps the sandbox.
 
 **Linux, Debian/Ubuntu package** (`.deb`, x86-64): it installs the game to `/opt/ultragecko`
 with a menu entry and the `ultragecko` command.
@@ -139,22 +138,31 @@ Advanced → Proceed). The certificate stays the same between runs.
 
 ### Updating
 
-When a newer release is out, song select shows a small "Update available: 0.2.0" at the end
-of the key hints; Ctrl+U (or a click) opens the releases page in your browser. Nothing is
-downloaded or installed by the game. To update, download the new version and
+The Windows version and the AppImage update themselves: a new version is downloaded in the
+background, never while somebody sings, and installed when you quit the game. Once it is
+downloaded, song select shows "Restart to update to 0.7.0" at the end of the key hints;
+Ctrl+U (or a click) does that at once. The AppImage keeps its file name and place, so
+shortcuts go on working.
 
-- AppImage: replace the old file with the new one;
-- `.deb`: `sudo apt install ./ultragecko_<version>_amd64.deb`;
-- Windows: run the new installer (it replaces the installed version).
+The `.deb` cannot do that without your administrator password, so there the game only shows
+"Update available: 0.7.0", and Ctrl+U opens the download page. Install it with
+`sudo apt install ./ultragecko_<version>_amd64.deb`. The same note appears if a download
+fails, or if the AppImage is in a folder you cannot write to. Updating by hand always works
+too: replace the AppImage, or run the new Windows installer.
 
-Settings, highscores and the song index are kept.
+**0.5.0 and older do not update themselves:** install the next version by hand once.
 
-How the check works: at every start the installed game asks GitHub's public API for this
-repository's list of releases (`https://api.github.com/repos/Maximilian-Walz/ultragecko/releases`),
-a plain request without an account, cookies or anything that identifies you, your computer
-or your songs (the User-Agent is just `ultragecko-update-check`). GitHub sees your IP address,
-as with any web request. Offline or on any error the last known answer counts. Turn it off under
-Settings → Advanced → **Check for updates**; then no request is made.
+Settings, highscores and the song index are kept. Settings → Advanced → **Updates** has
+*Automatic*, *Only tell me* and *Off*.
+
+What is sent: at every start the installed game asks GitHub's public API for this
+repository's list of releases (`https://api.github.com/repos/Maximilian-Walz/ultragecko/releases`)
+and, if there is a newer one, downloads it from there. These are plain requests without an
+account, cookies or anything that identifies you, your computer or your songs (the
+User-Agent is just `ultragecko-update-check`). GitHub sees your IP address, as with any web
+request. With *Off* no request is made. Every download is checked against the checksum in
+the release before it is used. The files are not signed yet, so that protects against damaged
+downloads, not against somebody who takes over this repository.
 
 ### Uninstall
 
@@ -170,6 +178,7 @@ To remove them too, delete these folders:
 | Settings, highscores, queue, chosen song folder, phone certificate | `~/.local/share/ultragecko` (or `$XDG_DATA_HOME/ultragecko`) | `%APPDATA%\ultragecko` |
 | Song index and cover thumbnails (rebuilt when missing) | same folder (`index/`, `cache/`) | `%LOCALAPPDATA%\ultragecko` |
 | Window profile (browser cache, last update check) | `~/.config/ultragecko` | `%APPDATA%\ultragecko\electron` |
+| Downloaded updates | `~/.cache/@ultrageckoshell-updater` | `%LOCALAPPDATA%\@ultrageckoshell-updater` |
 | The program | the AppImage file, or `/opt/ultragecko` (`.deb`) | `%LOCALAPPDATA%\Programs\ultragecko` |
 
 ### Library tools in the packages
@@ -231,7 +240,7 @@ changed songs are picked up in the background on every start.
 | Everywhere | Arrows move, Enter confirms, Esc goes back, F11 toggles fullscreen |
 | Song select | Type to search; F10 settings; Tab sort; Ctrl+R random song; Ctrl+M preview on/off; Ctrl+F filter panel; Ctrl+D duets / no duets; Ctrl+T songs with one tag; Ctrl+O songs from one person's library; Esc clears the search, then the filters; Home/End, PageUp/PageDown |
 | Party queue | Ctrl+A add the focused song; Ctrl+N sing the next queued song; Ctrl+L open the queue list |
-| Update available | Ctrl+U open the releases page (song select, only while the note shows) |
+| Update note | Ctrl+U restart into the new version, or open the download page (song select, only while the note shows) |
 | Singing | Space pause/resume; Esc pause menu; Enter skip a long intro, break or outro; ←/→ seek 10 s (practice, no highscores); F3 sync overlay |
 | Who's singing? (before a song, and for the next song on the results) | 1–9 join / leave; ↑/↓ and Space too; Enter start the song; any other key stops the countdown; Esc back |
 | Microphones & players | ↑/↓ choose a player; Tab next field; ←/→ change a value (Shift: smaller latency steps); Enter or Space flip a switch; Enter on the gecko changes it, on **Calibrate latency** starts that; type to rename |
@@ -323,11 +332,10 @@ autoplay needs a click there.
 | `web/mic` | Phone page: microphone, song search, party queue. |
 | `web/pitch` | Shared pitch-detector worklet, clock sync and phone protocol types. |
 | `shell` | Electron desktop shell; `e2e/` end-to-end tests and the screenshot script. |
-| `scripts` | Gecko art build, demo library and test media generators. |
+| `scripts` | Gecko drawings, demo library and test media generators. |
 
 ## Roadmap
 
-- Test on Windows
 - A hosted song library and offline sync between ultragecko instances (the library API
   is already designed to be used from another instance)
 

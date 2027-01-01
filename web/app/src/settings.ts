@@ -132,11 +132,8 @@ export interface Settings {
   queueSlots: number;
   effects: EffectsLevel;
   uiSounds: SoundLevel;
-  /**
-   * Ask GitHub at every start whether a newer release is out (the shell does the request, see
-   * shell/src/update-check.ts); song select then shows "Update available".
-   */
-  checkForUpdates: boolean;
+  /** What happens when a newer release is out (the shell does it, see shell/src/updates.ts). */
+  updates: UpdateMode;
 }
 
 export const defaults: Settings = {
@@ -156,8 +153,12 @@ export const defaults: Settings = {
   queueSlots: 0,
   effects: "full",
   uiSounds: "subtle",
-  checkForUpdates: true,
+  updates: "auto",
 };
+
+/** Download and install by itself, only show a note, or do not even ask. */
+export type UpdateMode = "auto" | "notify" | "off";
+export const UPDATE_MODES: UpdateMode[] = ["auto", "notify", "off"];
 
 export const AV_OFFSET_LIMIT_MS = 500;
 export const MIC_OFFSET_LIMIT_MS = 1000;
@@ -237,12 +238,12 @@ export function sanitize(raw: Record<string, unknown>): Settings {
     queueSlots: Math.round(clamp(num(raw.queueSlots, defaults.queueSlots), 0, QUEUE_SLOTS_LIMIT)),
     effects: oneOf(raw.effects, EFFECTS, defaults.effects),
     uiSounds: oneOf(raw.uiSounds, SOUNDS, defaults.uiSounds),
-    checkForUpdates: typeof raw.checkForUpdates === "boolean" ? raw.checkForUpdates : defaults.checkForUpdates,
+    updates: oneOf(raw.updates, UPDATE_MODES, defaults.updates),
   };
 }
 
 /** Keys of earlier versions that no longer mean anything; dropped from the file on the next save. */
-export const RETIRED_KEYS = ["atmosphere", "showSyncHud", "players", "slots", "micsConfigured", "queueMaxPerGuest", "rankSublines"];
+export const RETIRED_KEYS = ["atmosphere", "showSyncHud", "players", "slots", "micsConfigured", "queueMaxPerGuest", "rankSublines", "checkForUpdates"];
 
 /**
  * Version 1 had four player slots, each with a mic, next to the list of mics: the slots in
@@ -269,6 +270,8 @@ export function migrate(raw: Record<string, unknown>): Record<string, unknown> {
   // It was 3 unless somebody changed it (the file has every setting, also the untouched ones).
   const perGuest = raw.queueMaxPerGuest;
   if (raw.queueSlots === undefined && typeof perGuest === "number" && perGuest !== 3) out.queueSlots = perGuest;
+  // Whoever switched the check off wants no automatic updates either.
+  if (raw.updates === undefined && raw.checkForUpdates === false) out.updates = "off";
   for (const k of RETIRED_KEYS) delete out[k];
   return out;
 }

@@ -56,19 +56,34 @@ electron (shell/)  ──spawn──▶  ultragecko serve --http-port 0 --https-
   `%APPDATA%\ultragecko\electron`, because Electron's default profile folder would be the
   server's data directory itself. The server is spawned with `windowsHide` (no console
   window on Windows).
-- Update check (`shell/src/update-check.ts`): when the game asks (`window.ultragecko.checkForUpdate()`
-  → IPC `update:check`, only while Settings → Check for updates is On) the shell GETs
-  `https://api.github.com/repos/<repo>/releases?per_page=10` with the User-Agent
-  `ultragecko-update-check`, no credentials, cookies or identifiers, a 10 s timeout and no
-  redirects, once at every start (the answer is kept in the Electron profile,
-  `update-check.json`, and counts when a later request fails). The newest
-  non-draft release (pre-releases count: ours are) is compared with `app.getVersion()` by
-  semantic-versioning precedence. Any failure without a kept answer means "no update known". Only packaged apps ask
-  GitHub; a checkout, `--automation` and `--sync-check` never do, except with the test hooks
-  `ULTRAGECKO_TEST_LATEST_VERSION=X.Y.Z` (that is the newest release, no request) or
-  `ULTRAGECKO_TEST_UPDATE_API=<loopback URL>` (asks that instead). "Update available" opens
-  the fixed `https://github.com/<repo>/releases` with `shell.openExternal` (IPC
-  `update:open`); nothing is downloaded or installed.
+- Updates. The game passes its setting (Settings → Updates: `auto`, `notify`, `off`) and
+  whether the sing screen is open to the shell (`setUpdates`, `setSinging`); the shell answers
+  through `onUpdate` with `available`, `downloading` (percent) or `ready`.
+  - Check (`shell/src/update-check.ts`): unless `off`, the shell GETs
+    `https://api.github.com/repos/<repo>/releases?per_page=10` with the User-Agent
+    `ultragecko-update-check`, no credentials, cookies or identifiers, a 10 s timeout and no
+    redirects, once at every start (the answer is kept in the Electron profile,
+    `update-check.json`, and counts when a later request fails). The newest non-draft release
+    (pre-releases count: ours are) is compared with `app.getVersion()` by semantic-versioning
+    precedence. Any failure without a kept answer means "no update known". Only packaged apps
+    ask GitHub; a checkout, `--automation` and `--sync-check` never do, except with the test
+    hooks `ULTRAGECKO_TEST_LATEST_VERSION=X.Y.Z` (that is the newest release, no request) or
+    `ULTRAGECKO_TEST_UPDATE_API=<loopback URL>` (asks that instead).
+  - When (`shell/src/updates.ts`, no Electron, unit-tested): `auto` downloads at once, aborts
+    while somebody sings and starts again afterwards; a failed download falls back to
+    `available` until the next start. Quitting with `ready` installs, after the server has
+    stopped; a signal (the computer shutting down) does not.
+  - How (`shell/src/update-install.ts`): electron-updater reads `latest.yml` /
+    `latest-linux.yml` of exactly that release and verifies the SHA-512. Its random id per
+    installation is overridden. Windows runs the NSIS installer silently. An AppImage is
+    replaced by our own code (`appimage.ts`): copy next to the old file, then rename, so there
+    is a complete game at any moment; electron-updater deletes the old file first. The `.deb`
+    and folders without write access have no installer: `auto` is `notify` there.
+    `ULTRAGECKO_TEST_UPDATE_FEED=<loopback URL>` replaces the release's files.
+  - Restarting an AppImage needs `startAfterExit` (`appimage.ts`) instead of `app.relaunch`,
+    whose helper runs from the mounted image and dies with it.
+  - "Update available" opens the fixed `https://github.com/<repo>/releases` with
+    `shell.openExternal` (IPC `update:open`).
 - `--dev` starts Vite (HMR) for web/app on port 5173 with `/api`, `/ws` proxied to the
   spawned server (`UG_SERVER_URL`); the server is started with
   `--allow-origin http://localhost:5173`, because the loopback listener refuses other
@@ -178,11 +193,11 @@ screen is left only by its button or a key, never by a click anywhere else.
     next every filter in one step (the hint line says "Esc All songs"), the next goes to
     the toolbar. The choices are fetched on mount and while the first scan runs; a
     filter whose choice disappears is cleared.
-  - Update note: when the shell knows a newer release, "Update available: 0.2.0" with its
-    key cap (Ctrl U) sits at the right end of the key hint line, as quiet as the hints, with
-    one small pink tube dot. Ctrl+U or a click opens the releases page in the system
-    browser. Hidden while Settings → Check for updates is Off; nothing shows offline or on
-    any error.
+  - Update note: "Update available: 0.7.0", "Downloading 0.7.0: 40 %" or "Restart to update to
+    0.7.0", with the key cap Ctrl U where there is something to do, sits at the right end of
+    the key hint line, as quiet as the hints, with one small pink tube dot. Ctrl+U or a click
+    opens the releases page or restarts. Hidden while Settings → Updates is Off; nothing shows
+    offline or on any error.
   - Random song (Ctrl+R or the toolbar): a random playable song of the current list
     (search, filters and sort apply); the highlight hops over the tiles in view (0.3 s), then the
     view travels to the pick (0.4 s) and it lands with a small pop. Again rerolls.
@@ -818,7 +833,7 @@ hooks.
   serialised saves), the preview start, the line-quality mapping of the song overview and
   results strip, phone pruning, the ordering of queue commands and the pitch dot (reference note, octave folding, tolerance mapping, smoothing); in `shell/test` the
   update check (version precedence, newest release, the kept answer, offline and errors →
-  nothing). `web/app/test/setup.ts` lets Node load the app's extensionless imports. The scoring wasm has its own tests
+  nothing), when updates are downloaded and installed, and replacing and restarting an AppImage. `web/app/test/setup.ts` lets Node load the app's extensionless imports. The scoring wasm has its own tests
   (`pnpm --dir web/game-wasm test`, after `pnpm wasm`).
 - `pnpm e2e` (`shell/e2e/smoke.mts`): launches the real app via playwright's Electron
   support with an unfocused window, drives it with the keyboard and saves screenshots to
@@ -853,6 +868,8 @@ hooks.
   real request against a local releases API: one plain GET, cached; an error answer, a
   closed port or an older release show nothing). Screenshots in
   `testdata/generated/library-e2e-shots/`.
+- `shell/e2e/update-e2e.mts` (Linux, about half a minute): a packaged AppImage updates itself to
+  a newer one from a local server (how to build the two: see the file).
 - Packaged builds: `pnpm --dir shell package-check -- --app PATH` (`shell/e2e/package-check.mts`)
   checks an AppImage, `linux-unpacked/ultragecko` or installed `ultragecko.exe` with a
   throwaway data directory: songs listed (and the start time), the bundled server, the

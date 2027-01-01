@@ -53,6 +53,7 @@ class App {
       prev.el.remove();
     }
     this.current = screen;
+    shell?.setSinging?.(screen instanceof SingScreen);
     screen.el.classList.add("entering");
     this.root.append(screen.el);
     screen.mount();
@@ -155,33 +156,17 @@ function connectSounds(): void {
 }
 
 /**
- * "Update available" on song select: asked of the shell (shell/src/update-check.ts) at start
- * and whenever Settings → Check for updates is switched on; hidden while it is off. No
- * answer (offline, error, a browser without the shell) shows nothing.
+ * The update note on song select: the shell looks for a newer release as Settings → Updates
+ * says and reports back (shell/src/updates.ts). A browser without the shell shows nothing.
  */
 function installUpdateNote(select: SongSelectScreen): void {
-  let asked = false;
-  const apply = () => {
-    if (!settings.value.checkForUpdates) {
-      select.setUpdate(null);
-      return;
-    }
-    if (asked || !shell?.checkForUpdate) return;
-    asked = true;
-    void shell
-      .checkForUpdate()
-      .then((u) => select.setUpdate(u && settings.value.checkForUpdates ? u : null))
-      .catch(() => {
-        asked = false;
-      });
-  };
-  apply();
-  let on = settings.value.checkForUpdates;
+  shell?.onUpdate?.((u) => select.setUpdate(u));
+  let mode = settings.value.updates;
+  shell?.setUpdates?.(mode);
   settings.subscribe((s) => {
-    if (s.checkForUpdates === on) return;
-    on = s.checkForUpdates;
-    asked = false;
-    apply();
+    if (s.updates === mode) return;
+    mode = s.updates;
+    shell?.setUpdates?.(mode);
   });
 }
 

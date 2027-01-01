@@ -36,10 +36,14 @@ test("sanitize: defaults for missing or invalid values, clamps ranges", () => {
   assert.deepEqual(Object.values(s.mics).map((m) => m.place), [2, null, null, null], "one player per gecko, players only");
 });
 
-test("sanitize: update check on by default, off only when switched off", () => {
-  assert.equal(sanitize({}).checkForUpdates, true);
-  assert.equal(sanitize({ checkForUpdates: false }).checkForUpdates, false);
-  assert.equal(sanitize({ checkForUpdates: "no" }).checkForUpdates, true);
+test("updates: automatic by default; a check switched off in an older version stays off", () => {
+  assert.equal(sanitize({}).updates, "auto");
+  assert.equal(sanitize({ updates: "notify" }).updates, "notify");
+  assert.equal(sanitize({ updates: "maybe" }).updates, "auto");
+  assert.equal(sanitize(migrate({ checkForUpdates: false })).updates, "off");
+  assert.equal(sanitize(migrate({ checkForUpdates: true })).updates, "auto");
+  assert.equal(sanitize(migrate({ checkForUpdates: false, updates: "auto" })).updates, "auto");
+  assert.ok(!("checkForUpdates" in migrate({ checkForUpdates: false })));
 });
 
 test("sanitize: pitch dot on by default, off only when switched off", () => {

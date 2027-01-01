@@ -1,9 +1,9 @@
 /**
- * Song select's footer: the key hints for where the keyboard is, and a quiet "Update
- * available" note at their end when the shell found a newer release (Ctrl+U or a click
- * opens the releases page).
+ * Song select's footer: the key hints for where the keyboard is, and a quiet note at
+ * their end when the shell found a newer release: a link to the releases page, or a restart
+ * once the new version is downloaded (Ctrl+U or a click).
  */
-import { shell, type UpdateInfo } from "../bridge";
+import { shell, type UpdateState } from "../bridge";
 import type { Action } from "../input";
 import { settings } from "../settings";
 import { refuse } from "../theme/ui-sounds";
@@ -26,26 +26,40 @@ export interface HintState {
 export class SelectFooter {
   private hints = h("div", "key-hint select-hints");
   /** "Update available: 0.2.0" (setUpdate); hidden while there is none. */
-  private updateNote = h("button", { class: "update-note", tabindex: -1, hidden: true, title: "Open the download page in your browser (Ctrl+U)" });
+  private updateNote = h("button", { class: "update-note", tabindex: -1, hidden: true });
+  private update: UpdateState | null = null;
   readonly el = h("footer", "select-foot", this.hints, this.updateNote);
 
   constructor() {
     this.updateNote.addEventListener("click", () => this.openUpdate());
   }
 
-  /** Shows (or with null hides) the "Update available" note. */
-  setUpdate(u: UpdateInfo | null): void {
+  /** Shows (or with null hides) the update note. */
+  setUpdate(u: UpdateState | null): void {
+    this.update = u;
     this.updateNote.hidden = !u;
-    this.updateNote.replaceChildren(...(u ? [h("span", "update-text", `Update available: ${u.latest}`), h("kbd", {}, "Ctrl U")] : []));
+    if (!u) {
+      this.updateNote.replaceChildren();
+      return;
+    }
+    const [text, title] = {
+      available: [`Update available: ${u.latest}`, "Open the download page in your browser (Ctrl+U)"],
+      downloading: [`Downloading ${u.latest}: ${u.percent ?? 0} %`, "It pauses while somebody sings"],
+      ready: [`Restart to update to ${u.latest}`, "Restart now (Ctrl+U), or it is installed when you quit"],
+    }[u.state];
+    this.updateNote.title = title;
+    this.updateNote.disabled = u.state === "downloading";
+    this.updateNote.replaceChildren(h("span", "update-text", text), ...(u.state === "downloading" ? [] : [h("kbd", {}, "Ctrl U")]));
   }
 
-  /** Ctrl+U (or a click on the note); refused when no update is shown. */
+  /** Ctrl+U (or a click on the note); refused when there is nothing to open or restart. */
   openUpdate(): boolean {
-    if (this.updateNote.hidden) {
+    if (!this.update || this.update.state === "downloading") {
       refuse();
       return true;
     }
-    shell?.openReleasePage?.();
+    if (this.update.state === "ready") shell?.restartToUpdate?.();
+    else shell?.openReleasePage?.();
     return true;
   }
 

@@ -19,12 +19,16 @@ files:
   - package.json
   - dist/**/*.js
   - assets/**/*
-# No native modules and no runtime dependencies to rebuild or collect.
+# No native modules to rebuild (electron-updater and its dependencies are plain JavaScript).
 npmRebuild: false
 nodeGypRebuild: false
-# Never publish or write auto-update metadata: the release workflow uploads the files to a
-# draft GitHub release itself, and the game only checks for updates (no auto-update).
-publish: null
+# Writes latest.yml / latest-linux.yml (version, sizes, SHA-512), which the game's updater reads
+# from the release (shell/src/update-install.ts). Nothing is published from here: package-app.mts
+# passes --publish never, and the release workflow uploads the files to a draft release itself.
+publish:
+  provider: github
+  owner: Maximilian-Walz
+  repo: ultragecko
 extraResources:
   - from: ../LICENSE
     to: LICENSE.txt

@@ -8,13 +8,14 @@
 //   no build scripts' or proc macros' own dependencies (they run at build time and are not
 //   shipped), for every target platform.
 // - npm packages bundled into the web pages (web/app, web/mic): their runtime dependencies.
+// - npm packages the desktop shell uses at run time (the updater), with their dependencies.
 // - Electron, which a packaged desktop app ships (its own LICENSE and LICENSES.chromium.html
 //   come with the Electron distribution).
 //
 // MIT, BSD and similar licences require their copyright notice and licence text in binary
 // distributions: release packaging must run this with --full and ship the result.
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -96,6 +97,28 @@ for (const pkgDir of ["web/app", "web/mic"]) {
     npm.set(name, { name, version: p.version, license: p.license ?? "see package", url: p.homepage ?? repo ?? "", dir });
   }
 }
+// The desktop shell's runtime dependencies, which electron-builder packs into app.asar, with
+// theirs (pnpm puts a package's dependencies next to it, in the same node_modules).
+const shellNpm = new Map<string, NpmEntry>();
+const addShell = (name: string, from: string): void => {
+  const found = [path.join(from, "node_modules", name), path.join(from, "..", name), path.join(from, "..", "..", name)].find((d) => existsSync(path.join(d, "package.json")));
+  if (!found) throw new Error(`${name}, needed by ${from}, is not installed`);
+  const dir = realpathSync(found);
+  if (shellNpm.has(dir)) return;
+  const p = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as {
+    version: string;
+    license?: string;
+    homepage?: string;
+    repository?: string | { url: string };
+    dependencies?: Record<string, string>;
+  };
+  const repo = typeof p.repository === "string" ? p.repository : p.repository?.url;
+  shellNpm.set(dir, { name, version: p.version, license: p.license ?? "see package", url: p.homepage ?? repo ?? "", dir });
+  for (const d of Object.keys(p.dependencies ?? {})) addShell(d, dir);
+};
+const shellDeps = (JSON.parse(readFileSync(path.join(root, "shell/package.json"), "utf8")) as { dependencies?: Record<string, string> }).dependencies;
+for (const name of Object.keys(shellDeps ?? {})) addShell(name, path.join(root, "shell"));
+const shellPackages = [...shellNpm.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
 const electronPkg = JSON.parse(readFileSync(path.join(root, "shell/node_modules/electron/package.json"), "utf8")) as { version: string; license: string };
 
 const lines: string[] = [
@@ -120,6 +143,7 @@ const lines: string[] = [
   "| Package | Version | Licence | Notes |",
   "| --- | --- | --- | --- |",
   `| electron | ${electronPkg.version} | ${electronPkg.license} | Ships Chromium and Node.js; their notices are in the Electron distribution (LICENSE, LICENSES.chromium.html). |`,
+  ...shellPackages.map((p) => `| ${p.name} | ${p.version} | ${p.license} | ${p.url} |`),
   "",
   "## Rust crates (compiled into the server binary and the WebAssembly modules)",
   "",
@@ -132,7 +156,7 @@ const lines: string[] = [
 if (full) {
   lines.push("## Licence texts", "");
   const sections: [string, string[]][] = [
-    ...[...npm.values()].map((p): [string, string[]] => [`${p.name} ${p.version}`, licenceFiles(p.dir, null)]),
+    ...[...npm.values(), ...shellPackages].map((p): [string, string[]] => [`${p.name} ${p.version}`, licenceFiles(p.dir, null)]),
     ...crates.map((c): [string, string[]] => [`${c.name} ${c.version}`, licenceFiles(path.dirname(c.manifest_path), c.license_file)]),
   ];
   for (const [title, files] of sections) {
@@ -143,4 +167,4 @@ if (full) {
 }
 
 writeFileSync(out, lines.join("\n"));
-console.log(`${path.relative(root, out)}: ${crates.length} crates, ${npm.size} npm packages`);
+console.log(`${path.relative(root, out)}: ${crates.length} crates, ${npm.size + shellNpm.size} npm packages`);

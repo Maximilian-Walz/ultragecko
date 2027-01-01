@@ -28,8 +28,10 @@ Built by electron-builder from `shell/electron-builder.yml` (`scripts/package-ap
   folder can be changed, Start menu and desktop shortcuts; uninstalling keeps user data).
 
 App id `io.github.maximilian_walz.ultragecko`, product and executable name `ultragecko`.
-Updates are not built in (no electron-updater, `publish: null`): the game only checks for a
-newer release and links to the releases page (`shell/src/update-check.ts`).
+The game updates itself (Windows, AppImage) or links to the releases page (`.deb`); see
+`docs/game-ui.md`. For that every release needs `latest.yml` and `latest-linux.yml`, which
+electron-builder writes next to the packages and the workflow attaches. **Never rename or
+replace a file of a published release**: the names and checksums are in those two files.
 
 ## Version number
 
@@ -55,7 +57,7 @@ the release workflow fails if they do not or if the tag is not `v` + that versio
 2. The tag starts `.github/workflows/release.yml` (Actions tab). It runs only for `v*` tags
    and when started by hand, never on push or pull request. Per OS (ubuntu-22.04,
    windows-2022) it runs the Rust tests, the typecheck and the unit tests, then builds and
-   packages; a last job puts the files and `SHA256SUMS` into a **draft pre-release** named
+   packages; a last job puts the files, the update information and `SHA256SUMS` into a **draft pre-release** named
    "ultragecko 0.2.0". Roughly 15–25 minutes with warm caches.
    Started by hand (Actions → release → Run workflow) on a branch, it only builds: the
    packages are attached to the run as artifacts for 14 days. Started by hand on a tag that
@@ -94,8 +96,10 @@ Then by hand:
       installing, `dpkg-deb -c` and (if installed) `lintian` show its contents and problems.
 - [ ] On Ubuntu 24.04 or later (unprivileged user namespaces restricted by AppArmor): the
       `.deb` starts; note whether the AppImage starts (see "Linux sandbox" below).
-- [ ] Settings → Advanced → Check for updates is On; with an older version installed the note
-      appears once the new release is published.
+- [ ] `shell/e2e/update-e2e.mts` (before tagging; the file says how to build its two AppImages).
+- [ ] Right after publishing: an older AppImage downloads the new version and has it after
+      quitting. From then on everybody gets it: a release that cannot start can no longer
+      update itself either, so start the draft's files before publishing.
 
 Windows (a real Windows 10/11 x64 machine or VM):
 
@@ -108,6 +112,8 @@ Windows (a real Windows 10/11 x64 machine or VM):
 - [ ] Quit: the game and `ultragecko.exe` (Task Manager) are gone within a few seconds.
 - [ ] Data in `%APPDATA%\ultragecko` (settings, certs), `%APPDATA%\ultragecko\electron`
       (profile) and `%LOCALAPPDATA%\ultragecko` (index, covers); nothing in the install folder.
+- [ ] Update: with the previous version installed, the note says "Restart to update" a while
+      after publishing; restarting installs without questions and starts the new version.
 - [ ] Uninstall via Settings → Apps; data folders are kept.
 - [ ] Optional: `node shell/e2e/package-check.mts --app "%LOCALAPPDATA%\Programs\ultragecko\ultragecko.exe"`
       from a checkout with `pnpm install` (the process checks are skipped on Windows).
@@ -138,8 +144,8 @@ fallback, with a README note.
 
 ## Linux sandbox (Ubuntu 24.04 and later)
 
-The game window runs Chromium's renderer sandbox (`sandbox: true`, no `--no-sandbox` anywhere,
-e2e suites included). On Linux that sandbox needs either a setuid `chrome-sandbox` helper or
+The game window runs Chromium's renderer sandbox (`sandbox: true`; the exception is the AppImage
+below). On Linux that sandbox needs either a setuid `chrome-sandbox` helper or
 unprivileged user namespaces. Ubuntu 24.04 and later restrict user namespaces to programs with
 an AppArmor profile (`kernel.apparmor_restrict_unprivileged_userns=1`):
 
@@ -147,14 +153,9 @@ an AppArmor profile (`kernel.apparmor_restrict_unprivileged_userns=1`):
   for `/opt/ultragecko/ultragecko`), and makes `chrome-sandbox` setuid only where user
   namespaces are missing altogether.
 - AppImage: has no AppArmor profile and cannot use a setuid helper (it runs from a `nosuid`
-  FUSE mount), so on such systems Electron aborts at start ("The SUID sandbox helper binary
-  was found, but is not configured correctly"). This is known for every Electron AppImage.
-  Users can use the `.deb`, start with `--no-sandbox`, or add an AppArmor profile for the
-  AppImage's path themselves. Not verified here: the development machine (Ubuntu 26.04) has
-  the restriction switched off (`=0`), so the AppImage started normally. Possible later
-  improvements: a launcher that detects the restriction and restarts with `--no-sandbox`
-  after telling the user (a security trade-off for the owner to decide), or Flatpak instead
-  of AppImage.
+  FUSE mount). electron-builder's start script (`AppRun`) tries `unshare -Ur true` and adds
+  `--no-sandbox` where that fails, so the game starts there, without the sandbox (seen on
+  Ubuntu 26.04 with the restriction on). Flatpak instead of AppImage would bring one.
 
 ## Windows: what is tested
 
@@ -182,7 +183,8 @@ these points one by one yet:
 
 ## Signing (later)
 
-Nothing is signed yet. Unsigned Windows installers trigger SmartScreen ("unknown
+Nothing is signed yet. With automatic updates this matters more: whoever can publish a release
+here reaches every installed game (keep two-factor login on). Unsigned Windows installers trigger SmartScreen ("unknown
 publisher", More info → Run anyway; README explains it); the Linux packages are verified by
 `SHA256SUMS` from the release page only.
 

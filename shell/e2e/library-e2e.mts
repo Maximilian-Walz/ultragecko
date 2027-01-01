@@ -26,7 +26,7 @@
  *     opens from library.json, every indexed song is listed.
  *  6. "Update available" on song select (shell/src/update-check.ts): not shown without an update
  *     (the other sections run without one, so the check stays off), shown for a newer release
- *     given through ULTRAGECKO_TEST_LATEST_VERSION, hidden while Settings → Check for updates
+ *     given through ULTRAGECKO_TEST_LATEST_VERSION, hidden while Settings → Updates
  *     is Off, Ctrl+U opens the fixed releases page (openExternal stubbed). Against a local
  *     releases API (ULTRAGECKO_TEST_UPDATE_API): a plain GET with the generic User-Agent, the
  *     asked again at every start; an error answer, a closed port or an older release show nothing.
@@ -214,8 +214,8 @@ async function changeInSettings(): Promise<void> {
     check(!labels.some((l) => ["Atmosphere", "Sync overlay", "Players", "Encouraging lines", "Preview geckos"].includes(l)), "removed settings are gone", labels);
     const adv = (r0 ?? []).slice(-3);
     check(
-      adv[0]?.group === "Advanced" && adv[0].label === "Check for updates" && adv[0].value === "On" && adv[1]?.label === "Preview results" && adv[2]?.label === "Preview sounds",
-      "Advanced at the end: Check for updates (On), Preview results and sounds",
+      adv[0]?.group === "Advanced" && adv[0].label === "Updates" && adv[0].value === "Automatic" && adv[1]?.label === "Preview results" && adv[2]?.label === "Preview sounds",
+      "Advanced at the end: Updates (Automatic), Preview results and sounds",
       adv,
     );
     await shot(page, "settings-library");
@@ -461,11 +461,11 @@ async function updateNotes(): Promise<void> {
     await sleep(300);
     const opened = await app.evaluate(() => (globalThis as { __opened?: string[] }).__opened);
     check(JSON.stringify(opened) === JSON.stringify(["https://github.com/Maximilian-Walz/ultragecko/releases"]), "Ctrl+U opens the releases page in the browser", opened);
-    // Settings → Check for updates Off hides it, On shows it again.
-    await page.evaluate("ugSettings.update({ checkForUpdates: false })");
-    check(!!(await waitFor(page, `${updateNote} === null`, 3000)), "Check for updates Off: the note is hidden");
-    await page.evaluate("ugSettings.update({ checkForUpdates: true })");
-    check(!!(await waitFor(page, updateNote, 3000)), "Check for updates On again: the note is back");
+    // Settings → Updates Off hides it, On shows it again.
+    await page.evaluate("ugSettings.update({ updates: 'off' })");
+    check(!!(await waitFor(page, `${updateNote} === null`, 3000)), "Updates Off: the note is hidden");
+    await page.evaluate("ugSettings.update({ updates: 'auto' })");
+    check(!!(await waitFor(page, updateNote, 3000)), "Updates on again: the note is back");
   });
   check(note === "Update available: 99.0.0Ctrl U", "a newer release: \"Update available: 99.0.0\" with its key", note);
   check((await noteWith({ ULTRAGECKO_TEST_LATEST_VERSION: "0.0.1" }, fresh("older"))) === null, "an older release: no note");
@@ -479,8 +479,8 @@ async function updateNotes(): Promise<void> {
   try {
     const offDir = fresh("off");
     mkdirSync(offDir, { recursive: true });
-    writeFileSync(path.join(offDir, "settings.json"), JSON.stringify({ version: 1, checkForUpdates: false }));
-    check((await noteWith({ ULTRAGECKO_TEST_UPDATE_API: api.url }, offDir)) === null && asked === 0, "Check for updates Off: no request, no note", { asked });
+    writeFileSync(path.join(offDir, "settings.json"), JSON.stringify({ version: 2, updates: "off" }));
+    check((await noteWith({ ULTRAGECKO_TEST_UPDATE_API: api.url }, offDir)) === null && asked === 0, "Updates Off: no request, no note", { asked });
 
     // The real request path against the local API.
     const dir = fresh("api");

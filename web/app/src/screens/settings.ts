@@ -2,7 +2,7 @@
 import { api, ApiError, type LibraryInfo } from "../api";
 import type { InputEvent } from "../input";
 import { chooseFolder, FOLDER_HINT, scanning, shortPath, songsText } from "../library";
-import { AV_OFFSET_LIMIT_MS, QUEUE_COUNTDOWNS_S, QUEUE_SLOTS_LIMIT, settings, type Settings } from "../settings";
+import { AV_OFFSET_LIMIT_MS, QUEUE_COUNTDOWNS_S, QUEUE_SLOTS_LIMIT, settings, UPDATE_MODES, type Settings } from "../settings";
 import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
 import { backButton, key } from "../ui/keys";
@@ -119,6 +119,7 @@ const QUEUE_ITEMS: Item[] = [
 
 const cycle = <T,>(list: readonly T[], cur: T, dir: number): T => list[(list.indexOf(cur) + dir + list.length) % list.length];
 const EFFECT_LABEL = { off: "Off", subtle: "Subtle", full: "Full" } as const;
+const UPDATE_LABEL = { auto: "Automatic", notify: "Only tell me", off: "Off" } as const;
 const SOUND_LABEL = { off: "Off", subtle: "Subtle", normal: "Normal" } as const;
 
 /** Look and sound (theme/). */
@@ -142,10 +143,10 @@ const LOOK_ITEMS: Item[] = [
 const ADVANCED_ITEMS: Item[] = [
   {
     group: "Advanced",
-    label: "Check for updates",
-    help: "At every start, ask GitHub whether a newer ultragecko is out; song select then shows a small note. The request carries nothing about you, this computer or your songs. Nothing is downloaded or installed: you get a link to the download page.",
-    value: (s) => (s.checkForUpdates ? "On" : "Off"),
-    adjust: () => settings.update({ checkForUpdates: !settings.value.checkForUpdates }),
+    label: "Updates",
+    help: "Automatic: a new version is downloaded in the background, never while somebody sings, and installed when you quit the game. Where the game cannot replace itself (the .deb package) you get a note with a link instead, as with Only tell me. Off: GitHub is not asked at all. The requests carry nothing about you, this computer or your songs.",
+    value: (s) => UPDATE_LABEL[s.updates],
+    adjust: (dir) => settings.update({ updates: cycle(UPDATE_MODES, settings.value.updates, dir) }),
   },
   {
     label: "Preview results",

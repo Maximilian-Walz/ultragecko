@@ -21,7 +21,7 @@
  * hints and update note (hints.ts), the keys (keys.ts), the list's refreshes while the
  * library is scanned (scan-watch.ts) and the preview (preview.ts).
  */
-import type { UpdateInfo } from "../bridge";
+import type { UpdateState } from "../bridge";
 import { ApiError, type OriginCount, type SongSummary, type SortKey } from "../api";
 import type { Action, InputEvent } from "../input";
 import { DetailPanel } from "../select/detail-panel";
@@ -270,8 +270,8 @@ export class SongSelectScreen implements Screen {
     this.filters.close();
   }
 
-  /** Shows (or with null hides) the "Update available" note. */
-  setUpdate(u: UpdateInfo | null): void {
+  /** Shows (or with null hides) the update note. */
+  setUpdate(u: UpdateState | null): void {
     this.footer.setUpdate(u);
   }
 

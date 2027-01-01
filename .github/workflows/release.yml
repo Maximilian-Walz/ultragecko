@@ -112,6 +112,10 @@ jobs:
           shopt -s nullglob
           files=(shell/release/*.AppImage shell/release/*.deb shell/release/*.exe)
           test ${#files[@]} -gt 0
+          # What the game's updater reads: without these nobody gets the release by itself.
+          updates=(shell/release/latest*.yml shell/release/*.blockmap)
+          test -n "$(ls shell/release/latest*.yml)"
+          files+=("${updates[@]}")
           mkdir -p out
           cp -- "${files[@]}" out/
           ls -l out

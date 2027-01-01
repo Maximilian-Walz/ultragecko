@@ -24,11 +24,12 @@
  * written in FILE (empty or missing file: cancelled) instead of opening the native dialog.
  * ULTRAGECKO_TEST_LATEST_VERSION=X.Y.Z makes the update check report X.Y.Z as the newest
  * release without asking GitHub; ULTRAGECKO_TEST_UPDATE_API=http://127.0.0.1:<port>/… makes it
- * ask that loopback URL instead (see update-check.ts).
+ * ask that loopback URL instead (see update-check.ts), and ULTRAGECKO_TEST_UPDATE_FEED=<loopback
+ * URL> is where a packaged game then downloads the new version from.
  *
- * Update check (update-check.ts): only packaged apps ask GitHub, and only when the game asks
- * for it (Settings → Check for updates); a dev checkout, --automation and --sync-check never do
- * unless a test hook above is set.
+ * Updates (update-check.ts, updates.ts, update-install.ts): only packaged apps ask GitHub, and
+ * only with Settings → Updates on; a dev checkout, --automation and --sync-check never do unless
+ * a test hook above is set.
  *
  * One instance per data directory: a second launch focuses the first window and exits (two
  * servers on one data directory would share its SQLite files and settings). With --data-dir the
@@ -43,6 +44,8 @@ import path from "node:path";
 import { resolveServerBin, startServer, startVite } from "./server.js";
 import { runSyncCheck } from "./sync-check.js";
 import { checkForUpdate, RELEASES_PAGE, type UpdateInfo } from "./update-check.js";
+import { createInstaller, relaunch } from "./update-install.js";
+import { UPDATE_MODES, Updates, type UpdateMode } from "./updates.js";
 
 /**
  * The repository checkout this shell runs from (dev), or null in a packaged app (AppImage,
@@ -231,10 +234,17 @@ async function main(): Promise<void> {
     const res = owner ? await dialog.showOpenDialog(owner, opts) : await dialog.showOpenDialog(opts);
     return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
   });
-  // Update check (update-check.ts): the game asks only while its setting is on.
-  ipcMain.handle("update:check", async (event): Promise<UpdateInfo | null> => {
-    if (!fromUi(event)) return null;
-    return checkUpdate();
+  // Updates (updates.ts): the game passes its setting on, and when somebody sings.
+  ipcMain.on("update:mode", (event, mode: unknown) => {
+    if (fromUi(event) && UPDATE_MODES.includes(mode as UpdateMode)) void updates.setMode(mode as UpdateMode);
+  });
+  ipcMain.on("update:singing", (event, singing: unknown) => {
+    if (fromUi(event)) updates.setSinging(singing === true);
+  });
+  ipcMain.on("update:restart", (event) => {
+    if (!fromUi(event) || !updates.installsOnQuit) return;
+    restartAfterUpdate = true;
+    app.quit();
   });
   // "Update available": the releases page in the system browser (a fixed URL).
   ipcMain.on("update:open", (event) => {
@@ -329,10 +339,9 @@ async function main(): Promise<void> {
   if (flag("devtools")) win.webContents.openDevTools({ mode: "detach", activate: false });
 }
 
-let updateCheck: Promise<UpdateInfo | null> | null = null;
-/** One check per run, so GitHub is asked once at every start. */
+/** Asked once per run (updates.ts), so GitHub is asked once at every start. */
 function checkUpdate(): Promise<UpdateInfo | null> {
-  return (updateCheck ??= (async () => {
+  return (async () => {
     const fake = process.env.ULTRAGECKO_TEST_LATEST_VERSION;
     const testApi = process.env.ULTRAGECKO_TEST_UPDATE_API;
     const current = app.getVersion();
@@ -343,8 +352,20 @@ function checkUpdate(): Promise<UpdateInfo | null> {
     // Developers update with git, and tests must not depend on (or wait for) the network.
     if (!app.isPackaged || flag("automation") || syncCheckMode) return null;
     return checkForUpdate({ current, cacheFile: path.join(app.getPath("userData"), "update-check.json") });
-  })().catch(() => null));
+  })().catch(() => null);
 }
+
+const testFeed = process.env.ULTRAGECKO_TEST_UPDATE_FEED;
+const updates = new Updates({
+  check: checkUpdate,
+  installer: createInstaller(argv, testFeed && isLoopbackHttp(testFeed) ? testFeed : undefined),
+  onChange: (state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("update:state", state);
+  },
+  log: (message) => console.error(`[update] ${message}`),
+});
+/** "Restart" on the update note: the new version starts when this one is gone. */
+let restartAfterUpdate = false;
 
 /** A fetch that answers with a releases list holding only `version` (ULTRAGECKO_TEST_LATEST_VERSION). */
 function fakeReleases(version: string): typeof fetch {
@@ -373,7 +394,7 @@ async function serverDied(reason: string, lastOutput: string[]): Promise<void> {
   };
   const { response } = mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts);
   await cleanup();
-  if (response === 0) app.relaunch();
+  if (response === 0) relaunch(argv);
   app.exit(response === 0 ? 0 : 1);
 }
 
@@ -396,7 +417,9 @@ app.on("window-all-closed", () => {
   if (!syncCheckMode) app.quit();
 });
 // Let the server shut down cleanly before Electron exits (bounded: server.stop() escalates to
-// SIGKILL after 5 s, and the exit happens after 8 s whatever is still pending).
+// SIGKILL after 5 s, and the exit happens after 8 s whatever is still pending). A downloaded
+// update goes in place after that, when nothing of the old version runs any more; not when the
+// game is ended by a signal (the computer shutting down).
 let quitting = false;
 app.on("will-quit", (event) => {
   if (quitting) return;
@@ -406,8 +429,14 @@ app.on("will-quit", (event) => {
   // Electron's blocking error dialog.
   process.on("uncaughtException", (e) => console.error("[shell] error while quitting:", e));
   console.log("[shell] quitting");
-  setTimeout(() => app.exit(0), 8000).unref();
-  void cleanup().finally(() => app.exit(0));
+  const limit = setTimeout(() => app.exit(0), 8000);
+  void cleanup()
+    .then(() => {
+      // Copying the new version may take a moment on a slow disk.
+      if (updates.installsOnQuit) clearTimeout(limit);
+      return updates.installOnQuit(restartAfterUpdate);
+    })
+    .finally(() => app.exit(0));
 });
 process.on("exit", cleanupNow);
 for (const sig of ["SIGINT", "SIGTERM"] as const) {

@@ -20,6 +20,22 @@ for binary releases.
 | Package | Version | Licence | Notes |
 | --- | --- | --- | --- |
 | electron | 45.8.2 | MIT | Ships Chromium and Node.js; their notices are in the Electron distribution (LICENSE, LICENSES.chromium.html). |
+| argparse | 2.0.1 | Python-2.0 | nodeca/argparse |
+| builder-util-runtime | 9.7.0 | MIT | https://github.com/electron-userland/electron-builder |
+| debug | 4.4.3 | MIT | git://github.com/debug-js/debug.git |
+| electron-updater | 6.8.11 | MIT | https://github.com/electron-userland/electron-builder |
+| fs-extra | 10.1.0 | MIT | https://github.com/jprichardson/node-fs-extra |
+| graceful-fs | 4.2.12 | BlueOak-1.0.0 | https://github.com/isaacs/node-graceful-fs |
+| js-yaml | 4.3.3 | MIT | nodeca/js-yaml |
+| jsonfile | 6.2.1 | MIT | git@github.com:jprichardson/node-jsonfile.git |
+| lazy-val | 1.0.5 | MIT | https://github.com/develar/lazy-val |
+| lodash.escaperegexp | 4.1.2 | MIT | https://lodash.com/ |
+| lodash.isequal | 4.5.0 | MIT | https://lodash.com/ |
+| ms | 2.1.3 | MIT | vercel/ms |
+| sax | 1.8.1 | BlueOak-1.0.0 | git+ssh://git@github.com/isaacs/sax-js.git |
+| semver | 7.7.4 | ISC | git+https://github.com/npm/node-semver.git |
+| tiny-typed-emitter | 2.1.0 | MIT | https://github.com/binier/tiny-typed-emitter.git |
+| universalify | 2.0.1 | MIT | https://github.com/RyanZim/universalify#readme |
 
 ## Rust crates (compiled into the server binary and the WebAssembly modules)
 

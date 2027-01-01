@@ -477,7 +477,7 @@ async function toolbarSizes(appHandle: ElectronApplication, page: Page, restore:
       ["idle", `${SEL}.setUpdate(null)`],
       ["one", `${SEL}.duet = true; ${SEL}.renderToolbar()`],
       ["long", `${SEL}.origins = [{ value: ${JSON.stringify(LONG_ORIGIN)}, count: 1 }, { value: 'Rosa', count: 1 }]; ${SEL}.origin = ${JSON.stringify(LONG_ORIGIN)};
-        ${SEL}.keyword = ${JSON.stringify(LONG_TAG)}; ${SEL}.duet = false; ${SEL}.setUpdate({ latest: '10.12.3' }); ${SEL}.renderToolbar();
+        ${SEL}.keyword = ${JSON.stringify(LONG_TAG)}; ${SEL}.duet = false; ${SEL}.setUpdate({ state: 'ready', latest: '10.12.3' }); ${SEL}.renderToolbar();
         ${SEL}.updateCount = () => {}; document.querySelector('.song-count').textContent = '99999 songs'`],
     ];
     let base: Layout | null = null;
