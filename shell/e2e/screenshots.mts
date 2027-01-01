@@ -481,7 +481,7 @@ async function main(): Promise<void> {
       if (st >= 300) log(`queue add ${s.title} by ${name}: HTTP ${st}`);
     }
     // A vote and a song request, for the phone's Queue tab.
-    await omar.evaluate(async () => {
+    await omar.evaluate(async (flagged) => {
       const post = (url: string, body: unknown) => fetch(`/guest/v1/${url}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Device-Id": localStorage.getItem("ultragecko.deviceId") ?? "omar" }, body: JSON.stringify(body) });
       const view = (await (await fetch("/guest/v1/queue")).json()) as { entries: { id: number; added_by: string }[] };
       const e = view.entries.findLast((x) => x.added_by === "Lina");
@@ -489,7 +489,8 @@ async function main(): Promise<void> {
       await post("requests", { title: "Night Bus to Nowhere", artist: "The Commuters", note: "the live version", name: "Omar" });
       await post("requests", { title: "Paper Boats", artist: "Ada & the Harbour", name: "Omar" });
       await post("requests", { title: "Last Train Home", artist: "Neon Gardeners", note: "as a duet, please", name: "Omar" });
-    });
+      await post("flags", { song_id: flagged, reason: "lyrics", note: "the second verse is missing", name: "Omar" });
+    }, all[5 % all.length].id);
 
     // --- song select: second row, a song with highscores --------------------------------------
     await page.evaluate("window.ugApp.show(window.ugApp.select)");

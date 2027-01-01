@@ -44,6 +44,8 @@ microphones and song request remotes.
   (`tools/sync-analysis`) finds charts that are out of sync with their audio.
 - **Library overview.** In the settings: the songs guests asked for, and songs that cannot be
   sung, are there twice, miss a picture or have small faults, each with the reason.
+  Something off while you sing? Flag the song in the pause menu, on the results (Ctrl+E) or on
+  a phone; it waits there until it is fixed.
 - **Updates itself** on Windows and as an AppImage, never while somebody sings. You can choose
   to only be told, or turn it off.
 - **Keyboard first.** Every screen works with arrows, Enter and Esc, from the sofa. The mouse
