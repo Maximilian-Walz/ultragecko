@@ -772,6 +772,12 @@
   gap: 1.4rem;
 }
 
+/* Lower than on other screens: three or four cards, the board and the next song just fit. */
+.results-keys .go-btn {
+  padding: 0.35rem 1.1rem;
+  font-size: 1.25rem;
+}
+
 .results-board:empty {
   display: none;
 }

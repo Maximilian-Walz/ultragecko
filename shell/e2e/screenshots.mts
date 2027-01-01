@@ -525,7 +525,7 @@ async function main(): Promise<void> {
     await page.evaluate((dir) => {
       const w = document.createTreeWalker(document.querySelector(".settings")!, NodeFilter.SHOW_TEXT);
       while (w.nextNode()) if (w.currentNode.textContent!.includes(dir)) w.currentNode.textContent = "/home/party/UltraStar";
-    }, library);
+    }, path.basename(library));
     await shot(page, "settings");
     await page.evaluate("window.ugApp.show(window.ugApp.select)");
     await sleep(500);
