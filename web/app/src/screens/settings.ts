@@ -2,7 +2,7 @@
 import { api, ApiError, type LibraryInfo } from "../api";
 import type { InputEvent } from "../input";
 import { chooseFolder, FOLDER_HINT, scanning, shortPath, songsText } from "../library";
-import { AV_OFFSET_LIMIT_MS, QUEUE_MAX_PER_GUEST_LIMIT, settings, type Settings } from "../settings";
+import { AV_OFFSET_LIMIT_MS, QUEUE_COUNTDOWNS_S, QUEUE_SLOTS_LIMIT, settings, type Settings } from "../settings";
 import { refuse } from "../theme/ui-sounds";
 import { h } from "../ui/dom";
 import type { Screen } from "./screen";
@@ -98,16 +98,21 @@ const QUEUE_ITEMS: Item[] = [
   },
   {
     label: "Queue auto-advance",
-    help: "After the results, start the next queued song after a 10 s countdown (any key cancels).",
+    help: "After the results, start the next queued song after a countdown (any key cancels).",
     value: (s) => (s.queueAutoAdvance ? "On" : "Off"),
     adjust: () => settings.update({ queueAutoAdvance: !settings.value.queueAutoAdvance }),
   },
   {
+    label: "Time between songs",
+    help: "How long that countdown takes, once the scores are shown: time to change singers and join the next song.",
+    value: (s) => `${s.queueCountdownS} s`,
+    adjust: (dir) => settings.update({ queueCountdownS: cycle(QUEUE_COUNTDOWNS_S, settings.value.queueCountdownS, dir) }),
+  },
+  {
     label: "Songs per guest",
-    help: "How many songs one guest may have waiting in the queue at a time.",
-    value: (s) => String(s.queueMaxPerGuest),
-    adjust: (dir) =>
-      settings.update({ queueMaxPerGuest: Math.max(1, Math.min(QUEUE_MAX_PER_GUEST_LIMIT, settings.value.queueMaxPerGuest + dir)) }),
+    help: "How many songs one guest may have waiting in the queue at a time, and how many votes they have to move other songs up (a vote comes back once its song was sung). Auto: about 12 songs shared out between the phones that are here, 1 to 5 each.",
+    value: (s) => (s.queueSlots ? String(s.queueSlots) : "Auto"),
+    adjust: (dir) => settings.update({ queueSlots: Math.max(0, Math.min(QUEUE_SLOTS_LIMIT, settings.value.queueSlots + dir)) }),
   },
 ];
 
@@ -205,6 +210,18 @@ const items: Item[] = [
     help: "A small dot on each lane's time line shows the pitch you are singing right now, also before a line starts, so you can find your first note.",
     value: (s) => (s.pitchDot ? "On" : "Off"),
     adjust: () => settings.update({ pitchDot: !settings.value.pitchDot }),
+  },
+  {
+    label: "Smooth pitch dot",
+    help: "On: the dot glides along at your exact pitch, so on Easy and Medium a note can count although the dot is beside its tube. Off: the dot stays inside the tube for as long as the note counts. Scoring is the same.",
+    value: (s) => (s.smoothPitchDot ? "On" : "Off"),
+    adjust: () => settings.update({ smoothPitchDot: !settings.value.smoothPitchDot }),
+  },
+  {
+    label: "Precise difficulty",
+    help: "On: each player gets a limit in cents (100 cents are a semitone) in place of Easy, Medium or Hard: how far a sung note may be off and still count. Set it under Microphones & players. Highscores show the limit.",
+    value: (s) => (s.preciseDifficulty ? "On" : "Off"),
+    adjust: () => settings.update({ preciseDifficulty: !settings.value.preciseDifficulty }),
   },
   MICS_ITEM,
   ...LOOK_ITEMS,

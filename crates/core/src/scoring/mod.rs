@@ -10,7 +10,9 @@
 //!   `note_points × factor / total_units`.
 //! - A pitched beat is hit when the sung pitch, rounded to a semitone and
 //!   compared modulo octave, is within the [`Difficulty`] tolerance
-//!   (easy ±2, medium ±1, hard ±0). Rap beats only need voice.
+//!   (easy ±2, medium ±1, hard ±0). With [`ScoringConfig::tolerance_cents`]
+//!   the exact pitch is compared with that limit instead, without rounding.
+//!   Rap beats only need voice.
 //! - When the last note of a line is decided, the line earns
 //!   `1000 / scored_lines × perfection`, where perfection is the line's
 //!   points divided by its maximum minus 2 (USDX's small "bonus slack"),
@@ -93,6 +95,9 @@ impl Difficulty {
 pub struct ScoringConfig {
     /// Pitch tolerance.
     pub difficulty: Difficulty,
+    /// A limit in cents that replaces [`Self::difficulty`]: the sung pitch is not
+    /// rounded, it may be this far from the target (octave ignored).
+    pub tolerance_cents: Option<f64>,
     /// Reserve [`MAX_SONG_LINE_BONUS`] of the points for the line bonus (as
     /// current USDX always does). When off, notes are worth all 10 000
     /// points and no line bonus is added; line results are still reported.
@@ -115,6 +120,7 @@ impl Default for ScoringConfig {
     fn default() -> Self {
         Self {
             difficulty: Difficulty::Medium,
+            tolerance_cents: None,
             line_bonus: true,
             max_lateness_ms: 250.0,
             latency_ms: 0.0,
@@ -780,13 +786,21 @@ impl Scorer {
         // rounds the detected tone to a semitone.
         let mut counts = [0usize; 12];
         let mut voiced = 0;
+        let mut within = 0;
+        let limit = self.config.tolerance_cents.map(|c| c / 100.0);
         for m in frames.iter().filter_map(|p| p.midi) {
             let rounded = m.round().clamp(-1e6, 1e6) as i32;
             let d = semitone_distance_mod_octave(rounded, note.midi);
             counts[(d + 6) as usize] += 1;
             voiced += 1;
+            if limit.is_some_and(|l| semitones_apart(m, note.midi) <= l) {
+                within += 1;
+            }
         }
-        let hits: usize = (-tol..=tol).map(|d| counts[(d + 6) as usize]).sum();
+        let hits: usize = match limit {
+            Some(_) => within,
+            None => (-tol..=tol).map(|d| counts[(d + 6) as usize]).sum(),
+        };
         if hits > 0 && hits * 2 >= total {
             return Some((note.midi, true));
         }
@@ -799,6 +813,14 @@ impl Scorer {
             .unwrap_or(0);
         Some((note.midi + best, false))
     }
+}
+
+/// Distance in semitones between an exact pitch and a target, octave ignored
+/// (0..=6), to a thousandth: pitches are `f32`, a limit must not depend on
+/// their last bits.
+fn semitones_apart(midi: f32, target: i32) -> f64 {
+    let d = (f64::from(midi) - f64::from(target)).rem_euclid(12.0);
+    (d.min(12.0 - d) * 1000.0).round() / 1000.0
 }
 
 fn push_segment(segs: &mut Vec<HitSegment>, note: &ChartNote, beat: i64, midi: i32, hit: bool) {

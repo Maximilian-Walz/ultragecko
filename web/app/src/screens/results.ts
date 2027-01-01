@@ -23,7 +23,7 @@
  */
 import { api, type Highscore, type NewHighscore } from "../api";
 import type { InputEvent } from "../input";
-import { settings } from "../settings";
+import { settings, strictnessLabel } from "../settings";
 import { shapeOf, shapeSvg } from "../theme/geckos";
 import { END_TITLES, endRank, endTitle, HIBERNATING, isHibernating, lastPlace, resultPose, subline } from "../theme/ranks";
 import { sfx } from "../theme/sfx";
@@ -37,7 +37,6 @@ import { artistOf, shownTitle } from "@ultragecko/pitch/queue.ts";
 import type { PlayerResult, SingResult } from "./sing";
 import type { Screen } from "./screen";
 
-const DIFF_LABEL = { easy: "Easy", medium: "Medium", hard: "Hard" } as const;
 /** Race: ms for 10,000 points (all tubes fill at this one rate) with full / subtle effects. */
 const RACE_MS = { full: 2600, subtle: 1400 } as const;
 /** The leader's flare before the crown and the signs (ms). */
@@ -173,7 +172,14 @@ export class ResultsScreen implements Screen {
       h(
         "div",
         `results-main n${players.length}`,
-        h("div", `results-players n${players.length}${this.states.some((s) => s.winner) ? " crowned" : ""}`, this.cards),
+        h(
+          "div",
+          {
+            class: `results-players n${players.length}${players.length > 4 ? " many" : ""}${this.states.some((s) => s.winner) ? " crowned" : ""}`,
+            style: `--cols:${Math.ceil(players.length / 2)}`,
+          },
+          this.cards,
+        ),
         h(
           "div",
           "results-bottom",
@@ -233,7 +239,7 @@ export class ResultsScreen implements Screen {
       "div",
       "result-top",
       name,
-      h("span", "result-tag", [DIFF_LABEL[p.difficulty], p.voiceName].filter(Boolean).join(" · ")),
+      h("span", "result-tag", [strictnessLabel(p), p.voiceName].filter(Boolean).join(" · ")),
     );
     if (!s) {
       const el = h(
@@ -413,6 +419,7 @@ export class ResultsScreen implements Screen {
       golden: p.summary!.score.golden,
       line_bonus: p.summary!.score.line_bonus,
       difficulty: p.difficulty,
+      cents: p.cents,
       voice: p.voice,
     }));
     const preview = this.opts.preview;
@@ -456,20 +463,20 @@ export class ResultsScreen implements Screen {
    */
   private renderBoard(list: Highscore[], mine: Mine[]): void {
     const byId = new Map(mine.map((m) => [m.id, m]));
-    const row = (pos: number, player: string, diff: Highscore["difficulty"], meta: string, score: number, at: number, m?: Mine) => {
+    const row = (pos: number, player: string, diff: string, meta: string, score: number, at: number, m?: Mine) => {
       const li = h(
         "li",
         { class: `board-row${m ? " mine" : ""}`, style: m ? `--player:${m.player.color}` : null },
         h("span", "board-pos", String(pos)),
         h("span", "board-player", m ? h("span", "player-shape") : null, h("span", "board-name", player), m ? h("span", "board-new", "New") : null),
-        h("span", "board-meta", DIFF_LABEL[diff] + meta),
+        h("span", "board-meta", diff + meta),
         digits("board-score", score),
         h("span", "board-date", playedOn(at)),
       );
       if (m) li.querySelector(".player-shape")!.innerHTML = shapeSvg(shapeOf(m.player.slot));
       return li;
     };
-    const rows = list.map((e, i) => row(i + 1, e.player, e.difficulty, e.same_chart ? "" : " · older chart", e.score, e.played_at, byId.get(e.id)));
+    const rows = list.map((e, i) => row(i + 1, e.player, strictnessLabel(e), e.same_chart ? "" : " · older chart", e.score, e.played_at, byId.get(e.id)));
     const shown = new Set(list.map((e) => e.id));
     const below = mine.filter((m) => !shown.has(m.id)).sort((a, b) => a.rank - b.rank);
     const head = h(

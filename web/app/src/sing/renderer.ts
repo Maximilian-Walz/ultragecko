@@ -21,7 +21,7 @@ import { LINE_WORDS, lineLevel } from "../theme/ranks";
 import { isFree, LANE_SEMITONES, LONG_GAP_MS, LineCursor, type Line, type Note, type SongTimeline, type Track } from "./chart";
 import { Effects } from "./effects";
 import { SongOverview } from "./overview";
-import { dotLanePitch, referenceNote, TOLERANCE, type DotPlace } from "./pitch-dot";
+import { dotLanePitch, referenceNote, toleranceOf, trueLanePitch, type DotPlace } from "./pitch-dot";
 import type { PlayerState, SungSegment } from "./players";
 import { LanePose, type GeckoPose } from "./streak";
 import { noteAt } from "./sung-display";
@@ -86,6 +86,29 @@ interface LaneGeom {
   /** Pitch dot: core radius and its glow sprite (radius `dotR * DOT_GLOW`), made once per layout. */
   dotR: number;
   dotGlow: Canvas;
+}
+
+/** A sung bar's height in a note's tube (share of the tube's). */
+const FILL = 0.62;
+/** Notes shorter than their tube is thick get a tube this much thinner. */
+const SHORT_TUBE = 0.7;
+/** A fill that begins within this of its note's start is drawn from the start. */
+const ON_TIME_MS = 90;
+
+/**
+ * Height of a lane's note tubes: a bit over a semitone, and not so thick that ordinary
+ * syllables would be shorter than that in a narrow lane (four players and more).
+ */
+function tubeHeight(notes: Rect, u: number): number {
+  return Math.max(10 * u, Math.min((notes.h / (LANE_SEMITONES + 1)) * 1.2, notes.w * 0.028));
+}
+
+/** A note's tube: exactly as long as the note, so the fill and the next note fit it. */
+function tubeOf(n: Note, xOf: (ms: number) => number, yOf: (p: number) => number, barH: number): Rect {
+  const x = xOf(n.startMs);
+  const w = Math.max(3, xOf(n.endMs) - x);
+  const h = w < barH ? barH * SHORT_TUBE : barH;
+  return { x, y: yOf(n.lanePitch) - h / 2, w, h };
 }
 
 /** The pitch dot's glow radius, in core radii. */
@@ -278,13 +301,12 @@ export class SingRenderer {
     const bottom = lyricsTop - 26 * u;
     this.lanesBottom = lyricsTop - 6 * u;
     const n = this.players.length;
-    const gap = 16 * u;
-    // 1–3 players: full-width rows. Four: a 2×2 grid (P1 P2 / P3 P4), so every lane is
-    // twice as tall (thicker tubes, finer pitch) and each line is drawn across half the
-    // width. Duets: the players of one voice share a row (voice 1 on top).
+    // 1–3 players: full-width rows. Four to nine: two columns (P1 P2 / P3 P4 / …), so every
+    // lane is twice as tall (finer pitch) and each line is drawn across half the width. Duets: the players of one voice share a row (voice 1 on top).
     const grid = n >= 4;
     const cols = grid ? 2 : 1;
     const rows = Math.ceil(n / cols);
+    const gap = (rows > 3 ? 10 : 16) * u;
     const laneH = Math.min(400 * u, (bottom - top - gap * (rows - 1)) / rows);
     const laneW = (w - 2 * marginX - gap * (cols - 1)) / cols;
     const totalH = laneH * rows + gap * (rows - 1);
@@ -315,8 +337,7 @@ export class SingRenderer {
       const scoreAt = { x: meter.x + r + 90 * this.u, y: rect.y + rect.h / 2 };
       // Pitch dot: small next to a tube (its core a bit over half the tube's height), so the
       // playhead line stays visible above and below it.
-      const semi = notes.h / (LANE_SEMITONES + 1);
-      const dotR = Math.max(4, 4.5 * u, Math.min(9 * u, Math.max(10 * u, semi * 1.2) * 0.28));
+      const dotR = Math.max(4, 4.5 * u, Math.min(9 * u, tubeHeight(notes, u) * 0.28));
       const dotGlow = dot(player.color, dotR * DOT_GLOW, this.dpr, false);
       return { player, rect, notes, gecko, scoreAt, scrim, gutter, meter, dotR, dotGlow };
     });
@@ -331,10 +352,11 @@ export class SingRenderer {
     const u = this.h / 1080;
     for (const lane of this.lanes) {
       const color = lane.player.color;
-      const semi = lane.notes.h / (LANE_SEMITONES + 1);
-      const barH = Math.max(10 * u, semi * 1.2);
-      capsule(color, barH * 0.62, this.dpr, 0.85);
-      capsule(C.goldBody, barH * 0.62, this.dpr, 1.1, "rgba(255,255,255,1)", C.goldHalo);
+      const barH = tubeHeight(lane.notes, u);
+      for (const h of [barH, barH * SHORT_TUBE]) {
+        capsule(color, h * FILL, this.dpr, 0.85);
+        capsule(C.goldBody, h * FILL, this.dpr, 1.1, "rgba(255,255,255,1)", C.goldHalo);
+      }
       dot(color, barH * 0.95, this.dpr);
       dot(color, lane.meter.r * 3.2, this.dpr);
       dot(color, lane.meter.r * 2.6, this.dpr);
@@ -429,14 +451,11 @@ export class SingRenderer {
     const span = Math.max(1, line.endMs - line.startMs);
     const xOf = (ms: number) => area.x + ((ms - line.startMs) / span) * area.w;
     const yOf = (lanePitch: number) => area.y + area.h - (lanePitch - line.low + 0.5) * semi;
-    const barH = Math.max(10 * u, semi * 1.2);
-    const r = barH / 2;
+    const barH = tubeHeight(area, u);
 
     for (const n of line.notes) {
-      const x = xOf(n.startMs);
-      const wdt = Math.max(barH, xOf(n.endMs) - x);
-      const y = yOf(n.lanePitch) - barH / 2;
-      this.drawNote(n, x, y, wdt, barH, r, t, player.color, now, level);
+      const s = tubeOf(n, xOf, yOf, barH);
+      this.drawNote(n, s.x, s.y, s.w, s.h, Math.min(s.w, s.h) / 2, t, player.color, now, level);
     }
 
     // Sung pitch (sung-display.ts: from the newest frames, coloured by the scorer).
@@ -474,7 +493,9 @@ export class SingRenderer {
     live.update(now);
     if (!this.showDots || live.alpha <= 0.01) return;
     const ref = referenceNote(track, t);
-    const p = dotLanePitch(live.value, ref, line, TOLERANCE[lane.player.difficulty], live.shift, this.place);
+    const p = settings.value.smoothPitchDot
+      ? trueLanePitch(live.value, ref, line, live.shift, this.place)
+      : dotLanePitch(live.value, ref, line, toleranceOf(lane.player), live.shift, this.place);
     live.shift = p.shift;
     const ctx = this.ctx;
     const u = this.h / 1080;
@@ -546,11 +567,27 @@ export class SingRenderer {
     const y = yOf(p);
     if (s.hit) {
       // Hit: the tube fills with the singer's light (golden: white-hot core, amber halo).
-      const hh = barH * 0.62;
+      const note = line.notes.find((n) => n.startMs <= s.startMs && s.startMs < n.endMs);
+      const tube = note && tubeOf(note, xOf, yOf, barH);
+      const hh = (tube?.h ?? barH) * FILL;
+      let fx = x;
+      let fw = w;
+      if (note && tube) {
+        // The fill is a smaller tube inside the note's, the same distance from it all round.
+        // It starts round and full, at the very beginning if the singer was on time (the
+        // detector needs a moment to recognise a tone).
+        const inset = Math.min((tube.h - hh) / 2, tube.w * (1 - FILL) * 0.5);
+        const left = tube.x + inset;
+        const right = tube.x + tube.w - inset;
+        const end = Math.min(right, x + w);
+        fx = s.startMs - note.startMs < ON_TIME_MS ? left : Math.max(left, x);
+        fw = Math.max(end - fx, Math.min(hh, right - left));
+        fx = Math.min(fx, right - fw);
+      }
       const sprite = s.golden
         ? capsule(C.goldBody, hh, this.dpr, 1.1, "rgba(255,255,255,1)", C.goldHalo)
         : capsule(color, hh, this.dpr, 0.85);
-      drawCapsule(ctx, sprite, x, y - hh / 2, w);
+      drawCapsule(ctx, sprite, fx, y - hh / 2, fw);
     } else {
       // Miss: a thin hollow outline at the sung pitch (folded to the target's octave).
       const hh = barH * 0.42;

@@ -70,6 +70,8 @@ export interface PlayerState {
   /** Index into the song's tracks (duets: which voice this player sings). */
   track: number;
   difficulty: Difficulty;
+  /** The limit in cents that counts instead of `difficulty`; null: the level. */
+  cents: number | null;
   micKey: string | null;
   pitchSource: PitchSource | null;
   /** The scorer's decided segments (scoring; the lanes draw `display`). */
@@ -108,23 +110,36 @@ export interface Singer {
   /** Default: the one the name gets. */
   gecko?: GeckoAvatar;
   difficulty: Difficulty;
+  /** A limit in cents instead of the level ("Precise difficulty"). */
+  cents?: number | null;
+  /** The duet voice they chose on their phone (0-based). */
+  part?: number | null;
 }
 
 /** The lane of a song played without any microphone. */
 export const UNSCORED_SINGER: Singer = { slot: 0, key: null, name: "Player 1", difficulty: "medium" };
 
 /**
- * The lanes of the song's singers. `tracks` gives each one's voice (duets); by default they
- * alternate between the voices.
+ * The lanes of the song's singers. `tracks` gives each one's voice (duets), else the one they
+ * chose; everybody else gets a voice that the fewest sing.
  */
 export function createPlayers(singers: Singer[], trackCount: number, tracks?: number[]): PlayerState[] {
+  const chosen = singers.map((s, i) => tracks?.[i] ?? (s.part != null && s.part < trackCount ? s.part : null));
+  const count = Array.from({ length: trackCount }, (_, t) => chosen.filter((c) => c === t).length);
+  const voices = chosen.map((c) => {
+    if (c !== null || !trackCount) return c ?? 0;
+    const least = count.indexOf(Math.min(...count));
+    count[least]++;
+    return least;
+  });
   return singers.map((s) => ({ ...s, gecko: s.gecko ?? avatarFromName(s.name) })).map((s, i) => ({
     slot: s.slot,
     name: s.name,
     gecko: s.gecko,
     color: geckoColor(s.gecko),
-    track: tracks?.[i] ?? (trackCount > 0 ? i % trackCount : 0),
+    track: voices[i],
     difficulty: s.difficulty,
+    cents: s.cents ?? null,
     micKey: s.key,
     pitchSource: null,
     sung: [],

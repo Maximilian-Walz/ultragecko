@@ -468,6 +468,11 @@ export class SongSelectScreen implements Screen {
     this.grid.startShuffle(pick);
   }
 
+  /** The queue list closed: back to the selected song's preview. */
+  resumePreview(): void {
+    this.preview.focus(this.state.mounted && this.state.zone === "grid" ? this.focused() : null);
+  }
+
   toggleMute(): void {
     const muted = !settings.value.previewMuted;
     settings.update({ previewMuted: muted });

@@ -7,11 +7,12 @@
  * needs to subtract: speakers/TV delay, acoustic path and any capture latency the
  * browser did not report, for local mics and phones alike.
  *
- * Per burst, the longest run of frames at the burst's pitch class is located and its
- * centre compared with the burst's centre (centres, not onsets: the detector's
- * onset and release delays mostly cancel). The result is the median over bursts; the
- * spread is 1.4826 × the median absolute deviation (≈ σ for normal noise). It is only
- * applied when at least 9 of 12 tones were heard and the spread is at most 10 ms.
+ * Per burst, the moment the burst's pitch class starts is located and compared with the
+ * burst's start. Only the start: a room's echo keeps a tone ringing for several 100 ms, so
+ * its end, length and centre say more about the room than about the delay. The result is
+ * the median over bursts; the spread is 1.4826 × the median absolute deviation (≈ σ for
+ * normal noise). It is only applied when at least 9 of 12 tones were heard and the spread
+ * is at most 10 ms.
  */
 import { AudioEngine } from "../playback/audio-engine";
 import type { MicManager } from "./manager";
@@ -23,10 +24,19 @@ import {
   burstSample,
   type Burst,
 } from "./calibration-schedule";
-import type { MicFrame } from "./types";
+import { SILENCE_LEVEL, type MicFrame } from "./types";
 
 export const MIN_HEARD = 9;
 export const MAX_SPREAD_MS = 10;
+/**
+ * The detector reports a tone from a partly filled analysis window on, a little before the
+ * tone's start (1–11 ms in simulated rooms, dry to echoing).
+ */
+const ONSET_LEAD_MS = 6;
+/** A tone starts where most frames of the next ONSET_MS are at its pitch. */
+const ONSET_MS = 80;
+const ONSET_FRAMES = 5;
+const ONSET_SHARE = 0.7;
 
 export interface CalibrationResult {
   key: string;
@@ -45,6 +55,8 @@ export interface CalibrationResult {
 export interface TimedFrame {
   songMs: number;
   midi: number | null;
+  /** RMS level, for telling a quiet mic from a noisy room. */
+  level?: number;
 }
 
 /** Locates each burst in a mic's frames (song time) and summarises the offsets. */
@@ -59,38 +71,45 @@ export function estimate(key: string, frames: TimedFrame[], bursts: Burst[] = BU
   };
   const total = bursts.length;
   if (found.length === 0) {
-    return { key, offsetMs: NaN, spreadMs: NaN, heard: 0, total, offsets, ok: false, reason: "No test tone was heard." };
+    const reason = sorted.length === 0 ? "No test tone arrived: this microphone sent no sound." : `No test tone was heard. ${advice(sorted)}`;
+    return { key, offsetMs: NaN, spreadMs: NaN, heard: 0, total, offsets, ok: false, reason };
   }
   const med = median(found);
   const spread = 1.4826 * median(found.map((o) => Math.abs(o - med)));
   let reason: string | null = null;
-  if (found.length < MIN_HEARD) reason = `Heard only ${found.length} of ${total} test tones; turn the volume up or hold the mic closer.`;
-  else if (spread > MAX_SPREAD_MS) reason = `The tones arrived inconsistently (spread ±${spread.toFixed(0)} ms); try a quieter room.`;
+  if (found.length < MIN_HEARD) reason = `Heard only ${found.length} of ${total} test tones. ${advice(sorted)}`;
+  else if (spread > MAX_SPREAD_MS) reason = `The tones arrived inconsistently (spread ±${spread.toFixed(0)} ms). ${
+      key.startsWith("phone") ? "This phone's Wi-Fi connection is unstable; move closer to the router and try again." : "Try again in a quieter room."
+    }`;
   return { key, offsetMs: med, spreadMs: spread, heard: found.length, total, offsets, ok: reason === null, reason };
+}
+
+/** What to do about missed tones: too quiet at this mic, or drowned out. */
+function advice(sorted: TimedFrame[]): string {
+  const levels = (fs: TimedFrame[]) => fs.flatMap((f) => (f.level === undefined ? [] : [f.level])).sort((a, b) => a - b);
+  const all = levels(sorted);
+  const loud = all[Math.floor(all.length * 0.9)] ?? 0;
+  // Before the first tone there is only the room.
+  const before = levels(sorted.filter((f) => f.songMs < BURSTS[0].startMs - 100));
+  const room = before[before.length >> 1] ?? 0;
+  return loud >= SILENCE_LEVEL && room > loud / 3
+    ? "The room is too loud; try again while nobody talks."
+    : "Too quiet here; turn the volume up or hold the mic closer to the speakers.";
 }
 
 function burstOffset(frames: TimedFrame[], b: Burst): number {
   const from = b.startMs - SEARCH_BEFORE_MS;
   const to = b.startMs + b.durMs + SEARCH_AFTER_MS;
-  let best: { a: number; z: number; n: number } | null = null;
-  let run: { a: number; z: number; n: number } | null = null;
-  for (const f of frames) {
-    if (f.songMs < from) continue;
-    if (f.songMs > to) break;
-    const match = f.midi !== null && pitchClassDistance(f.midi, b.midi) <= 0.6;
-    if (match && run && f.songMs - run.z <= 30) {
-      run.z = f.songMs;
-      run.n++;
-    } else if (match) {
-      run = { a: f.songMs, z: f.songMs, n: 1 };
-    }
-    if (run && (!best || run.n > best.n)) best = { ...run };
-    if (!match && run && f.songMs - run.z > 30) run = null;
+  const near = frames.filter((f) => f.songMs >= from && f.songMs <= to);
+  const match = (f: TimedFrame) => f.midi !== null && pitchClassDistance(f.midi, b.midi) <= 0.6;
+  for (const [i, f] of near.entries()) {
+    if (!match(f)) continue;
+    let hits = 0;
+    let n = 0;
+    for (let j = i; j < near.length && near[j].songMs < f.songMs + ONSET_MS; j++, n++) if (match(near[j])) hits++;
+    if (hits >= ONSET_FRAMES && hits >= n * ONSET_SHARE) return f.songMs + ONSET_LEAD_MS - b.startMs;
   }
-  if (!best) return NaN;
-  const len = best.z - best.a;
-  if (len < b.durMs * 0.4 || len > b.durMs + 150) return NaN;
-  return (best.a + best.z) / 2 - (b.startMs + b.durMs / 2);
+  return NaN;
 }
 
 function pitchClassDistance(a: number, b: number): number {
@@ -112,7 +131,7 @@ export function renderCalibration(ctx: BaseAudioContext): AudioBuffer {
 }
 
 export interface CalibrationRun {
-  /** Resolves with one result per mic that sent frames (and every key in `expect`). */
+  /** Resolves with one result per key in `expect`. */
   done: Promise<CalibrationResult[]>;
   /** 0..1. */
   progress(): number;
@@ -120,7 +139,7 @@ export interface CalibrationRun {
 }
 
 /**
- * Plays the tones and measures every mic at once. `atCtxTime` schedules the start
+ * Plays the tones and measures the mics in `expect` at once. `atCtxTime` schedules the start
  * (automated tests align it with a fake microphone's recording).
  */
 export function runCalibration(manager: MicManager, expect: string[], atCtxTime?: number): CalibrationRun {
@@ -129,11 +148,11 @@ export function runCalibration(manager: MicManager, expect: string[], atCtxTime?
   const frames = new Map<string, TimedFrame[]>();
   for (const k of expect) frames.set(k, []);
   const unsub = manager.subscribeAll((key, batch: MicFrame[]) => {
-    let list = frames.get(key);
-    if (!list) frames.set(key, (list = []));
+    const list = frames.get(key);
+    if (!list) return;
     for (const f of batch) {
       const songMs = engine.songMsAtCtx(f.refCtx);
-      if (songMs !== null) list.push({ songMs, midi: f.midi });
+      if (songMs !== null) list.push({ songMs, midi: f.midi, level: f.level });
     }
   });
   let cancelled = false;

@@ -27,7 +27,7 @@ use tokio::sync::watch;
 
 use super::{
     Lane, QResult, Queue, QueueConfig, QueueError, QueueSong, QueueView, Seat, Viewer,
-    lineup::LineupPlayer, valid_device_id,
+    lineup::LineupPlayer, requests::same_song, valid_device_id,
 };
 use crate::{
     api::{
@@ -224,6 +224,8 @@ pub fn host_router(queue: Arc<Queue>, host: Arc<LibraryHost>) -> Router {
         .route("/lineup", put(host_lineup_open).delete(host_lineup_close))
         .route("/lineup/players", put(host_lineup_players))
         .route("/lineup/singers", post(host_lineup_join))
+        .route("/requests/check", post(host_requests_check))
+        .route("/requests/{id}", axum::routing::delete(host_request_done))
         .route("/{id}", axum::routing::delete(host_remove))
         .route("/{id}/move", post(host_move))
         .with_state(Ctx {
@@ -261,6 +263,55 @@ async fn host_add(State(c): State<Ctx>, headers: HeaderMap, body: Bytes) -> Resp
         Ok(e) => (StatusCode::CREATED, Json(e)).into_response(),
         Err(e) => queue_error(e),
     }
+}
+
+/// Drops the requests whose song the library has by now.
+async fn host_requests_check(State(c): State<Ctx>) -> Response {
+    let Some(lib) = c.library() else {
+        return no_library();
+    };
+    let open = c.queue.open_requests();
+    let found = api::run(lib, move |conn| {
+        let mut found = Vec::new();
+        for (id, title, artist) in open {
+            if in_library(conn, &title, &artist)? {
+                found.push(id);
+            }
+        }
+        Ok(found)
+    });
+    match found.await {
+        // One the host ticked off meanwhile is fine, too.
+        Ok(ids) => _ = c.queue.remove_requests(&ids),
+        Err(r) => return r,
+    }
+    Json(c.queue.view(&Viewer::Host)).into_response()
+}
+
+fn in_library(
+    conn: &rusqlite::Connection,
+    title: &str,
+    artist: &str,
+) -> Result<bool, query::QueryError> {
+    let q = SongListQuery {
+        q: Some(title.to_string()),
+        limit: Some(200),
+        ..SongListQuery::default()
+    };
+    let same = |t: &str, a: &str| same_song((title, artist), t, a);
+    Ok(query::list_songs(conn, &q)?.items.iter().any(|s| {
+        same(&s.title, &s.artist)
+            || same(&s.display_title, &s.artist)
+            || same(&s.display_title, &s.display_artist)
+    }))
+}
+
+async fn host_request_done(State(c): State<Ctx>, Path(id): Path<u64>) -> Response {
+    reply(
+        c.queue
+            .remove_requests(&[id])
+            .map(|()| c.queue.view(&Viewer::Host)),
+    )
 }
 
 async fn host_clear(State(c): State<Ctx>) -> Response {
@@ -388,15 +439,34 @@ async fn host_lineup_open(State(c): State<Ctx>, headers: HeaderMap, body: Bytes)
         Ok(b) => b,
         Err(r) => return r,
     };
-    let song = match playable_song(&c.library(), b.song_id).await {
+    let lib = c.library();
+    let song = match playable_song(&lib, b.song_id).await {
         Ok(s) => s,
         Err(r) => return r,
     };
+    let voices = match (&lib, song.duet) {
+        (Some(lib), true) => voice_names(Arc::clone(lib), song.id.clone()).await,
+        _ => Vec::new(),
+    };
     reply(
         c.queue
-            .open_lineup(song, b.entry_id, b.players)
+            .open_lineup(song, b.entry_id, b.players, voices)
             .map(|()| c.queue.view(&Viewer::Host)),
     )
+}
+
+/// What a duet's voices are called, in order ("Voice 2" where the file has no
+/// name). Without them (an unreadable file) phones offer no choice.
+async fn voice_names(lib: Arc<Library>, id: String) -> Vec<String> {
+    let detail = api::run(lib, move |conn| query::song_detail(conn, &id)).await;
+    let Ok(d) = detail else { return Vec::new() };
+    let names = d.chart.voices.iter().enumerate();
+    names
+        .map(|(i, v)| match v.name.as_deref().map(str::trim) {
+            Some(n) if !n.is_empty() => n.chars().take(40).collect(),
+            _ => format!("Voice {}", i + 1),
+        })
+        .collect()
 }
 
 async fn host_lineup_close(State(c): State<Ctx>) -> Response {
@@ -427,6 +497,9 @@ struct JoinBody {
     join: bool,
     #[serde(default)]
     mic_key: Option<String>,
+    /// The duet voice to sing (0-based).
+    #[serde(default)]
+    part: Option<u8>,
 }
 
 async fn host_lineup_join(State(c): State<Ctx>, headers: HeaderMap, body: Bytes) -> Response {
@@ -436,7 +509,13 @@ async fn host_lineup_join(State(c): State<Ctx>, headers: HeaderMap, body: Bytes)
     };
     reply(
         c.queue
-            .set_joined(&Viewer::Host, b.lineup_id, b.mic_key.as_deref(), b.join)
+            .set_joined(
+                &Viewer::Host,
+                b.lineup_id,
+                b.mic_key.as_deref(),
+                b.join,
+                b.part,
+            )
             .map(|()| c.queue.view(&Viewer::Host)),
     )
 }
@@ -513,6 +592,8 @@ pub fn guest_router(queue: Arc<Queue>, host: Arc<LibraryHost>) -> Router {
         .route("/queue/events", get(guest_events))
         .route("/queue/{id}", axum::routing::delete(guest_remove))
         .route("/queue/{id}/move", post(guest_move))
+        .route("/queue/{id}/vote", post(guest_vote))
+        .route("/requests", post(guest_request))
         .route("/lineup", post(guest_lineup_join))
         .fallback(|| async { error(StatusCode::NOT_FOUND, "not_found", "no such endpoint") })
         // Bodies are tiny JSON objects; refuse bigger ones before buffering.
@@ -704,7 +785,11 @@ async fn guest_events(
         Some(d) if valid_device_id(&d) => Viewer::Guest(d),
         Some(_) => return error(StatusCode::BAD_REQUEST, "bad_request", "invalid device id"),
     };
-    let guard = c.queue.stream_guard(remote.ip());
+    let device = match &viewer {
+        Viewer::Guest(d) => Some(d.clone()),
+        _ => None,
+    };
+    let guard = c.queue.stream_guard(remote.ip(), device);
     events(c.queue, viewer, Some(guard)).into_response()
 }
 
@@ -778,7 +863,7 @@ async fn guest_lineup_join(
     };
     reply(
         c.queue
-            .set_joined(&viewer, b.lineup_id, None, b.join)
+            .set_joined(&viewer, b.lineup_id, None, b.join, b.part)
             .map(|()| c.queue.view(&viewer)),
     )
 }
@@ -816,6 +901,75 @@ async fn guest_move(
     reply(
         c.queue
             .move_own(&viewer, id, matches!(b.direction, Direction::Up))
+            .map(|()| c.queue.view(&viewer)),
+    )
+}
+
+/// Moves somebody else's song up one place for one of the guest's votes.
+async fn guest_vote(
+    State(c): State<Ctx>,
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(id): Path<u64>,
+) -> Response {
+    let viewer = match require_guest(&headers) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if let Err(e) = c.queue.take_edit_token(remote.ip()) {
+        return queue_error(e);
+    }
+    reply(c.queue.vote(&viewer, id).map(|()| c.queue.view(&viewer)))
+}
+
+#[derive(Deserialize)]
+struct RequestBody {
+    title: String,
+    #[serde(default)]
+    artist: String,
+    #[serde(default)]
+    name: Option<String>,
+}
+
+/// Asks for a song the library does not have.
+async fn guest_request(
+    State(c): State<Ctx>,
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let viewer = match require_guest(&headers) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if let Err(e) = c.queue.take_edit_token(remote.ip()) {
+        return queue_error(e);
+    }
+    let b: RequestBody = match parse_body(&headers, &body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    if b.title.chars().count() > MAX_QUERY_CHARS {
+        return error(StatusCode::BAD_REQUEST, "bad_request", "title too long");
+    }
+    if let Some(lib) = c.library() {
+        let (title, artist) = (b.title.clone(), b.artist.clone());
+        let _slot = c.library_slots.acquire().await;
+        match api::run(lib, move |conn| in_library(conn, &title, &artist)).await {
+            Ok(false) => {}
+            Ok(true) => {
+                return error(
+                    StatusCode::CONFLICT,
+                    "in_library",
+                    "the game already has this song; search for its title",
+                );
+            }
+            Err(r) => return r,
+        }
+    }
+    reply(
+        c.queue
+            .request(&viewer, &b.title, &b.artist, b.name.as_deref())
             .map(|()| c.queue.view(&viewer)),
     )
 }

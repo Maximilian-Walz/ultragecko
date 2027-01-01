@@ -84,9 +84,20 @@ export const guestApi = {
   move(entryId: number, direction: "up" | "down"): Promise<QueueView> {
     return request("POST", `/queue/${entryId}/move`, { direction });
   },
-  /** Joins the open song with this phone, or leaves it. */
-  join(lineupId: number, join: boolean): Promise<QueueView> {
-    return request("POST", "/lineup", { lineup_id: lineupId, join });
+  /** Moves somebody else's song up one place for one of this guest's votes. */
+  vote(entryId: number): Promise<QueueView> {
+    return request("POST", `/queue/${entryId}/vote`);
+  },
+  /** Asks for a song that is not in the library. */
+  requestSong(title: string, artist: string, name: string): Promise<QueueView> {
+    return request("POST", "/requests", { title, artist, name });
+  },
+  /**
+   * Joins the open song with this phone, or leaves it. Joining again says that one who was
+   * put in by themselves is there, or changes their voice in a duet (`part`, 0-based).
+   */
+  join(lineupId: number, join: boolean, part?: number): Promise<QueueView> {
+    return request("POST", "/lineup", { lineup_id: lineupId, join, part });
   },
   /**
    * Live queue updates (Server-Sent Events). The browser reconnects by itself after network

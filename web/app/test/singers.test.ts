@@ -11,6 +11,7 @@ const player = (key: string): Player => ({
   kind: "local",
   name: key.toUpperCase(),
   difficulty: "hard",
+  cents: null,
   connected: !key.endsWith("!"),
   place: /^\d/.test(key) ? Number(key[0]) : null,
 });
@@ -19,15 +20,15 @@ const mics = (players: string[]) => ({ players: () => players.map(player) });
 test("known singers: who always sings, when nobody else could join; no player: the unscored lane", () => {
   assert.deepEqual(knownSingers(mics(["3b", "1a", "c!"]))!.map((s) => [s.slot, s.key]), [[1, "1a"], [3, "3b"]], "in their own places");
   assert.equal(knownSingers(mics(["1a", "b"])), null, "b is asked");
-  assert.equal(knownSingers(mics(["0a", "1b", "2c", "3d", "e"]))!.length, 4, "no place left for e");
+  assert.equal(knownSingers(mics(["0a", "1b", "2c", "3d", "4e", "5f", "6g", "7h", "8i", "j"]))!.length, 9, "no place left for j");
   assert.deepEqual(knownSingers(mics(["0a!"])), [UNSCORED_SINGER], "one who is away does not sing");
   assert.deepEqual(knownSingers(mics([])), [UNSCORED_SINGER]);
   assert.deepEqual(knownSingers(mics(["a!"])), [UNSCORED_SINGER], "nobody connected could join");
   assert.equal(knownSingers(mics(["a!", "b"])), null);
 });
 
-test("default singers: at most four", () => {
-  assert.deepEqual(defaultSingers(mics(["x!", "a", "b", "c", "d", "e"])).map((s) => s.key), ["a", "b", "c", "d"]);
+test("default singers: at most nine", () => {
+  assert.deepEqual(defaultSingers(mics(["x!", ..."abcdefghij"])).map((s) => s.key), [..."abcdefghi"]);
 });
 
 test("lanes: a singer keeps the gecko of their place, voices alternate by lane", () => {

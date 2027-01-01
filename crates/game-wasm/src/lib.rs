@@ -106,6 +106,8 @@ export interface ChartNote {
 export interface ScorerConfig {
   /** Pitch tolerance: easy ±2, medium ±1 (default), hard exact semitone. */
   difficulty?: "easy" | "medium" | "hard";
+  /** A limit in cents instead of `difficulty`: the exact pitch may be this far off (default null). */
+  tolerance_cents?: number | null;
   /** Reserve 1000 of the 10000 points for the line bonus (default true). */
   line_bonus?: boolean;
   /** Microphone latency, subtracted from frame times (default 0). */
@@ -458,6 +460,7 @@ impl From<&scoring::LineResult> for LineResultJs {
 #[serde(default)]
 struct ConfigJs {
     difficulty: Option<String>,
+    tolerance_cents: Option<f64>,
     line_bonus: Option<bool>,
     latency_ms: Option<f64>,
     max_lateness_ms: Option<f64>,
@@ -465,8 +468,9 @@ struct ConfigJs {
 }
 
 impl ConfigJs {
-    const FIELDS: [&str; 5] = [
+    const FIELDS: [&str; 6] = [
         "difficulty",
+        "tolerance_cents",
         "line_bonus",
         "latency_ms",
         "max_lateness_ms",
@@ -499,6 +503,12 @@ impl ConfigJs {
                 "hard" => Difficulty::Hard,
                 other => return Err(format!("unknown difficulty {other:?}")),
             };
+        }
+        if let Some(t) = self.tolerance_cents {
+            if !(t.is_finite() && t > 0.0) {
+                return Err("tolerance_cents must be a finite number > 0".into());
+            }
+            c.tolerance_cents = Some(t);
         }
         if let Some(b) = self.line_bonus {
             c.line_bonus = b;
@@ -1018,6 +1028,7 @@ mod tests {
     fn config_parsing() {
         let c = ConfigJs {
             difficulty: Some("hard".into()),
+            tolerance_cents: Some(75.0),
             line_bonus: Some(false),
             latency_ms: Some(40.0),
             max_lateness_ms: Some(100.0),
@@ -1026,12 +1037,17 @@ mod tests {
         .into_config()
         .unwrap();
         assert_eq!(c.difficulty, Difficulty::Hard);
+        assert_eq!(c.tolerance_cents, Some(75.0));
         assert!(!c.line_bonus);
         assert_eq!((c.latency_ms, c.max_lateness_ms), (40.0, 100.0));
         assert_eq!(c.rap_min_level, Some(0.05));
         let bad = |c: ConfigJs| c.into_config().is_err();
         assert!(bad(ConfigJs {
             difficulty: Some("insane".into()),
+            ..Default::default()
+        }));
+        assert!(bad(ConfigJs {
+            tolerance_cents: Some(0.0),
             ..Default::default()
         }));
         assert!(bad(ConfigJs {

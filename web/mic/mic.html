@@ -72,11 +72,13 @@
                 spellcheck="false" placeholder="Search songs or artists" aria-label="Search songs" />
             </div>
             <button id="filter" type="button" class="filter-button" aria-label="Filter songs"><span id="filter-label">Filter</span></button>
+            <button id="favorites" type="button" class="filter-button fav-filter" aria-label="Only my favourites" aria-pressed="false"></button>
           </div>
         </div>
         <p id="songs-count" class="list-meta"></p>
         <ul id="songs" class="song-list"></ul>
         <p id="songs-more" class="list-meta"></p>
+        <p id="songs-request" class="list-meta songs-request" hidden>Not there? <button id="request-song" type="button" class="link">Request a song</button></p>
       </section>
 
       <section id="tab-queue" class="tab" data-tab="queue" hidden>
@@ -84,6 +86,7 @@
         <div id="queue-playing"></div>
         <ol id="queue" class="song-list queue-list"></ol>
         <p id="queue-empty" class="empty" hidden>The queue is empty. Find a song in <a href="#songs">Songs</a> and add it.</p>
+        <div id="requests" class="requests" hidden></div>
       </section>
     </main>
 

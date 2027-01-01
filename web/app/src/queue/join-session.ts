@@ -11,7 +11,7 @@ import { geckoPicture } from "@ultragecko/pitch/gecko/picture.ts";
 import type { GeckoAvatar } from "@ultragecko/pitch/gecko/svg.ts";
 import type { Lineup, LineupPlayer } from "@ultragecko/pitch/queue.ts";
 import type { MicManager } from "../mics/manager";
-import { settings } from "../settings";
+import { MAX_SINGERS, settings } from "../settings";
 import type { Singer } from "../sing/players";
 import { NOBODY } from "../theme/geckos";
 import { h } from "../ui/dom";
@@ -30,6 +30,10 @@ export interface JoinPlayer {
   connected: boolean;
   /** 0-based place; null: not in. */
   place: number | null;
+  /** In because they queued the song, and has not said yet that they are there. */
+  waiting: boolean;
+  /** The duet voice chosen on the phone (0-based); null: none. */
+  part: number | null;
 }
 
 type Mics = Pick<MicManager, "players" | "onChange">;
@@ -108,24 +112,32 @@ export class JoinSession {
       const place = places.findIndex((s) => s?.mic_key === key);
       if (!p && place < 0) return [];
       const name = p?.name ?? places[place]!.name;
-      return [{ key, number: i + 1, name, gecko: p?.gecko ?? avatarFromName(name), connected: !!p?.connected, place: place < 0 ? null : place }];
+      return [{ key, number: i + 1, name, gecko: p?.gecko ?? avatarFromName(name), connected: !!p?.connected, place: place < 0 ? null : place, waiting: !!places[place]?.waiting, part: places[place]?.part ?? null }];
     });
   }
 
   /** The singers so far, by place. */
   singers(): Singer[] {
     return this.players()
-      .flatMap(({ key, name, gecko, place }) => (place === null ? [] : [{ slot: place, key, name, gecko, difficulty: settings.mic(key).difficulty }]))
+      .flatMap(({ key, name, gecko, place, part }) => (place === null ? [] : [{ slot: place, key, name, gecko, ...settings.strictness(key), part }]))
       .sort((a, b) => a.slot - b.slot);
   }
 
-  /** Joins a player, or takes them out: what it did, null when it can not. */
+  /** Who is surely there: without those who were only put in because they queued the song. */
+  ready(): string[] {
+    return this.players().flatMap((p) => (p.place === null || p.waiting ? [] : [p.key]));
+  }
+
+  /**
+   * Joins a player, or takes them out: what it did, null when it can not. One who was put in
+   * by themselves (`waiting`) is there after the first press.
+   */
   toggle(p: JoinPlayer | undefined): "joined" | "left" | null {
     const l = this.lineup;
     if (!l || !p) return null;
     // Pressed again before the answer to the last press: the opposite of that.
-    const join = !(this.wanted.get(p.key) ?? p.place !== null);
-    if (join && (!p.connected || l.places.every(Boolean))) return null;
+    const join = !(this.wanted.get(p.key) ?? (p.place !== null && !p.waiting));
+    if (join && (!p.connected || (p.place === null && l.places.every(Boolean)))) return null;
     // Refused after all (a phone took the last place just now): the view shows it.
     this.wanted.set(p.key, join);
     const sent = this.client
@@ -171,7 +183,7 @@ export function isJoinKey(text: string | undefined): boolean {
  * there are as many places as players.
  */
 export function placesRow(lineup: Lineup | null, players: readonly JoinPlayer[]): HTMLElement {
-  const slots = lineup ? lineup.slots : [0, 1, 2, 3].slice(0, players.length);
+  const slots = lineup ? lineup.slots : Array.from({ length: Math.min(MAX_SINGERS, players.length) }, (_, i) => i);
   return h(
     "div",
     { class: "join-places", style: `--places:${Math.max(1, slots.length)}` },
@@ -180,7 +192,7 @@ export function placesRow(lineup: Lineup | null, players: readonly JoinPlayer[])
       const gecko = players.find((j) => j.place === i)?.gecko;
       return h(
         "div",
-        { class: `join-place${p ? " taken" : ""}${p && !p.connected ? " offline" : ""}`, style: gecko && `--player:${geckoColor(gecko)}` },
+        { class: `join-place${p ? " taken" : ""}${p && !p.connected ? " offline" : ""}${p?.waiting ? " waiting" : ""}`, style: gecko && `--player:${geckoColor(gecko)}` },
         gecko ? geckoPicture("idle", gecko) : geckoPicture("asleep", NOBODY),
         h("span", "join-place-name", p ? p.name : "Free"),
       );

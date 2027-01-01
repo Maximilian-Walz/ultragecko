@@ -1,7 +1,7 @@
 /**
  * Settings → Preview results: the real results screen with made-up results, to see and
  * hear every end title without singing for it. ←/→ step through the titles (Hibernating,
- * Terrarium decor … Ultragecko), ↑/↓ change the number of players (1–4), Enter replays
+ * Terrarium decor … Ultragecko), ↑/↓ change the number of players (1–9), Enter replays
  * the reveal, Esc goes back. Player 1 shows the chosen title; the others show neighbouring
  * ones, so four players show four different signs. Nothing is saved: the highscore board
  * and ranks are made up too.
@@ -17,12 +17,13 @@ import { h } from "../ui/dom";
 import { BOARD_SIZE, ResultsScreen } from "./results";
 import type { Screen } from "./screen";
 import type { PlayerResult, SingResult } from "./sing";
+import { MAX_SINGERS } from "../settings";
 
 /** Index 0: Hibernating, 1..8: the end titles. */
 export const PREVIEW_TITLES = [HIBERNATING, ...END_TITLES.map((t) => t.title)];
 /** A total inside each title's range (Hibernating: below 300 with a silent mic). */
 const TOTALS = [120, 1240, 3060, 4580, 5620, 6890, 8040, 8770, 9640];
-/** Title offsets of players 2–4 from player 1's. */
+/** Title offsets of players 2–9 from player 1's. */
 const LINES = 36;
 /** Made-up board entries that the preview's results are ranked among. */
 const OTHERS: [string, number, Highscore["difficulty"], number][] = [
@@ -68,6 +69,7 @@ function fakePlayer(slot: number, titleIndex: number): PlayerResult {
     gecko,
     color: geckoColor(gecko),
     difficulty: s?.difficulty ?? "medium",
+    cents: s?.cents ?? null,
     voice: null,
     voiceName: null,
     summary: {
@@ -107,7 +109,7 @@ export class ResultsPreviewScreen implements Screen {
     private readonly onBack: () => void,
     songId: string | null = null,
   ) {
-    this.players = Math.max(1, Math.min(4, defaultSingers(mics()).length));
+    this.players = Math.max(1, Math.min(MAX_SINGERS, defaultSingers(mics()).length));
     // The song shown in the header: the one focused in song select, if any.
     if (songId)
       void api
@@ -134,7 +136,7 @@ export class ResultsPreviewScreen implements Screen {
     const now = Math.floor(Date.now() / 1000);
     const all: (Highscore & { mine?: number })[] = [
       ...OTHERS.map(([player, score, difficulty, days], i) => this.entry(i + 1, player, score, difficulty, now - days * 86_400)),
-      ...players.map((p, i) => ({ ...this.entry(100 + i, p.name, p.summary!.score.total, p.difficulty, now), mine: i })),
+      ...players.map((p, i) => ({ ...this.entry(100 + i, p.name, p.summary!.score.total, p.difficulty, now), cents: p.cents, mine: i })),
     ].sort((a, b) => b.score - a.score);
     const ranks = players.map((_, i) => ({ id: 100 + i, rank: all.findIndex((e) => e.mine === i) + 1 }));
     return {
@@ -160,6 +162,7 @@ export class ResultsPreviewScreen implements Screen {
       golden: 0,
       line_bonus: 0,
       difficulty,
+      cents: null,
       voice: null,
       played_at: at,
       same_chart: true,
@@ -185,7 +188,7 @@ export class ResultsPreviewScreen implements Screen {
         "div",
         "preview-players",
         h("span", "preview-label", "Players"),
-        [1, 2, 3, 4].map((k) => btn(String(k), `preview-num${k === this.players ? " on" : ""}`, () => this.setPlayers(k), `${k} ${k === 1 ? "player" : "players"} (↑↓)`)),
+        Array.from({ length: MAX_SINGERS }, (_, i) => i + 1).map((k) => btn(String(k), `preview-num${k === this.players ? " on" : ""}`, () => this.setPlayers(k), `${k} ${k === 1 ? "player" : "players"} (↑↓)`)),
       ),
       h(
         "p",
@@ -217,7 +220,7 @@ export class ResultsPreviewScreen implements Screen {
   }
 
   setPlayers(n: number): void {
-    const next = Math.max(1, Math.min(4, n));
+    const next = Math.max(1, Math.min(MAX_SINGERS, n));
     if (next === this.players) return;
     this.players = next;
     this.show();

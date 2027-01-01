@@ -21,7 +21,7 @@ import { parseAvatar } from "@ultragecko/pitch/gecko/avatar.ts";
 import type { GeckoAvatar } from "@ultragecko/pitch/gecko/svg.ts";
 import type { HostToServer, MicInfo as WireMic, ServerToHost } from "@ultragecko/pitch/protocol.ts";
 import { audibleCtxAtPerf } from "../playback/clock";
-import type { MicFrame, MicInfo } from "./types";
+import type { MicFrame, MicInfo, PhoneLink } from "./types";
 
 /** A disconnected phone no player uses is forgotten after this long. */
 export const FORGET_AFTER_MS = 10 * 60_000;
@@ -30,6 +30,38 @@ export const MAX_PHONES = 24;
 /** Name length shown (the server relays what the phone sent). */
 const NAME_MAX = 40;
 
+/** Messages (about 50 a second) a phone's connection is judged by, and how long they count. */
+const LINK_MESSAGES = 256;
+const LINK_WINDOW_MS = 5000;
+
+/** Delays of a phone's latest messages (see PhoneLink). */
+export class LinkMeter {
+  private readonly at = new Float64Array(LINK_MESSAGES).fill(-Infinity);
+  private readonly delay = new Float64Array(LINK_MESSAGES);
+  private i = 0;
+  private cached: PhoneLink | null = null;
+  private cachedAt = -Infinity;
+
+  /** A message arrived at `now`; `delayMs`: the age of its newest frame. */
+  add(delayMs: number, now: number): void {
+    this.at[this.i] = now;
+    this.delay[this.i] = Math.max(0, delayMs);
+    this.i = (this.i + 1) % LINK_MESSAGES;
+  }
+
+  /** Measured anew at most twice a second; null without enough messages. */
+  link(now: number): PhoneLink | null {
+    if (now - this.cachedAt < 500) return this.cached;
+    this.cachedAt = now;
+    const d = [...this.delay].filter((_, k) => now - this.at[k] < LINK_WINDOW_MS).sort((a, b) => a - b);
+    if (d.length < 20) return (this.cached = null);
+    const delayMs = d[d.length >> 1];
+    const worstMs = d[Math.floor(d.length * 0.98)];
+    // From 250 ms on the dot disappears in between (pitch-dot.ts); frames over 500 ms late are not scored.
+    return (this.cached = { delayMs, worstMs, quality: worstMs < 150 ? "good" : worstMs < 300 ? "fair" : "poor" });
+  }
+}
+
 interface Phone {
   key: string;
   micId: number | null;
@@ -37,6 +69,7 @@ interface Phone {
   connected: boolean;
   /** performance.now() when it disconnected (null: connected). */
   goneAt: number | null;
+  meter: LinkMeter;
 }
 
 /**
@@ -156,7 +189,7 @@ export class PhoneHub {
     const old = this.phones.get(key);
     if (old?.micId !== null && old?.micId !== undefined && old.micId !== m.mic_id) this.byMicId.delete(old.micId);
     const info = { ...m, name: String(m.name ?? "").slice(0, NAME_MAX), gecko: parseAvatar(m.gecko) };
-    this.phones.set(key, { key, micId: m.mic_id, info, connected: true, goneAt: null });
+    this.phones.set(key, { key, micId: m.mic_id, info, connected: true, goneAt: null, meter: old?.meter ?? new LinkMeter() });
     this.byMicId.set(m.mic_id, key);
     if (this.phones.size > MAX_PHONES) this.prune();
     if (info.gecko) this.onGecko?.(key, info.gecko);
@@ -207,19 +240,29 @@ export class PhoneHub {
         const sync = this.clock.current;
         if (!key || !sync) return; // frames can't be placed in time before the first sync
         const out: MicFrame[] = [];
+        let newest = -Infinity;
         for (const f of msg.frames) {
           if (!Number.isFinite(f.t_host_ms)) continue;
           const perf = f.t_host_ms - sync.offsetMs;
+          newest = Math.max(newest, perf);
           // Relayed as the phone sent them: keep pitch and level in range.
           const midi = typeof f.midi === "number" && f.midi > 0 && f.midi < 140 ? f.midi : null;
           const level = Number.isFinite(f.level) ? Math.max(0, Math.min(1, f.level)) : 0;
           out.push({ refCtx: audibleCtxAtPerf(this.ctx, perf), midi, level });
         }
+        const now = performance.now();
+        if (out.length) this.phones.get(key)?.meter.add(now - newest, now);
         this.emit(key, out);
         return;
       }
     }
     this.onChange();
+  }
+
+  /** How fast a phone's frames arrive (null: none lately). */
+  link(key: string): PhoneLink | null {
+    const p = this.phones.get(key);
+    return p?.connected ? p.meter.link(performance.now()) : null;
   }
 
   infos(): MicInfo[] {

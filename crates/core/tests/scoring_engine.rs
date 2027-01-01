@@ -220,6 +220,35 @@ fn semitone_tolerance_by_difficulty() {
 }
 
 #[test]
+fn cent_limits_compare_the_exact_pitch() {
+    let song = song_from(": 0 8 0 a\n: 8 8 5 b\n- 18\n: 20 8 7 c\n");
+    let c = chart(&song, 1);
+    let total = |cents: f64, delta: f32| {
+        let config = ScoringConfig {
+            difficulty: Difficulty::Hard,
+            tolerance_cents: Some(cents),
+            ..ScoringConfig::default()
+        };
+        let frames = perform(&c, move |n| n.map(|n| n.midi as f32 + delta));
+        run(&c, config, &frames).1.score.total
+    };
+    for (cents, inside, outside) in [
+        (25.0, 0.25, 0.27),
+        (75.0, 0.74, 0.76),
+        (125.0, 1.25, 1.3),
+        (250.0, 2.49, 2.51),
+    ] {
+        for sign in [1.0f32, -1.0] {
+            for octave in [0.0, 12.0, -24.0] {
+                let at = |d: f32| total(cents, sign * d + octave);
+                assert_eq!(at(inside), 10_000, "{cents} {sign} {octave}");
+                assert_eq!(at(outside), 0, "{cents} {sign} {octave}");
+            }
+        }
+    }
+}
+
+#[test]
 fn golden_notes_count_double() {
     // 4 normal beats + 4 golden beats = 4 + 8 = 12 units
     let song = song_from(": 0 4 0 a\n* 4 4 2 b\n");

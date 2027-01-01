@@ -595,14 +595,15 @@ entry's `same_chart` says whether it was sung on this exact id. `limit`
 ```json
 {"id": 3, "song_id": "acc1c25f4e3ff06f6853544b", "artist": "The Placeholder Band",
  "title": "Paper Lanterns", "player": "Anna", "score": 8740, "notes": 7120,
- "golden": 840, "line_bonus": 780, "difficulty": "medium", "voice": null,
+ "golden": 840, "line_bonus": 780, "difficulty": "medium", "cents": null, "voice": null,
  "played_at": 1797593328, "same_chart": true}
 ```
 
 `POST /api/v1/highscores` with
 `{"song_id", "artist", "title", "entries": [{"player", "score", "notes",
-"golden", "line_bonus", "difficulty", "voice"}]}` (1–8 entries, scores
-0–10000, difficulty `easy`/`medium`/`hard`, voice: 1-based duet voice or null) stores one
+"golden", "line_bonus", "difficulty", "cents", "voice"}]}` (1–9 entries, scores
+0–10000, difficulty `easy`/`medium`/`hard`, cents: the limit 25–250 that counted instead with
+"Precise difficulty", or null, voice: 1-based duet voice or null) stores one
 round and answers `201` with `{"items": [{"id", "rank"}]}` in entry order,
 `rank` being the entry's place among the song's scores (1 = best; ties
 share a rank). Invalid

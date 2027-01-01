@@ -6,6 +6,7 @@ import type { Player } from "../src/mics/types.ts";
 import type { QueueClient } from "../src/queue/client.ts";
 import { FULL_S, JOIN_S, JoinCountdown } from "../src/queue/countdown.ts";
 import { isJoinKey, JoinSession, playerOfKey } from "../src/queue/join-session.ts";
+import { createPlayers } from "../src/sing/players.ts";
 
 function ticks(c: JoinCountdown, n: number): boolean {
   let done = false;
@@ -75,7 +76,7 @@ const player = (key: string, connected = true): Player => ({ key, kind: "local",
 function fake(players: Player[]) {
   const listeners = new Set<() => void>();
   const micListeners = new Set<() => void>();
-  const lineup: Lineup = { id: 7, song: { id: "s" } as Lineup["song"], entry_id: null, places: [null, null, null, null], slots: [0, 1, 2], full: false, can_join: false };
+  const lineup: Lineup = { id: 7, song: { id: "s" } as Lineup["song"], entry_id: null, places: [null, null, null, null], slots: [0, 1, 2], full: false, can_join: false, voices: [] };
   const state = { players, sent: [] as LineupPlayer[][], closed: 0, view: { lineup } as QueueView };
   const client = {
     get view() {
@@ -87,7 +88,7 @@ function fake(players: Player[]) {
     closeLineup: async () => void state.closed++,
     join: async (_id: number, key: string, join: boolean) => {
       const i = lineup.places.findIndex((p) => (join ? !p : p?.mic_key === key));
-      lineup.places[i] = join ? { name: key, connected: true, mine: false, mic_key: key } : null;
+      lineup.places[i] = join ? { name: key, connected: true, mine: false, waiting: false, mic_key: key } : null;
       for (const fn of listeners) fn();
     },
   };
@@ -155,4 +156,21 @@ test("session: a line-up for another song is not this one's", () => {
   assert.equal(s.lineup, null);
   assert.equal(s.toggle(s.players()[0]), null);
   assert.deepEqual(s.singers(), []);
+});
+
+test("session: who queued the song is in, and there after the first press", async () => {
+  const f = fake([player("a"), player("b")]);
+  f.lineup.places[0] = { name: "A", connected: true, mine: false, waiting: true, mic_key: "a", part: 1 };
+  const s = f.session();
+  assert.deepEqual(s.ready(), []);
+  assert.equal(s.singers()[0].part, 1, "sings also without saying so");
+  assert.equal(s.toggle(s.players()[0]), "joined");
+});
+
+test("duet parts: what was chosen on a phone stays, the others fill up the voices", () => {
+  const singer = (slot: number, part: number | null = null) => ({ slot, key: null, name: `P${slot}`, difficulty: "medium" as const, part });
+  const tracks = (...parts: (number | null)[]) => createPlayers(parts.map((p, i) => singer(i, p)), 2).map((p) => p.track);
+  assert.deepEqual(tracks(null, null, null), [0, 1, 0]);
+  assert.deepEqual(tracks(null, 0, null, null), [1, 0, 0, 1]);
+  assert.deepEqual(tracks(7, 1), [0, 1], "a voice the song does not have");
 });

@@ -2,9 +2,10 @@
  * Song select: the compact queue card (count, next song, who added it, the keys) and the
  * queue manager overlay (host: reorder, remove, clear, sing an entry now).
  */
-import { artistOf, shownTitle, type QueueEntry, type QueueView } from "@ultragecko/pitch/queue.ts";
+import { artistOf, shownTitle, type QueueEntry, type QueueView, type SongRequest } from "@ultragecko/pitch/queue.ts";
 import { api } from "../api";
 import type { InputEvent } from "../input";
+import type { PreviewPlayer } from "../select/preview";
 import { mics } from "../mics/manager";
 import type { SoundName } from "../theme/sfx";
 import { refuse } from "../theme/ui-sounds";
@@ -36,6 +37,17 @@ function guestQr(cls: string): HTMLElement {
 function guestUrl(): string {
   return mics().phones.phoneUrl || "…";
 }
+
+/** What the queue list needs of song select to play previews. */
+export interface QueuePreview {
+  readonly preview: PreviewPlayer;
+  /** Previews the song selected in song select again. */
+  resumePreview(): void;
+  toggleMute(): void;
+}
+
+/** Keys held on a list: a song is only looked up once the selection rests this long. */
+const PREVIEW_MS = 200;
 
 /** Who added a guest's entry; nothing for songs added here (by the host). */
 function addedBy(e: QueueEntry): string {
@@ -86,13 +98,14 @@ export class QueueIndicator {
     this.last = v;
     const next = v.entries[0];
     const n = v.entries.length;
+    const wishes = v.requests.length;
     this.el.classList.toggle("empty", !next);
     this.el.replaceChildren(
       h(
         "div",
         "queue-card-head",
         h("span", "queue-kicker", "Queue"),
-        h("span", "queue-count", n ? `${n} ${n === 1 ? "song" : "songs"}` : "empty"),
+        h("span", "queue-count", [n ? `${n} ${n === 1 ? "song" : "songs"}` : "empty", wishes ? `${wishes} requested` : ""].filter(Boolean).join(" · ")),
         h("span", "queue-keys", h("kbd", {}, KEYS.add), " Add  ", h("kbd", {}, KEYS.open), " List"),
       ),
       next
@@ -121,7 +134,10 @@ export class QueueIndicator {
   }
 }
 
-/** Overlay listing the whole queue; the host can reorder, remove, clear or sing an entry. */
+/**
+ * Overlay listing the whole queue; the host can reorder, remove, clear or sing an entry. The
+ * selected song plays its preview. Below are the songs guests miss in the library.
+ */
 export class QueueManager {
   /** A click on the backdrop (the element itself) closes it. */
   readonly el = h("div", { class: "queue-manager", "data-sfx-self": "back" });
@@ -131,10 +147,14 @@ export class QueueManager {
   private url = h("p", "queue-guests-url");
   open = false;
   private unsub: (() => void) | null = null;
+  /** The song that is (or is about to be) previewed. */
+  private heard: string | null = null;
+  private previewTimer = 0;
 
   constructor(
     private readonly client: QueueClient,
     private readonly onSing: (e: QueueEntry) => void,
+    private readonly songs: QueuePreview,
   ) {
     this.el.hidden = true;
     this.el.append(
@@ -165,6 +185,8 @@ export class QueueManager {
           " Sing now  ",
           h("kbd", {}, "Backspace"),
           " Remove  ",
+          h("kbd", {}, "Ctrl M"),
+          " Preview on/off  ",
           h("kbd", {}, "Esc"),
           " Close",
         ),
@@ -181,7 +203,11 @@ export class QueueManager {
     this.el.hidden = false;
     this.index = 0;
     this.clearArmed = false;
+    this.heard = null;
+    this.songs.preview.focus(null);
     this.unsub = this.client.subscribe(() => this.render());
+    // Songs that were added to the library since they were asked for.
+    if (this.requests.length) void this.client.checkRequests().catch(() => {});
   }
 
   close(): void {
@@ -189,21 +215,47 @@ export class QueueManager {
     this.el.hidden = true;
     this.unsub?.();
     this.unsub = null;
+    window.clearTimeout(this.previewTimer);
+    this.songs.resumePreview();
   }
 
-  /** Rows: the entries, then "Clear queue" (if any). */
-  private rows(): number {
+  private get requests(): SongRequest[] {
+    return this.client.view?.requests ?? [];
+  }
+
+  /** Rows before the requests: the entries, then "Clear queue" (if any). */
+  private queueRows(): number {
     const n = this.client.entries.length;
     return n ? n + 1 : 0;
+  }
+
+  private rows(): number {
+    return this.queueRows() + this.requests.length;
+  }
+
+  /** Plays the preview of the selected song (nothing on the other rows). */
+  private hear(): void {
+    const id = this.client.entries[this.index]?.song.id ?? null;
+    if (id === this.heard) return;
+    this.heard = id;
+    window.clearTimeout(this.previewTimer);
+    const { preview } = this.songs;
+    preview.focus(null);
+    if (!id || preview.muted) return;
+    this.previewTimer = window.setTimeout(() => {
+      api
+        .song(id)
+        .then((song) => {
+          if (this.open && this.heard === id) preview.focus(song);
+        })
+        .catch(() => {}); // not in the library any more: silence
+    }, PREVIEW_MS);
   }
 
   private render(): void {
     const entries = this.client.entries;
     this.index = Math.max(0, Math.min(this.index, this.rows() - 1));
-    if (!entries.length) {
-      this.list.replaceChildren(h("li", "queue-row none", `The queue is empty. ${KEYS.add} in song select adds the focused song; guests add songs from their phones.`));
-      return;
-    }
+    this.hear();
     const rows = entries.map((e, i) =>
       h(
         "li",
@@ -216,7 +268,7 @@ export class QueueManager {
           h("p", "queue-row-title", shownTitle(e.song)),
           h("p", "queue-row-meta", artistOf(e.song), tagChips(e.song, "queue-tags")),
         ),
-        h("span", "queue-row-by", e.by_host ? "" : e.added_by),
+        h("span", "queue-row-by", [e.votes ? `▲ ${e.votes}` : "", e.by_host ? "" : e.added_by].filter(Boolean).join("  ")),
       ),
     );
     rows.forEach((r, i) =>
@@ -235,7 +287,27 @@ export class QueueManager {
       this.index = entries.length;
       this.confirm();
     });
-    this.list.replaceChildren(...rows, clear);
+    const wishes = this.requests.map((r, i) => {
+      const at = this.queueRows() + i;
+      const row = h(
+        "li",
+        { class: this.index === at ? "queue-row wish focused" : "queue-row wish", "data-sfx": "focus" },
+        h("span", "queue-pos", r.count > 1 ? `${r.count}×` : ""),
+        h("div", "queue-row-text", h("p", "queue-row-title", r.title), r.artist ? h("p", "queue-row-meta", r.artist) : null),
+        h("span", "queue-row-by", r.added_by),
+      );
+      row.addEventListener("click", () => {
+        this.index = at;
+        this.render();
+      });
+      return row;
+    });
+    this.list.replaceChildren(
+      ...(entries.length
+        ? [...rows, clear]
+        : [h("li", "queue-row none", `The queue is empty. ${KEYS.add} in song select adds the focused song; guests add songs from their phones.`)]),
+      ...(wishes.length ? [h("li", "queue-wishes", "Requested songs", h("span", {}, "not in the library · Backspace ticks one off")), ...wishes] : []),
+    );
     this.list.querySelector(".focused")?.scrollIntoView({ block: "nearest" });
   }
 
@@ -244,7 +316,7 @@ export class QueueManager {
     if (this.index < entries.length) {
       this.close();
       this.onSing(entries[this.index]);
-    } else if (entries.length) {
+    } else if (entries.length && this.index === entries.length) {
       if (!this.clearArmed) {
         this.clearArmed = true;
         this.render();
@@ -252,7 +324,7 @@ export class QueueManager {
         this.clearArmed = false;
         void this.client.clear();
       }
-    } else refuse(); // the queue is empty
+    } else refuse(); // the queue is empty, or a request: nothing to sing
   }
 
   /** The interface sound for the input just handled (theme/ui-sounds.ts); undefined: the usual one. */
@@ -285,9 +357,17 @@ export class QueueManager {
         this.index = Math.max(0, this.rows() - 1);
         break;
       case "backspace":
-        if (focused) void this.client.remove(focused.id);
-        else refuse(); // the Clear row or an empty queue: nothing to remove
-        this.sound = focused ? "back" : null;
+        {
+          const wish = this.requests[this.index - this.queueRows()];
+          if (focused) void this.client.remove(focused.id);
+          else if (wish) void this.client.requestDone(wish.id).catch(() => {});
+          else refuse(); // the Clear row or an empty queue: nothing to remove
+          this.sound = focused || wish ? "back" : null;
+        }
+        break;
+      case "mute":
+        this.songs.toggleMute();
+        this.heard = null; // the selected song plays again
         break;
       case "confirm":
         this.confirm();

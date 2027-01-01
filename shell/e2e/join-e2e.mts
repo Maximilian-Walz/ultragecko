@@ -12,7 +12,7 @@
  * everyone is in, 15 s / 5 s after auto-advance, cancelled for good by another key); the
  * lanes are the singers in joining order; joining the next song on the results; a queued song
  * leaves the queue when it starts, not when the overlay opens; Esc keeps it. Phones: the card
- * on every tab, joining turns the microphone on (and asks for a name), at most four, leaving,
+ * on every tab, joining turns the microphone on (and asks for a name), at most nine, leaving,
  * "You sing as the orange gecko" (the one the name gets), changing the gecko, a phone the host switched off; a phone that drops out keeps
  * its place. Who always sings is in from the start; when nobody
  * else could join, nobody is asked. The switch on the phone and the one in the game are the
@@ -105,6 +105,7 @@ async function byHand(game: Page, songs: string[]): Promise<void> {
 
 async function fromTheQueue(game: Page, songs: string[]): Promise<void> {
   console.log("\n# The next song in the queue");
+  await game.evaluate("window.ugSettings.update({ queueCountdownS: 10 })");
   await game.evaluate(`(async () => { await window.ugQueue.add(${JSON.stringify(songs[1])}); await window.ugQueue.add(${JSON.stringify(songs[2])}); })()`);
   await game.evaluate(`window.ugApp.sing(${JSON.stringify(songs[0])}, { singers: [{ slot: 0, key: null, name: 'X', difficulty: 'easy' }], toMs: 1500 })`);
   await waitOrFail(game, "document.querySelectorAll('.queue-handoff .join-place').length === 3 && !!window.ugQueue.view.lineup", "the places on the results card", 30_000);
@@ -112,7 +113,7 @@ async function fromTheQueue(game: Page, songs: string[]): Promise<void> {
   await places(game, "Player 1,Free,Free", "a number key joins on the results");
   check((await game.evaluate("!!document.querySelector('.queue-handoff.counting')")) as boolean, "joining does not cancel the results' countdown");
   await shot(game, "4-results");
-  await waitOrFail(game, PANEL, "the overlay after the results", 15_000);
+  await waitOrFail(game, PANEL, "the overlay after the results", 20_000);
   await places(game, "Player 1,Free,Free", "who joined on the results is in");
   check(!!(await waitFor(game, "/Starting in 1[2-5] s/.test(document.querySelector('.join-status').textContent)", 2000)), "15 s to join", await status(game));
   check((await queued(game)) === 2, "the song is still in the queue", await queued(game));
@@ -176,7 +177,7 @@ async function openPhone(browser: Browser, url: string, name: string | null): Pr
 
 async function phones(game: Page, browser: Browser, url: string, songs: string[]): Promise<void> {
   console.log("\n# Phones");
-  // One local player, so four places are not enough for everyone.
+  // One local player; more are made up where the nine places must fill.
   await game.evaluate("window.ugMics().players().slice(1).forEach((p) => window.ugSettings.setPlayer(p.key, p.key, false))");
   const [anna, ben, cleo, dan] = await Promise.all([openPhone(browser, url, "Anna"), openPhone(browser, url, null), openPhone(browser, url, "Cleo"), openPhone(browser, url, "Dan")]);
   await anna.click("#start");
@@ -198,11 +199,25 @@ async function phones(game: Page, browser: Browser, url: string, songs: string[]
   await game.keyboard.press("1");
   check(!!(await waitFor(game, "/Starting in [45] s/.test(document.querySelector('.join-status').textContent)", 3000)), "phones that only browse do not count: everyone is in", await status(game));
   await game.keyboard.press("ArrowDown"); // stops the countdown
+  // Five more players, who stay while the game sends its list of players again.
+  await game.evaluate(`(async () => {
+    const q = window.ugQueue, send = (window.__send = q.lineupPlayers.bind(q));
+    const more = [1, 2, 3, 4, 5].map((i) => ({ mic_key: 'made-up:' + i, name: 'M' + i, connected: true }));
+    q.lineupPlayers = (players) => send([...players, ...more]);
+    await q.lineupPlayers(window.ugMics().players().map((p) => ({ mic_key: p.key, name: p.name, connected: p.connected })));
+    for (const m of more) await q.join(q.view.lineup.id, m.mic_key, true);
+  })()`);
   await cleo.click(JOIN);
-  check(!!(await cardShows(cleo, /you are the orange gecko/)), "Cleo takes the last place", await card(cleo));
+  check(!!(await cardShows(cleo, /you are the orange gecko/)), "Cleo takes the last of nine places", await card(cleo));
   check(!!(await cardShows(dan, /All places taken/)) && (await dan.locator(JOIN).count()) === 0, "Dan sees that all places are taken", await card(dan));
   await cleo.click(JOIN);
   check(!!(await cardShows(dan, /Sing this song/)), "Cleo leaves: a place is free again", await card(dan));
+  await game.evaluate(`(async () => {
+    const q = window.ugQueue;
+    for (let i = 1; i <= 5; i++) await q.join(q.view.lineup.id, 'made-up:' + i, false);
+    delete q.lineupPlayers;
+    await window.__send(window.ugMics().players().map((p) => ({ mic_key: p.key, name: p.name, connected: p.connected })));
+  })()`);
 
   // A phone that drops out keeps its place and comes back to it.
   await ben.evaluate("window.__down = true; window.ugMic.drop()");

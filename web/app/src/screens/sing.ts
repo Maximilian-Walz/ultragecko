@@ -63,6 +63,8 @@ export interface PlayerResult {
   name: string;
   color: string;
   difficulty: Difficulty;
+  /** The limit in cents that counted instead; null: the level. */
+  cents: number | null;
   /** 1-based voice number for duets, else null. */
   voice: number | null;
   voiceName: string | null;
@@ -282,7 +284,11 @@ export class SingScreen implements Screen {
       if (!song.playable || !song.media.audio?.url) throw new Error("This song cannot be played.");
       const timeline = buildTimeline(song.chart);
       this.timeline = timeline;
-      const lanes = singers.then((s) => this.setSingers(s, timeline));
+      let partsChosen = false;
+      const lanes = singers.then((s) => {
+        partsChosen = s.every((p) => p.part != null);
+        return this.setSingers(s, timeline);
+      });
       const gameSong = loadGameSong(song.txt_url, this.abort.signal);
       gameSong.then(() => (lt.chartMs = performance.now() - t0)).catch(() => {});
       // Background first so the video can buffer while the audio decodes.
@@ -327,7 +333,7 @@ export class SingScreen implements Screen {
       this.renderer = new SingRenderer(this.canvas, timeline, this.players, this.startMs, this.shownEndMs());
       this.resizeObs.observe(this.canvas);
       this.renderer.resize();
-      if (timeline.tracks.length > 1 && !this.opts.tracks) {
+      if (timeline.tracks.length > 1 && !this.opts.tracks && !partsChosen) {
         this.showCard(null);
         await this.chooseParts();
       }
@@ -482,6 +488,7 @@ export class SingScreen implements Screen {
       try {
         return new PlayerScoring(song, track.voice, track, {
           difficulty: p.difficulty,
+          cents: p.cents,
           latencyMs: settings.mic(p.micKey).offsetMs,
           phone: !p.micKey.startsWith("local:"),
         });
@@ -513,7 +520,10 @@ export class SingScreen implements Screen {
 
   // --- duet parts ------------------------------------------------------------------------
 
-  /** Duets: who sings which voice. Defaults alternate; ←/→ changes, Enter starts. */
+  /**
+   * Duets: who sings which voice, unless everybody chose on their phone. What they chose is
+   * filled in, the others fill up the voices; ←/→ changes, Enter starts.
+   */
   private chooseParts(): Promise<void> {
     this.state = "parts";
     this.partsIndex = 0;
@@ -830,6 +840,7 @@ export class SingScreen implements Screen {
         name: p.name,
         color: p.color,
         difficulty: p.difficulty,
+        cents: p.cents,
         voice: duet && track ? track.voice : null,
         voiceName: duet ? (track?.name ?? null) : null,
         summary: sc ? sc.finish() : null,

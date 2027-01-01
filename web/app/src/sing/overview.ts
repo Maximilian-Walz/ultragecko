@@ -141,7 +141,7 @@ export class SongOverview {
   }
 
   private laneH(u: number, n: number): number {
-    return n <= 1 ? 12 * u : n === 2 ? 8 * u : 6 * u;
+    return n <= 1 ? 12 * u : n === 2 ? 8 * u : n <= 4 ? 6 * u : 4 * u;
   }
 
   private rowH(u: number, row: Row): number {

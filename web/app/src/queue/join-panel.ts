@@ -45,8 +45,7 @@ export class JoinPanel implements SingerPrompt {
 
   private update(): void {
     if (this.disposed) return;
-    const singers = this.session.singers();
-    this.countdown.update(singers.map((s) => s.key!), !!this.session.lineup?.full);
+    this.countdown.update(this.session.ready(), !!this.session.lineup?.full);
     this.render();
   }
 
@@ -105,14 +104,15 @@ export class JoinPanel implements SingerPrompt {
 
   private row(p: JoinPlayer, free: boolean): HTMLElement {
     const joined = p.place !== null;
-    const state = joined ? `The ${geckoName(p.gecko)}` : !p.connected ? "Not connected" : free ? "Join" : "All places taken";
+    const voice = p.part === null ? undefined : this.session.lineup?.voices[p.part];
+    const state = p.waiting ? "Queued this song · ready?" : joined ? [`The ${geckoName(p.gecko)}`, voice].filter(Boolean).join(" · ") : !p.connected ? "Not connected" : free ? "Join" : "All places taken";
     return h(
       "li",
       {
-        class: `menu-item join-row${p.key === this.focusKey ? " focused" : ""}${joined ? " in" : ""}${p.connected ? "" : " offline"}`,
+        class: `menu-item join-row${p.key === this.focusKey ? " focused" : ""}${joined ? " in" : ""}${p.waiting ? " waiting" : ""}${p.connected ? "" : " offline"}`,
         style: joined ? `--player:${geckoColor(p.gecko)}` : undefined,
         "data-key": p.key,
-        "data-sfx": joined ? "back" : "confirm",
+        "data-sfx": joined && !p.waiting ? "back" : "confirm",
       },
       p.number <= 9 ? h("kbd", {}, String(p.number)) : h("span"),
       h("span", "join-name", p.name),

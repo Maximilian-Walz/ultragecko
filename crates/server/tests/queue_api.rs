@@ -219,7 +219,7 @@ async fn guests_queue_songs_with_ownership_and_caps() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(v["entries"], json!([]));
     assert_eq!(v["config"]["max_per_guest"], queue::DEFAULT_MAX_PER_GUEST);
-    assert_eq!(v["you"], json!({"queued": 0, "max": 3}));
+    assert_eq!(v["you"], json!({"queued": 0, "max": 3, "votes_left": 3}));
 
     // Anna adds two, Ben one, Anna a third; order is arrival order.
     for (dev, name, song) in [
@@ -403,7 +403,7 @@ async fn guests_queue_songs_with_ownership_and_caps() {
         .await;
     assert_eq!(s, StatusCode::CREATED);
     let (s, _) = call("PUT", "/api/v1/queue/config")
-        .json(json!({"enabled": true, "auto_advance": true, "max_per_guest": 0}))
+        .json(json!({"enabled": true, "auto_advance": true, "max_per_guest": 21}))
         .send(&host)
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
@@ -579,10 +579,10 @@ async fn seats_tell_phones_their_player() {
 
     for bad in [
         json!({"seats": [{"player": 0, "mic_key": "phone:x"}]}),
-        json!({"seats": [{"player": 9, "mic_key": "phone:x"}]}),
+        json!({"seats": [{"player": 10, "mic_key": "phone:x"}]}),
         json!({"seats": [{"player": 300, "mic_key": "phone:x"}]}),
         json!({"seats": [{"player": 1, "mic_key": "x".repeat(200)}]}),
-        json!({"seats": vec![json!({"player": 1, "mic_key": "k"}); 9]}),
+        json!({"seats": vec![json!({"player": 1, "mic_key": "k"}); 10]}),
         json!({"seats": [{"player": 1}]}),
     ] {
         let (s, _) = call("PUT", "/api/v1/queue/seats")
@@ -604,12 +604,13 @@ fn lineup_player(key: &str, name: &str, connected: bool) -> Value {
     json!({"mic_key": key, "name": name, "connected": connected})
 }
 
-/// Names of the four places ("-": free).
+/// Names of the first four places ("-": free).
 fn places(view: &Value) -> Vec<String> {
     view["lineup"]["places"]
         .as_array()
         .unwrap()
         .iter()
+        .take(4)
         .map(|p| p["name"].as_str().unwrap_or("-").to_string())
         .collect()
 }
@@ -764,9 +765,9 @@ async fn lineup_of_a_queued_song_is_kept_until_another_song_opens() {
     assert!(v.get("lineup").is_none(), "{v}");
 }
 
-/// Twelve players tap "Join" at the same moment: exactly four get in.
+/// Twelve players tap "Join" at the same moment: exactly nine get in.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn lineup_never_takes_more_than_four() {
+async fn lineup_never_takes_more_than_nine() {
     let f = fixture();
     let (_, host, guest) = f.apps(RELAXED);
     let devices: Vec<String> = (0..12).map(|i| format!("{i:024}")).collect();
@@ -795,12 +796,13 @@ async fn lineup_never_takes_more_than_four() {
             assert_eq!(v["error"]["code"], "lineup_full", "{v}");
         }
     }
-    assert_eq!(joined, 4);
+    assert_eq!(joined, 9);
     let (_, v) = call("GET", "/api/v1/queue").send(&host).await;
-    let mut names = places(&v);
-    names.sort();
-    names.dedup();
-    assert!(names.len() == 4 && !names.contains(&"-".to_string()), "{v}");
+    let places = v["lineup"]["places"].as_array().unwrap();
+    let mut keys: Vec<_> = places.iter().map(|p| p["mic_key"].as_str()).collect();
+    keys.sort();
+    keys.dedup();
+    assert!(keys.len() == 9 && !keys.contains(&None), "{v}");
 }
 
 #[tokio::test]

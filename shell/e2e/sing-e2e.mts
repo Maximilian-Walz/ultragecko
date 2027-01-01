@@ -911,6 +911,8 @@ async function main(): Promise<void> {
         // Song overview: finished lines take each player's grade (stripes in lane order).
         during: async (page) => {
           await page.evaluate("window.__e2e.watchDisplay()");
+          // Off here: the dot sits on the tube when the note counts. The phone run has it on.
+          await page.evaluate("window.ugSettings.update({ smoothPitchDot: false })");
           await page.evaluate("window.__e2e.watchDots()");
           await page.evaluate("window.__e2e.watchPoses()");
           await sleep(25_000);
@@ -1497,9 +1499,10 @@ interface DotStat {
 /**
  * Logs and checks the pitch dots of a run. `onTube[i]`: true when player i's singing is
  * accepted by the scorer (the dot must sit on the tube), false when it is not (off the tube),
+ * `smooth`: with "Smooth pitch dot" the dot is at the exact pitch, whatever the difficulty accepts.
  * null: not checked (e.g. singing late: the dot shows the previous note's pitch).
  */
-function reportDots(label: string, stats: DotStat[] | null, onTube: (boolean | null)[], minShown = 0.9): void {
+function reportDots(label: string, stats: DotStat[] | null, onTube: (boolean | null)[], minShown = 0.9, smooth = false): void {
   const st = stats ?? [];
   check(st.length === onTube.length, `${label}: every scored player has a pitch dot`, st.map((d) => d.name));
   for (const [i, d] of st.entries()) {
@@ -1508,7 +1511,7 @@ function reportDots(label: string, stats: DotStat[] | null, onTube: (boolean | n
     check(d.maxR > 0 && d.maxR <= d.laneH * 0.03, `${label} ${d.name}: the pitch dot is small (core radius ≤ 3 % of the lane height)`, { r: d.maxR, laneH: d.laneH });
     check(d.inNote > 50 && (d.shownShare ?? 0) >= minShown && (d.refShare ?? 0) >= 0.99, `${label} ${d.name}: the pitch dot shows while a note is sung, folded to that note`, d);
     if (onTube[i] === true) check((d.onTubeShare ?? 0) >= 0.9, `${label} ${d.name}: singing the scorer accepts puts the dot on the tube`, d);
-    if (onTube[i] === false) check((d.onTubeShare ?? 1) <= 0.1, `${label} ${d.name}: singing the scorer rejects keeps the dot off the tube`, d);
+    if (onTube[i] === false) check((d.onTubeShare ?? 1) <= 0.1, `${label} ${d.name}: ${smooth ? "smooth: a semitone off shows beside the tube" : "singing the scorer rejects keeps the dot off the tube"}`, d);
   }
 }
 
@@ -1702,10 +1705,11 @@ async function phoneTests(
       ex: short,
       label: "phone B (semitone too high)",
       during: async (p) => {
+        await p.evaluate("window.ugSettings.update({ smoothPitchDot: true })");
         await p.evaluate("window.__e2e.watchDots()");
         await sleep(20_000);
-        // Phone frames come in ~50 ms batches: shown a little less often, the same placement.
-        reportDots("phone B (3 players)", (await p.evaluate("window.__e2e.dotStats()")) as DotStat[], [false, true, true], 0.85);
+        // Phone frames come in ~20 ms batches: shown a little less often, the same placement.
+        reportDots("phone B (3 players)", (await p.evaluate("window.__e2e.dotStats()")) as DotStat[], [false, false, false], 0.85, true);
       },
     });
     if (pb) {

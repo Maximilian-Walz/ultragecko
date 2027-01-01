@@ -199,23 +199,26 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   mic is a player: its line is lit in its gecko's colour. Inputs of this computer are inactive until switched
   on, phones active as soon as they connect; a phone has the same switch on its page
   (`docs/queue-api.md`, seats). *Always sings*: in every song without being asked, always in
-  the same place (the first nobody else has, four at most); the others join the places left.
+  the same place (the first nobody else has, nine at most); the others join the places left.
   Switching a mic off gives its place back.
   The difficulty's help states its meaning from
   `Difficulty::tolerance` (the sung pitch is rounded to the nearest semitone first): Easy
   "Up to 2 semitones off still counts" (±2), Medium "Up to 1 semitone off still counts"
-  (±1), Hard "Only the right note counts"; higher or lower, the octave never matters. Per
+  (±1), Hard "Only the right note counts"; higher or lower, the octave never matters. With
+  *Precise difficulty* (Settings, off by default) the field is a limit in cents instead
+  (±25–250 in steps of 25, `mics[].cents`, at first the one the level comes to: 250, 150, 50);
+  the exact pitch is compared with it, without rounding, by scorer, bars and dot alike. Per
   device: a *Channel* value for stereo inputs (Left / Right / Both; Both = two mics, e.g. a
   karaoke receiver; stored per device name in `settings.micChannels`; switching to
-  Left/Right moves the device's player to the chosen channel) and *Latency* (applies to
-  every channel of the device). Order: players' devices, likely microphones (name pattern),
+  Left/Right moves the device's player to the chosen channel) and, per mic, *Latency* (←/→ 25 ms, with Shift 5 ms; a phone also shows its
+  connection, `LinkMeter`). Order: players' devices, likely microphones (name pattern),
   the rest; "Monitor of …" loopbacks and "Default" / "Communications" aliases wait behind a
   "Show all inputs (n more)" row unless one is a player (expanding opens them too). The list
   scrolls in its own box with a Glowtank scrollbar (`ui/glass-scroll.ts`: no native bar; a
   slim unlit glass track with a small glowing violet thumb, draggable, the track pages on
   click; the list fades at an edge where more is hidden) and keeps the whole focused row in
   view (the first and last rows scroll fully to the edge); the help text and the phone QR
-  sit in the right column, so nothing covers the list. Keyboard: ↑/↓ go line by line
+  sit in the right column, so nothing covers the list. Keyboard: each mic is one line; ↑/↓ go line by line
   (keeping the field), no wrapping; Tab / Shift+Tab go field by field, wrapping; ←/→ only
   change the focused value (‹ › shown; nothing on a name or Calibrate); typing edits a
   focused name; on a switch ← is off, → on, Enter, Space or a click flips it; Enter starts
@@ -226,13 +229,13 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   smoke test walks the screen by keyboard and checks a mocked list of 14 inputs.
 - **Who's singing?** (`queue/join-panel.ts`): an overlay on the sing screen before a song,
   while it loads behind it. It shows as many places as there are
-  active microphones (four at most); who always sings is in from the start. Skipped when
+  active microphones (nine at most); who always sings is in from the start. Skipped when
   nobody else could join, and when no player is connected (the song then plays unscored). Everyone connected can join: on their phone, with their number
   (1–9, in the order the players appeared; it never moves to somebody else), ↑/↓ + Space, or
   a click; the game can also add or take out phones. Geckos go by the order of joining: a
   new singer gets the first free one, the others keep theirs when someone leaves; a phone
   that drops out keeps its place. Enter or the button starts the song once somebody joined.
-  Countdown (`queue/countdown.ts`): *full* means four singers, or every connected player
+  Countdown (`queue/countdown.ts`): *full* means nine singers, or every connected player
   joined.
 
   | | after auto-advance | song picked by hand |
@@ -248,7 +251,7 @@ A gamepad source only needs to call `dispatch()` with the same actions.
   takes joins (number keys and clicks, which do not cancel its countdown, and phones); the
   overlay still opens, with those who joined. Nobody can join a song that has started.
 - **Sing** (`screens/sing.ts`), see below. Duets ask who sings which voice (←/→,
-  Enter). Space pauses in place (a small "Paused" chip; Space resumes, Esc opens the
+  Enter), starting from what singers chose on their phones, and only if somebody has not chosen. Space pauses in place (a small "Paused" chip; Space resumes, Esc opens the
   menu). Pause menu: Esc/F10; Resume, Restart, Finish song (results with the scores as
   they stand; highscores are saved), Quit; the menu is the same glass card as results and
   settings (neon "Paused" heading, glass rows, the usual cyan focus, key hints). Title
@@ -496,16 +499,17 @@ for the results screen. Everything else lives in `queue/`:
 
 - `client.ts`: `/api/v1/queue` client with the live view over Server-Sent Events.
 - `indicator.ts`: the song select card (count, next song, who added it, nothing for songs
-  added here; it sets
+  added here, open song requests; it sets
   `--queue-card-h` and the `has-queue` class on the select screen so the details column
-  stays clear of it) and the queue manager overlay. An input layer on song select
+  stays clear of it) and the queue manager overlay. The manager plays the preview of the
+  focused song (Ctrl+M: on/off) and lists the songs guests asked for (Backspace ticks one off). An input layer on song select
   (`addInputLayer`, `screens/screen.ts`: layers see a screen's input first and are told
   when it unmounts) lets the queue keys (input actions `queueAdd`/`queueNext`/`queueOpen`
   = Ctrl+A/N/L) and the open overlay see input first; the results hand-off uses one too.
   The client sends the host's commands one at a time, in order (a quit right after a
   start can never overtake it and leave a stale "now playing" on the phones).
-- `handoff.ts`: "Next in the queue" on the results screen, with a 10 s countdown (if
-  auto-advance is on) that any key cancels; Ctrl+N starts it.
+- `handoff.ts`: "Next in the queue" on the results screen, with a countdown (if
+  auto-advance is on; *Time between songs*, 25 s by default, from when the scores are shown) that any key cancels; Ctrl+N starts it.
 - `index.ts`: wiring; pushes the queue settings to the server, reports the sing screen's
   lanes (name, colour, score, mic key) once a second for the phones, and on start puts a
   song left "playing" by a reload back in front of the queue.
@@ -520,7 +524,7 @@ for the results screen. Everything else lives in `queue/`:
 Not localStorage: the UI origin includes the server's port, which the shell picks freely,
 so browser storage would be lost between runs; the server is also where future mic
 configuration lives (`mics`: per mic whether it is a player ("Active"), its place if it always
-sings (`place`), name, gecko, difficulty, offset and calibration result). Settings of version 1, with four player
+sings (`place`), name, gecko, difficulty, limit in cents, offset and calibration result). Settings of version 1, with four player
 `slots`, are migrated on load. The UI owns the schema (sanitised, defaults filled in, unknown
 keys kept except those of retired settings, `RETIRED_KEYS`, which are dropped on load) and saves
 debounced (400 ms), one PUT at a time with the latest state (the last change wins). Nothing
@@ -675,8 +679,8 @@ See `docs/mic-timing.md` for clocks, latency and calibration.
   `provisional`, `score` and line-rating popups; `micIndicator` gives the lane's live
   input state.
 - `sing/sung-display.ts`: what the lanes draw of the singing, built from the newest pitch
-  frames, not from the scorer's segments (those are per beat and decided 250 ms + slack
-  later, and the provisional ones are re-evaluated every frame, so the fill trailed the
+  frames, not from the scorer's segments (those are per beat and decided 60 ms after the next frames
+  arrive, and the provisional ones are re-evaluated every frame, so the fill trailed the
   cursor by the frame delivery delay, ~180–210 ms p50/p95 for local mics in the e2e
   setup, ~25–80 ms for phones, and jumped between rows). One bar per run of voiced frames
   on a note; the open bar is drawn up to the cursor while the voice is fresh (the delivery
@@ -707,8 +711,10 @@ See `docs/mic-timing.md` for clocks, latency and calibration.
   lighting bottom-up in the player's colour, every lit one glowing, the top one most (round and
   vertical, so it never reads as a note). The gutter also shows name, score and the mic
   state (no mic / silent / disconnected). Layout: 1–3 players are full-width rows; four
-  are a 2×2 grid (P1 P2 / P3 P4; in a duet the two players of a voice share a row), so
-  each lane is twice as tall and its line is drawn across half the width.
+  to nine stand in two columns (P1 P2 / P3 P4 / …; in a duet the players of a voice come
+  together), each line drawn across half the width. A tube is exactly as long as its note and
+  at most 2.8 % of the notes' width thick; the fill is a smaller tube inside it. `pnpm
+  party-e2e` plays nine singers on ten simulated phones (`--looks`: pictures of every layout).
 - The shell grants microphone access (`media`, audio only) to the game's own origin and
   nothing else (`shell/src/main.ts`).
 
@@ -728,6 +734,9 @@ their starting tone during an intro or a break and see their voice go up and dow
   (≈ 7 px at 1080p with one player, ≈ 6 px in the 2×2 grid; 4 px minimum), a dark rim and a
   white centre; the glow sprite (2.8 core radii, made once per layout) follows the Effects
   setting (full / softer / none). The white playhead line stays visible above and below it.
+- **Smooth pitch dot** (setting, default On): the dot is at the exact pitch (`trueLanePitch`);
+  only its octave follows the reference note, as in scoring. So on Easy and Medium it can be
+  beside a tube whose note counts. Off: the mapping under "Folding and the tube" (`dotLanePitch`).
 - **Reference note** (what the dot is folded to): the pitched note (normal or golden) under
   the playhead, else the player's next pitched note: during intros, breaks and between lines
   it is placed against the first note to come, so you can pre-tune to it; a note of the next
@@ -751,7 +760,7 @@ their starting tone during an intro or a break and see their voice go up and dow
   without voice starts where it is (no glide from the last one). Shown after the first
   voiced frame (30 ms fade in); hidden after 4 unvoiced frames in a row (≈ 40 ms of silence)
   or when no voiced frame arrived for 80 ms (local) / 200 ms (phones), fading out in 80 ms.
-- **Phones**: frames arrive in ~50 ms batches; the filter turns each batch's step into a
+- **Phones**: frames arrive in ~20 ms batches; the filter turns each batch's step into a
   glide, the 200 ms hold bridges batches and Wi-Fi jitter, and the dot fades out when they
   stop (disconnects).
 - **Live, not scored, so it can lead the fill**: the dot uses the newest frame as it arrives

@@ -1,9 +1,11 @@
 // Songs tab: search the library (search as you type, infinite scroll, a "Filter" button
 // whose sheet narrows the list to duets, one tag or one person's songs) and a details sheet
-// with "Add to queue".
+// with "Add to queue". The heart keeps favourites on this phone (favorites.ts); a song that
+// is not there can be requested.
 import { artistOf, shownTitle, type GuestSong } from "@ultragecko/pitch/queue.ts";
 import { guestApi, GuestApiError, type SongFilters } from "./api.ts";
 import { artistLine, cover, formatLength, h, tagChips } from "./dom.ts";
+import { isFavorite, searchFavorites, toggleFavorite } from "./favorites.ts";
 import { askName, closeSheet, openSheet, toast } from "./sheet.ts";
 import { store } from "./store.ts";
 
@@ -18,6 +20,10 @@ export class SongsTab {
   private readonly more = document.getElementById("songs-more")!;
   private readonly filterBtn = document.getElementById("filter") as HTMLButtonElement;
   private readonly filterLabel = document.getElementById("filter-label")!;
+  private readonly favBtn = document.getElementById("favorites") as HTMLButtonElement;
+  private readonly request = document.getElementById("songs-request")!;
+  /** Only the favourites. */
+  private onlyFavorites = false;
   private query = "";
   private filters: SongFilters = { duet: null, keyword: null, origin: null };
   private origins: string[] = [];
@@ -50,6 +56,14 @@ export class SongsTab {
       if (this.error) this.loadMore();
     });
     this.filterBtn.addEventListener("click", () => this.openFilters());
+    this.favBtn.append(heart());
+    this.favBtn.addEventListener("click", () => {
+      this.onlyFavorites = !this.onlyFavorites;
+      this.favBtn.setAttribute("aria-pressed", String(this.onlyFavorites));
+      this.favBtn.classList.toggle("active", this.onlyFavorites);
+      this.search(this.input.value, true);
+    });
+    document.getElementById("request-song")!.addEventListener("click", () => void requestSong(this.query.trim()));
     store.subscribe(() => this.refreshMarks());
   }
 
@@ -163,6 +177,16 @@ export class SongsTab {
 
   private loadMore(): void {
     if (this.loading || (this.total >= 0 && this.items.length >= this.total)) return;
+    if (this.onlyFavorites) {
+      const f = this.filters;
+      this.items = searchFavorites(this.query).filter(
+        (s) => (f.duet === null || s.duet === f.duet) && (!f.keyword || s.keywords.includes(f.keyword)) && (!f.origin || s.origins.includes(f.origin)),
+      );
+      this.total = this.items.length;
+      this.list.replaceChildren(...this.items.map((s) => this.row(s)));
+      this.renderMeta();
+      return;
+    }
     this.loading = true;
     this.error = false;
     this.renderMeta();
@@ -193,12 +217,16 @@ export class SongsTab {
   private renderMeta(): void {
     const q = this.query.trim();
     const active = this.activeFilters();
-    const n = `${this.total} ${this.total === 1 ? "song" : "songs"}`;
+    const n = `${this.total} ${this.onlyFavorites ? (this.total === 1 ? "favourite" : "favourites") : this.total === 1 ? "song" : "songs"}`;
+    // Under every finished search, also one that found something else.
+    this.request.hidden = !q || this.onlyFavorites || this.total < 0 || this.items.length < this.total;
     const filtered = active.length ? ` (${active.join(" · ")})` : "";
     this.count.textContent = this.total < 0 ? "" : q ? `${n} for “${q}”${filtered}` : `${n}${filtered}`;
     if (this.error) this.more.textContent = "Couldn't load songs. Tap to retry.";
     else if (this.loading) this.more.textContent = "Loading…";
-    else if (this.total === 0) {
+    else if (this.total === 0 && this.onlyFavorites) {
+      this.more.textContent = q || active.length ? "No favourites match." : "No favourites yet. Tap the heart next to a song.";
+    } else if (this.total === 0) {
       this.more.textContent = q
         ? active.length
           ? "No songs match with these filters."
@@ -217,7 +245,7 @@ export class SongsTab {
       { class: s.playable ? "song" : "song unplayable", "data-id": s.id },
       h(
         "button",
-        { type: "button", class: "song-hit", onclick: () => openSong(s) },
+        { type: "button", class: "song-hit", onclick: () => void (this.onlyFavorites ? openFavorite(s) : openSong(s)) },
         cover(s, guestApi.coverUrl(s, 64), "cover thumb"),
         h(
           "span",
@@ -227,6 +255,7 @@ export class SongsTab {
         ),
         marks,
       ),
+      heartButton(s, "song-fav"),
     );
     this.fillMarks(s, marks);
     return li;
@@ -252,6 +281,85 @@ export class SongsTab {
       if (s && marks) this.fillMarks(s, marks);
     }
   }
+}
+
+function heart(): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "heart");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "M12 20.5 4.3 12.8a5 5 0 0 1 7.1-7.1l.6.6.6-.6a5 5 0 0 1 7.1 7.1z");
+  svg.append(path);
+  return svg;
+}
+
+/** Marks a song as a favourite; every heart of the song on the page follows. */
+function heartButton(s: GuestSong, cls: string): HTMLButtonElement {
+  const show = (b: Element) => {
+    const on = isFavorite(s.id);
+    b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("aria-label", on ? "Remove from favourites" : "Add to favourites");
+  };
+  const b = h("button", { type: "button", class: `fav ${cls}`, "data-fav": s.id });
+  b.append(heart());
+  show(b);
+  b.addEventListener("click", () => {
+    toggleFavorite(s);
+    document.querySelectorAll(`[data-fav="${CSS.escape(s.id)}"]`).forEach(show);
+  });
+  return b;
+}
+
+/** A favourite as it was when it was marked: the library may have changed since. */
+async function openFavorite(s: GuestSong): Promise<void> {
+  try {
+    openSong(await guestApi.song(s.id));
+  } catch (e) {
+    if (e instanceof GuestApiError && e.status === 404) toast("This song isn't in the library right now.", "error");
+    else openSong(s);
+  }
+}
+
+/** Asks for a song the library does not have (`typed`: what was searched for). */
+async function requestSong(typed: string): Promise<void> {
+  const name = await askName(false, "Your name is shown next to the songs you ask for.");
+  if (!name) return;
+  const title = h("input", { id: "request-title", maxlength: 80, autocomplete: "off", placeholder: "Title" });
+  const artist = h("input", { id: "request-artist", maxlength: 80, autocomplete: "off", placeholder: "Artist (if you know)", enterkeyhint: "send" });
+  title.value = typed.slice(0, 80);
+  const send = h("button", { type: "submit", class: "primary" }, "Request");
+  const form = h(
+    "form",
+    "name-form",
+    h("h2", "sheet-title", "Request a song"),
+    h("p", "sheet-text", "The host sees it in the game and can add it to the library later."),
+    title,
+    artist,
+    send,
+    h("button", { type: "button", class: "secondary", "data-close": "" }, "Cancel"),
+  );
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (!title.value.trim()) {
+      title.focus();
+      return;
+    }
+    send.disabled = true;
+    guestApi
+      .requestSong(title.value, artist.value, name)
+      .then((v) => {
+        store.set(v);
+        closeSheet();
+        toast(`Requested: ${title.value.trim()}`);
+      })
+      .catch((e: unknown) => {
+        send.disabled = false;
+        const msg = e instanceof GuestApiError ? e.message : "No connection to the game. Try again.";
+        toast(msg.charAt(0).toUpperCase() + msg.slice(1), "error");
+      });
+  });
+  openSheet(form);
 }
 
 /** Why the song cannot be added right now, or null. */
@@ -308,7 +416,12 @@ export function openSong(s: GuestSong): void {
     s.origins.length ? h("p", "detail-meta detail-origin", `Library: ${listOf(s.origins)}`) : null,
     status,
     add,
-    h("button", { type: "button", class: "secondary", "data-close": "" }, "Close"),
+    h(
+      "div",
+      "detail-actions",
+      heartButton(s, "detail-fav"),
+      h("button", { type: "button", class: "secondary", "data-close": "" }, "Close"),
+    ),
   );
   // Keep the button state live while the sheet is open (someone else may add it).
   let unsub: (() => void) | null = null;

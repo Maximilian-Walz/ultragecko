@@ -112,6 +112,8 @@ async fn highscores_rank_and_survive_chart_edits() {
         json!({"song_id": "x", "artist": "a", "title": "t", "entries": [entry("p", 10_001)]}),
         json!({"song_id": "x", "artist": "a", "title": "t",
                "entries": [{"player": "p", "score": 1, "difficulty": "insane"}]}),
+        json!({"song_id": "x", "artist": "a", "title": "t",
+               "entries": [{"player": "p", "score": 1, "difficulty": "easy", "cents": 5}]}),
         json!({"song_id": "x"}),
     ] {
         let (status, body) = call(&app, "POST", base, Some(bad.clone())).await;
@@ -130,4 +132,31 @@ async fn highscores_rank_and_survive_chart_edits() {
     )
     .await;
     assert_eq!(body["items"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn cent_limits_are_stored_and_older_files_get_the_column() {
+    let dir = tempfile::tempdir().unwrap();
+    // A file as earlier releases made it: without the column.
+    let db = rusqlite::Connection::open(dir.path().join("highscores.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE highscores (id INTEGER PRIMARY KEY, song_id TEXT NOT NULL, artist TEXT NOT NULL,
+           title TEXT NOT NULL, artist_key TEXT NOT NULL, title_key TEXT NOT NULL, player TEXT NOT NULL,
+           score INTEGER NOT NULL, notes INTEGER NOT NULL, golden INTEGER NOT NULL, line_bonus INTEGER NOT NULL,
+           difficulty TEXT NOT NULL, voice INTEGER, played_at INTEGER NOT NULL);
+         INSERT INTO highscores VALUES (1, 'x', 'A', 'T', 'a', 't', 'Old', 500, 0, 0, 0, 'easy', NULL, 1);
+         PRAGMA user_version = 1;",
+    )
+    .unwrap();
+    drop(db);
+    let app = Router::new().nest("/api/v1/highscores", highscores::router(dir.path()));
+    let mut new = entry("New", 900);
+    new["cents"] = json!(75);
+    let body = json!({"song_id": "x", "artist": "A", "title": "T", "entries": [new]});
+    let (status, _) = call(&app, "POST", "/api/v1/highscores", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, body) = call(&app, "GET", "/api/v1/highscores?song_id=x", None).await;
+    assert_eq!(body["items"][0]["cents"], 75);
+    assert_eq!(body["items"][1]["player"], "Old");
+    assert_eq!(body["items"][1]["cents"], Value::Null);
 }

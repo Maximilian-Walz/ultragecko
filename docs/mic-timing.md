@@ -66,7 +66,7 @@ audible at a known `performance.now()`), so it already includes the output laten
 result is the render time of the music audible at that moment. A phone's own capture
 latency is not reported by its browser; it is part of the calibrated offset.
 
-Phones send ~50 ms batches; frames may arrive out of order or after a reconnect. The
+Phones send ~20 ms batches; frames may arrive out of order or after a reconnect. The
 scorer does not care about arrival order (next section). On a disconnect the phone
 drops frames produced while offline; the lane indicator shows "Phone disconnected"
 and the phone reconnects with the same `device_id`, so it keeps its key, its player
@@ -123,10 +123,10 @@ frame calls
 scorer.advanceTo(engineSongNow − offsetMs − slack)
 ```
 
-with `slack` = 60 ms for local mics (half an analysis window plus a render quantum) and
-250 ms for phones (window, batching, Wi-Fi). A beat is decided once song time has passed
-it by `max_lateness_ms` (250 ms) beyond that, so the bars turn into hit/miss about
-0.3–0.5 s after singing; until then they are drawn as "provisional". Frames older than
+with `slack` = 250 ms for local mics and 440 ms for phones (a stalled Wi-Fi). A beat is
+decided `max_lateness_ms` (60 ms) after that, or as soon as a frame that much newer than the
+beat has arrived. One mic's frames come in order, so while they flow the bars turn into
+hit/miss one delivery delay + 60 ms after singing (phones: usually 100–200 ms); until then they are drawn as "provisional". Frames older than
 the decided horizon are rejected (counted as `too_late`), which is also what makes
 seeking safe:
 

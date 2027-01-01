@@ -396,7 +396,7 @@ interface FakePhone {
 /** Send time (performance.now()) of each batch, by the first frame's t_host_ms (for relay latency). */
 const sentAt = new Map<number, number>();
 
-/** A phone: hello, then 5 pitch frames every 50 ms (100 frames/s), like web/mic. */
+/** A phone: hello, then 2 pitch frames every 20 ms (100 frames/s), like web/mic. */
 function fakePhone(url: string, i: number, onWelcome?: () => void): Promise<FakePhone> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
@@ -412,14 +412,14 @@ function fakePhone(url: string, i: number, onWelcome?: () => void): Promise<Fake
       let k = 0;
       const timer = setInterval(() => {
         const now = performance.now() + offset;
-        const frames = Array.from({ length: 5 }, (_, j) => ({ t_host_ms: now - 40 + j * 10, midi: 60 + (k % 12), level: 0.1 }));
+        const frames = Array.from({ length: 2 }, (_, j) => ({ t_host_ms: now - 10 + j * 10, midi: 60 + (k % 12), level: 0.1 }));
         k++;
         sentAt.set(frames[0].t_host_ms, performance.now());
         if (sentAt.size > 5000) sentAt.delete(sentAt.keys().next().value!);
         ws.send(JSON.stringify({ type: "frames", frames }));
-        ph.sent += 5;
-        if (k % 100 === 0) ws.send(JSON.stringify({ type: "ping", id: k, t0: performance.now() }));
-      }, 50);
+        ph.sent += 2;
+        if (k % 250 === 0) ws.send(JSON.stringify({ type: "ping", id: k, t0: performance.now() }));
+      }, 20);
       ph.stop = () => {
         clearInterval(timer);
         ws.close();
@@ -465,7 +465,7 @@ async function sectionPhones(): Promise<void> {
     ],
   );
   const rows: (string | number)[][] = [];
-  for (const n of [0, 1, 4, 8]) {
+  for (const n of [0, 1, 4, 10]) {
     const host = new WebSocket(`${s.http.replace("http", "ws")}/ws/host`);
     await new Promise((r) => (host.onopen = r));
     const lat: number[] = [];

@@ -13,11 +13,13 @@ import { h } from "../ui/dom";
 import type { QueueClient } from "./client";
 import type { SoundName } from "../theme/sfx";
 import { mics } from "../mics/manager";
+import { settings } from "../settings";
 import { knownSingers } from "../sing/singers";
 import { isJoinKey, JoinSession, placesRow, playerOfKey, type JoinPlayer } from "./join-session";
 import { KEYS } from "./keys";
 
-export const COUNTDOWN_S = 10;
+/** The scores count up first: the countdown starts ticking this long after the results appear. */
+const SCORES_MS = 3000;
 
 export class Handoff {
   /** A click on it cancels the countdown; on "Sing it now" it starts the song. */
@@ -38,7 +40,7 @@ export class Handoff {
     private readonly start: (e: QueueEntry, auto: boolean) => void,
   ) {
     this.counting = autoAdvance;
-    this.remaining = COUNTDOWN_S;
+    this.remaining = settings.value.queueCountdownS;
     // Clicks here must not reach the results screen (a click there continues to song select).
     this.el.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -51,8 +53,9 @@ export class Handoff {
     const unsubs = [client.subscribe(() => this.render()), mics().onChange(() => this.render())];
     this.unsub = () => unsubs.forEach((fn) => fn());
     if (this.counting) {
+      const shown = performance.now();
       this.timer = window.setInterval(() => {
-        if (!this.counting) return;
+        if (!this.counting || performance.now() - shown < SCORES_MS) return;
         this.remaining -= 1;
         if (this.remaining <= 0) this.go(true);
         else this.render();
@@ -127,13 +130,13 @@ export class Handoff {
         h("span", {}, "Join:"),
         session
           .players()
-          .filter((p) => p.place === null && p.connected)
+          .filter((p) => (p.place === null || p.waiting) && p.connected)
           .map((p) =>
             h(
               "button",
               { class: "join-chip", tabindex: -1, "data-key": p.key, "data-sfx": "confirm" },
               p.number <= 9 ? h("kbd", {}, String(p.number)) : null,
-              ` ${p.name}`,
+              ` ${p.name}${p.waiting ? " · ready?" : ""}`,
             ),
           ),
       ),

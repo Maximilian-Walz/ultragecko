@@ -20,6 +20,24 @@ import { api } from "./api";
 
 export type Difficulty = "easy" | "medium" | "hard";
 export const DIFFICULTIES: Difficulty[] = ["easy", "medium", "hard"];
+export const DIFF_LABEL: Record<Difficulty, string> = { easy: "Easy", medium: "Medium", hard: "Hard" };
+
+/** Precise difficulty: how far (cents) a sung note may be from the target, chosen in steps. */
+export const CENTS_STEP = 25;
+export const CENTS_MAX = 250;
+/** The limit in cents that the levels come to (crates/core `Difficulty::tolerance`, plus the half semitone of its rounding). */
+export const LEVEL_CENTS: Record<Difficulty, number> = { easy: 250, medium: 150, hard: 50 };
+
+/** How strictly a player's pitch is judged: a level, or (not null) a limit in cents in its place. */
+export interface Strictness {
+  difficulty: Difficulty;
+  cents: number | null;
+}
+
+/** "Medium", or "±75 cents". */
+export function strictnessLabel(s: { difficulty: Difficulty; cents?: number | null }): string {
+  return s.cents != null ? `±${s.cents} cents` : DIFF_LABEL[s.difficulty];
+}
 
 /** Animated effects (menus, results, sing screen extras); never over the lyric line. */
 export type EffectsLevel = "off" | "subtle" | "full";
@@ -36,8 +54,8 @@ const SOUNDS: SoundLevel[] = ["off", "subtle", "normal"];
 export type MicChannels = "L" | "R" | "both";
 const CHANNELS: MicChannels[] = ["L", "R", "both"];
 
-/** Singers of one song at most (the four places). */
-export const MAX_SINGERS = 4;
+/** Singers of one song at most (the places). */
+export const MAX_SINGERS = 9;
 
 /** Result of the last automatic latency calibration of a mic. */
 export interface CalibrationRecord {
@@ -58,7 +76,7 @@ export interface MicSettings {
   /** "Active": this mic is a player. Phones are unless switched off, inputs once switched on. */
   player: boolean;
   /**
-   * "Always sings": this player sings every song, in this place (0–3), without being asked;
+   * "Always sings": this player sings every song, in this place (0–8), without being asked;
    * null: joins songs. Only players have one, and never the same.
    */
   place: number | null;
@@ -70,6 +88,8 @@ export interface MicSettings {
    */
   gecko: GeckoAvatar | null;
   difficulty: Difficulty;
+  /** The limit used instead while "Precise difficulty" is on; null: the one the level comes to. */
+  cents: number | null;
   /** Last seen name, for display while the mic is absent. */
   label: string;
   /** Latency offset (ms) subtracted from this mic's frame times before scoring. */
@@ -95,6 +115,10 @@ export interface Settings {
   evenVolume: boolean;
   /** A small dot on each lane's playhead at the pitch sung right now (sing/pitch-dot.ts). */
   pitchDot: boolean;
+  /** The dot is drawn at the exact pitch; off: it stays inside a note's tube while the note counts. */
+  smoothPitchDot: boolean;
+  /** Players' pitch is judged by a limit in cents (`MicSettings.cents`) instead of by Easy, Medium or Hard. */
+  preciseDifficulty: boolean;
   mics: Record<string, MicSettings>;
   /** Per stereo input device (by its display name): which channels are mics (mic setup). */
   micChannels: Record<string, MicChannels>;
@@ -102,8 +126,10 @@ export interface Settings {
   queueEnabled: boolean;
   /** After the results screen, start the next queued song after a short countdown. */
   queueAutoAdvance: boolean;
-  /** Songs one guest may have waiting in the queue. */
-  queueMaxPerGuest: number;
+  /** Seconds of that countdown. */
+  queueCountdownS: number;
+  /** Songs one guest may have waiting in the queue; 0: shared out between the phones that are here. */
+  queueSlots: number;
   effects: EffectsLevel;
   uiSounds: SoundLevel;
   /** A small encouraging line under every end title on the results screen. */
@@ -122,11 +148,14 @@ export const defaults: Settings = {
   previewMuted: false,
   evenVolume: true,
   pitchDot: true,
+  smoothPitchDot: true,
+  preciseDifficulty: false,
   mics: {},
   micChannels: {},
   queueEnabled: true,
   queueAutoAdvance: true,
-  queueMaxPerGuest: 3,
+  queueCountdownS: 25,
+  queueSlots: 0,
   effects: "full",
   uiSounds: "subtle",
   rankSublines: true,
@@ -136,7 +165,8 @@ export const defaults: Settings = {
 export const AV_OFFSET_LIMIT_MS = 500;
 export const MIC_OFFSET_LIMIT_MS = 1000;
 export const NAME_MAX = 16;
-export const QUEUE_MAX_PER_GUEST_LIMIT = 20;
+export const QUEUE_SLOTS_LIMIT = 20;
+export const QUEUE_COUNTDOWNS_S = [10, 25, 45];
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const oneOf = <T extends string>(v: unknown, list: T[], d: T): T => (list.includes(v as T) ? (v as T) : d);
@@ -148,7 +178,7 @@ export function isPhoneKey(key: string): boolean {
 }
 
 function defaultMic(key: string, label = key): MicSettings {
-  return { player: isPhoneKey(key), place: null, name: "", gecko: null, difficulty: "medium", label, offsetMs: 0, calibration: null };
+  return { player: isPhoneKey(key), place: null, name: "", gecko: null, difficulty: "medium", cents: null, label, offsetMs: 0, calibration: null };
 }
 
 function sanitizeMics(raw: unknown): Record<string, MicSettings> {
@@ -170,6 +200,7 @@ function sanitizeMics(raw: unknown): Record<string, MicSettings> {
       name: typeof r.name === "string" ? r.name.slice(0, NAME_MAX) : d.name,
       gecko: parseAvatar(r.gecko),
       difficulty: oneOf(r.difficulty, DIFFICULTIES, d.difficulty),
+      cents: typeof r.cents === "number" && Number.isFinite(r.cents) ? clamp(Math.round(r.cents / CENTS_STEP) * CENTS_STEP, CENTS_STEP, CENTS_MAX) : null,
       label: typeof r.label === "string" ? r.label : key,
       offsetMs: Math.round(clamp(num(r.offsetMs, 0), -MIC_OFFSET_LIMIT_MS, MIC_OFFSET_LIMIT_MS)),
       calibration:
@@ -195,6 +226,8 @@ export function sanitize(raw: Record<string, unknown>): Settings {
     previewMuted: raw.previewMuted === true,
     evenVolume: typeof raw.evenVolume === "boolean" ? raw.evenVolume : defaults.evenVolume,
     pitchDot: typeof raw.pitchDot === "boolean" ? raw.pitchDot : defaults.pitchDot,
+    smoothPitchDot: typeof raw.smoothPitchDot === "boolean" ? raw.smoothPitchDot : defaults.smoothPitchDot,
+    preciseDifficulty: raw.preciseDifficulty === true,
     mics: sanitizeMics(raw.mics),
     micChannels: Object.fromEntries(
       Object.entries(raw.micChannels && typeof raw.micChannels === "object" ? (raw.micChannels as Record<string, unknown>) : {}).filter(
@@ -203,7 +236,8 @@ export function sanitize(raw: Record<string, unknown>): Settings {
     ) as Record<string, MicChannels>,
     queueEnabled: typeof raw.queueEnabled === "boolean" ? raw.queueEnabled : defaults.queueEnabled,
     queueAutoAdvance: typeof raw.queueAutoAdvance === "boolean" ? raw.queueAutoAdvance : defaults.queueAutoAdvance,
-    queueMaxPerGuest: Math.round(clamp(num(raw.queueMaxPerGuest, defaults.queueMaxPerGuest), 1, QUEUE_MAX_PER_GUEST_LIMIT)),
+    queueCountdownS: QUEUE_COUNTDOWNS_S.includes(raw.queueCountdownS as number) ? (raw.queueCountdownS as number) : defaults.queueCountdownS,
+    queueSlots: Math.round(clamp(num(raw.queueSlots, defaults.queueSlots), 0, QUEUE_SLOTS_LIMIT)),
     effects: oneOf(raw.effects, EFFECTS, defaults.effects),
     uiSounds: oneOf(raw.uiSounds, SOUNDS, defaults.uiSounds),
     rankSublines: typeof raw.rankSublines === "boolean" ? raw.rankSublines : defaults.rankSublines,
@@ -212,7 +246,7 @@ export function sanitize(raw: Record<string, unknown>): Settings {
 }
 
 /** Keys of earlier versions that no longer mean anything; dropped from the file on the next save. */
-export const RETIRED_KEYS = ["atmosphere", "showSyncHud", "players", "slots", "micsConfigured"];
+export const RETIRED_KEYS = ["atmosphere", "showSyncHud", "players", "slots", "micsConfigured", "queueMaxPerGuest"];
 
 /**
  * Version 1 had four player slots, each with a mic, next to the list of mics: the slots in
@@ -236,6 +270,9 @@ function slotsToMics(raw: Record<string, unknown>): Record<string, unknown> {
 export function migrate(raw: Record<string, unknown>): Record<string, unknown> {
   const out = { ...raw };
   if (Array.isArray(raw.slots)) out.mics = slotsToMics(raw);
+  // It was 3 unless somebody changed it (the file has every setting, also the untouched ones).
+  const perGuest = raw.queueMaxPerGuest;
+  if (raw.queueSlots === undefined && typeof perGuest === "number" && perGuest !== 3) out.queueSlots = perGuest;
   for (const k of RETIRED_KEYS) delete out[k];
   return out;
 }
@@ -309,6 +346,12 @@ class SettingsStore {
     return this.current.mics[key] ?? defaultMic(key, label);
   }
 
+  /** How a mic's player is judged now: their level, or their limit in cents while "Precise difficulty" is on. */
+  strictness(key: string): Strictness {
+    const { difficulty, cents } = this.mic(key);
+    return { difficulty, cents: this.current.preciseDifficulty ? (cents ?? LEVEL_CENTS[difficulty]) : null };
+  }
+
   /**
    * Switches a mic on (a player) or off. A new local player gets the first free "Player N"
    * as its name; one switched off gives its place back.
@@ -327,12 +370,12 @@ class SettingsStore {
     });
   }
 
-  /** Lets a player sing every song, in the first place nobody else has; false: all four are taken. */
+  /** Lets a player sing every song, in the first place nobody else has; false: all are taken. */
   setAlways(key: string, label: string, always: boolean): boolean {
     let place: number | null = null;
     if (always) {
       const taken = new Set(Object.entries(this.current.mics).flatMap(([k, m]) => (k === key ? [] : [m.place])));
-      place = this.mic(key).place ?? [0, 1, 2, 3].find((i) => !taken.has(i)) ?? null;
+      place = this.mic(key).place ?? Array.from({ length: MAX_SINGERS }, (_, i) => i).find((i) => !taken.has(i)) ?? null;
       if (place === null) return false;
     }
     this.updateMic(key, label, { place });

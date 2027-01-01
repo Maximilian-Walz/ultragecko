@@ -14,7 +14,9 @@ import {
   referenceNote,
   refLanePitch,
   TOLERANCE,
+  toleranceOf,
   toleranceOffset,
+  trueLanePitch,
   TUBE_HALF,
   OUT_OF_TUBE,
   type DotPlace,
@@ -211,4 +213,28 @@ test("live pitch: a new tone after a pause starts where it is (no glide)", () =>
   assert.equal(p.value, 65);
   p.reset();
   assert.ok(Number.isNaN(p.value) && p.alpha === 0);
+});
+
+test("smooth dot: the true pitch, the same whichever note comes next; only the octave follows the note", () => {
+  const out: DotPlace = { lane: 0, edge: 0, shift: NaN };
+  // Half a semitone sharp of C4, before and during notes of pitch 0 and 5: always lane 0.5.
+  for (const ref of [l1.notes[0], l1.notes[3]]) {
+    trueLanePitch(60.5, ref, l1, out.shift, out);
+    assert.deepEqual([out.lane, out.edge], [0.5, 0]);
+  }
+  // An octave lower is the same place.
+  trueLanePitch(48.5, l1.notes[0], l1, NaN, out);
+  assert.equal(out.lane, 0.5);
+  // A note shown in another octave than it is sung in: on its tube.
+  trueLanePitch(72.2, l2.notes[0], l2, NaN, out);
+  assert.ok(Math.abs(out.lane - 0.2) < 1e-9);
+});
+
+test("a limit in cents: the tube holds exactly the pitches within it", () => {
+  for (const cents of [25, 75, 125, 250]) {
+    const tol = toleranceOf({ difficulty: "easy", cents });
+    assert.ok(Math.abs(toleranceOffset(cents / 100 - 0.001, tol)) <= TUBE_HALF, `${cents}`);
+    assert.ok(Math.abs(toleranceOffset(cents / 100 + 0.001, tol)) >= OUT_OF_TUBE, `${cents}`);
+  }
+  assert.equal(toleranceOf({ difficulty: "easy", cents: null }), TOLERANCE.easy);
 });

@@ -45,9 +45,17 @@ the `X-Device-Id` header; the event stream, which cannot send headers, as `?devi
   ahead of other guests.
 - **Ownership:** guests remove and move only their own entries (`403 not_yours` otherwise).
   The host can change everything.
-- **Per-guest cap:** a guest may have at most `max_per_guest` songs waiting (default 3,
-  1–20, set in the game's settings: "Songs per guest"). Songs that were sung or removed no
-  longer count. `409 limit_reached`. The host has no cap.
+- **Per-guest cap:** a guest may have at most `max_per_guest` songs waiting (1–20, set in the
+  game's settings: "Songs per guest"). 0 is "Auto", the game's default: about 12 waiting songs
+  shared between the phones here, 1–5 each (a phone counts until 10 minutes after it was last
+  seen). `you.max` is the cap now. Songs that were sung or removed no longer count; queued songs
+  stay when the cap drops. `409 limit_reached`. The host has no cap.
+- **Votes:** a guest has as many votes as their cap. A vote moves a song up one place; not for
+  the next song, one's own song, or the same song twice. It is spent until that song was sung
+  or removed, then it comes back. `you.votes_left` is never negative when the cap drops.
+- **Requests:** songs the library does not have (`requests`), most wanted first. The same title
+  and artist again only raises `count`. At most 200, 10 per guest, 80 characters a field. One
+  goes when the host ticks it off or the library has the song (`409 in_library` when asking for it).
 - **No duplicates:** a song can be in the queue once (`409 already_queued`); guests also
   cannot queue the song that is playing.
 - **Only playable songs** can be added (`422 not_playable`).
@@ -99,19 +107,24 @@ queue switched off and is not persisted.
 
 - Before a song (and on the results screen, for the next queued one) the game opens the
   line-up with `PUT /api/v1/queue/lineup {song_id, entry_id?, players}`: `players` are all its
-  players, `{mic_key, name, connected, place?}` each. One with a `place` (0–3) sings every
+  players, `{mic_key, name, connected, place?}` each. One with a `place` (0–8) sings every
   song: it joins by itself, there, whenever it connects; the place is given to others last. Opening it again for the same song and entry
   keeps who joined; for another song it starts empty, under a new `id`. The entry stays in the
   queue until the song starts.
 - The game sends the players again whenever one changes (`PUT /lineup/players`). A singer who
   is not connected keeps the place; one who is no player any more loses it.
-- There are four **places**. Joining takes the first free one, leaving frees
+- There are nine **places**. Joining takes the first free one, leaving frees
   it and moves nobody. The server hands them out, so of two simultaneous joins for the last
   place exactly one gets it (`409 lineup_full`).
 - Only connected players can join (`409 not_a_player`). A guest can only be their own phone
   (`phone:<device id>`); the game can add and remove anyone.
 - Joining names the line-up's `id`: once the song has started or another line-up is open, a
   late tap is refused (`409 lineup_closed`).
+- The guest who queued the song joins by themselves, once, if their phone is a connected player:
+  as `waiting`, until they say they are ready by joining again. They can leave. Waiting alone
+  does not start the game's countdown.
+- In a duet (`voices` has the voices' names) joining may name a `part` (0-based voice); joining
+  again changes it. The game asks only when somebody has not chosen.
 - `full`: every place is taken, or every connected player has joined. The game's countdown
   follows it.
 - It ends when the song starts (`POST /playing`), when the game closes it
@@ -124,10 +137,11 @@ queue switched off and is not persisted.
   "id": 12,
   "song": {"id": "…", "title": "…"},
   "entry_id": 11,
-  "places": [{"name": "Anna", "connected": true, "mine": true}, null, null, null],
+  "places": [{"name": "Anna", "connected": true, "mine": true, "waiting": false, "part": 1}, null, null, null, null, null, null, null, null],
   "slots": [0, 1],
   "full": false,
-  "can_join": true
+  "can_join": true,
+  "voices": ["Anna", "Ben"]
 }
 ```
 
@@ -159,7 +173,9 @@ Errors use the library API's body: `{"error": {"code", "message"}}`.
 | `GET /songs/{id}` | One `GuestSong`. |
 | `GET /songs/{id}/cover` | The cover image (index-resolved, like `/api/v1/songs/{id}/cover`; `Cache-Control: private, max-age=3600`); `?w=<px>` returns a cached thumbnail as described in `docs/library-api.md`, and the phone page adds `&v=<cover_version>` so a replaced cover gets a new URL. No other file kind exists here. |
 | `GET /queue` | `QueueView` for the device in `X-Device-Id` (without the header: no `mine`, no `you`). |
-| `POST /lineup` `{lineup_id, join}` | Join (`true`) or leave (`false`) the open line-up with this phone, see "Line-up". Returns the `QueueView`; counts as an edit for the rate limit. |
+| `POST /queue/{entry_id}/vote` | Vote a song up, see "Rules". Returns the `QueueView`. |
+| `POST /requests` `{title, artist, name}` | Ask for a song that is not in the library. Returns the `QueueView`. |
+| `POST /lineup` `{lineup_id, join, part?}` | Join (`true`) or leave (`false`) the open line-up with this phone, see "Line-up". Returns the `QueueView`; counts as an edit for the rate limit. |
 | `GET /queue/events?device=ID` | Server-Sent Events: an event `queue` with the `QueueView` now and after every change; keep-alive comments every 15 s. |
 | `POST /queue` `{song_id, name}` | Add (needs `X-Device-Id`). `201` with the `QueueEntry`. |
 | `DELETE /queue/{entry_id}` | Remove one of your entries. Returns the `QueueView`. |
@@ -195,9 +211,10 @@ Errors use the library API's body: `{"error": {"code", "message"}}`.
   "entries": [
     {"id": 2, "song": {"id": "e1becfe1ca852dce46819223", "title": "Kettle Song", "display_title": "Kettle Song",
      "artist": "Atlas Kettle", "display_artist": "Atlas Kettle", "year": null, "duet": false, "has_cover": true, "tags": []},
-     "added_by": "Ben", "by_host": false, "added_at": 1797602431, "mine": false}
+     "added_by": "Ben", "by_host": false, "added_at": 1797602431, "mine": false, "votes": 2, "voted": true}
   ],
-  "you": {"queued": 0, "max": 3, "player": 1}
+  "requests": [{"id": 5, "title": "Night Bus", "artist": "", "added_by": "Ben", "count": 2, "mine": false}],
+  "you": {"queued": 0, "max": 3, "votes_left": 2, "player": 1}
 }
 ```
 
@@ -226,11 +243,13 @@ microphone (see `PUT /seats`).
 | `DELETE /` | Clear the queue (now playing stays). |
 | `DELETE /{entry_id}` | Remove any entry. |
 | `POST /{entry_id}/move` `{to}` | Move to position `to` (0 = next; clamped). |
+| `DELETE /requests/{id}` | Tick a song request off. |
+| `POST /requests/check` | Drop the requests the library has by now. |
 | `PUT /config` `{enabled, auto_advance, max_per_guest}` | Settings (the game UI pushes its settings here). |
 | `POST /playing` `{song_id, entry_id?}` | A song started (see above). Returns the now-playing view. |
-| `PUT /playing/lanes` `{lanes: [{player, name, color, score, gecko, mic_key}]}` | Live lanes (max 8; `player` is the place, default: the position; colour must be `#rgb`/`#rrggbb`/`#rrggbbaa`, scores are clamped to 10000). `204`. |
+| `PUT /playing/lanes` `{lanes: [{player, name, color, score, gecko, mic_key}]}` | Live lanes (max 9; `player` is the place, default: the position; colour must be `#rgb`/`#rrggbb`/`#rrggbbaa`, scores are clamped to 10000). `204`. |
 | `DELETE /playing?requeue=bool` | The song ended. |
-| `PUT /seats` `{seats: [{player, mic_key}], inactive?: [mic_key]}` | Players who sing every song and their microphones, and the phones switched off (max 256; seats: max 8, `player` 1–8, `mic_key` at most 96 bytes). Bumps the revision only when they changed. `204`. Not persisted. |
+| `PUT /seats` `{seats: [{player, mic_key}], inactive?: [mic_key]}` | Players who sing every song and their microphones, and the phones switched off (max 256; seats: max 9, `player` 1–9, `mic_key` at most 96 bytes). Bumps the revision only when they changed. `204`. Not persisted. |
 | `PUT /lineup` `{song_id, entry_id?, players}` | Open the line-up for a song (max 64 players), see "Line-up". |
 | `PUT /lineup/players` `{players}` | The players now; ignored while no line-up is open. |
 | `POST /lineup/singers` `{lineup_id, mic_key, join}` | A player joins or leaves. |

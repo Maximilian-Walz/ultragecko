@@ -20,6 +20,7 @@
     "sing-e2e": "pnpm --dir shell sing-e2e",
     "queue-e2e": "pnpm --dir shell queue-e2e",
     "join-e2e": "pnpm --dir shell join-e2e",
+    "party-e2e": "pnpm --dir shell party-e2e",
     "library-e2e": "pnpm --dir shell library-e2e",
     "audio-head-e2e": "pnpm --dir shell audio-head-e2e",
     "perf": "pnpm --dir shell perf",

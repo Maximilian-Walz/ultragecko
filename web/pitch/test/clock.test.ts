@@ -1,7 +1,7 @@
 // NTP-style clock sync (clock.ts): offset and round trip from the fastest sample of a round.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ClockSync } from "../src/clock.ts";
+import { averageOffset, ClockSync, combineRounds, type SyncResult } from "../src/clock.ts";
 
 /** A fake host whose clock is `offset` ms ahead; each ping's trip takes the given delays. */
 function run(offset: number, trips: [number, number][], samples = trips.length) {
@@ -74,4 +74,19 @@ test("placeholder initials skip leading articles; hue is stable", async () => {
   assert.equal(initials("", ""), "♪");
   assert.equal(hueOf("ab"), hueOf("ab"));
   assert.ok(hueOf("x") >= 0 && hueOf("x") < 360);
+});
+
+test("rounds are averaged: one disturbed round hardly moves the offset", () => {
+  let rounds: SyncResult[] = [];
+  for (const offsetMs of [100, 102, 98, 101, 99]) rounds = combineRounds(rounds, { rttMs: 10, offsetMs });
+  const before = averageOffset(rounds);
+  rounds = combineRounds(rounds, { rttMs: 60, offsetMs: 125 });
+  assert.ok(Math.abs(before - 100) < 0.5 && Math.abs(averageOffset(rounds) - before) < 0.5, String(averageOffset(rounds)));
+});
+
+test("a clock jump is followed at once", () => {
+  let rounds: SyncResult[] = [];
+  for (let i = 0; i < 6; i++) rounds = combineRounds(rounds, { rttMs: 10, offsetMs: 100 });
+  rounds = combineRounds(rounds, { rttMs: 10, offsetMs: 5100 });
+  assert.equal(averageOffset(rounds), 5100);
 });

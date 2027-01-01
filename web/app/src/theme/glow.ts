@@ -91,7 +91,7 @@ const q1 = (v: number) => Math.round(v * 10);
 const q2 = (v: number) => Math.round(v * 100);
 
 const capsules = new KeyCache<CapsuleSprite>(64);
-const dots = new KeyCache<Canvas>(48);
+const dots = new KeyCache<Canvas>(96);
 const texts = new KeyCache<NeonText>(96);
 const halos = new WeakMap<HTMLImageElement, KeyCache<Canvas>>();
 

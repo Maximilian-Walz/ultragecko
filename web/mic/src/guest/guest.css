@@ -912,3 +912,135 @@ body.sheet-open .toast {
   top: calc(env(safe-area-inset-top) + 0.75rem);
   bottom: auto;
 }
+
+/* ---------------------------------------------------------------- favourites, votes, requests, duet parts */
+
+.heart {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+[aria-pressed="true"] > .heart {
+  fill: currentColor;
+}
+button.filter-button.fav-filter {
+  flex: none;
+  width: 3.25rem;
+  padding: 0;
+}
+.song {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+}
+button.fav {
+  width: 3.25rem;
+  min-height: var(--touch);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text-3);
+}
+button.fav[aria-pressed="true"] {
+  color: var(--pink);
+}
+.song button.song-hit {
+  padding-right: 0.25rem;
+}
+.detail-actions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+}
+.detail-actions button.secondary {
+  margin: 0;
+}
+button.detail-fav {
+  border: 1px solid var(--glass-edge);
+  background: var(--surface-2);
+}
+.songs-request {
+  text-align: center;
+}
+.songs-request button.link {
+  display: inline;
+  text-decoration: underline;
+}
+
+.entry {
+  grid-template-columns: 1.4rem auto minmax(0, 1fr) auto;
+}
+.entry-actions {
+  grid-column: 3 / -1;
+}
+.entry-votes {
+  order: -1;
+  align-self: center;
+  margin-right: auto;
+  color: var(--text-2);
+  font-weight: 700;
+}
+button.icon.vote {
+  color: var(--cyan);
+  font-variant-numeric: tabular-nums;
+}
+button.icon.vote.voted {
+  opacity: 1;
+  border-color: var(--cyan);
+  background: var(--cyan-wash);
+}
+.requests {
+  margin-top: 1.5rem;
+}
+.requests-title {
+  margin: 0 0 0.5rem;
+  color: var(--text-2);
+  font-size: 1.1rem;
+}
+.request {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.9rem;
+}
+.request .entry-by {
+  flex: none;
+  max-width: 45%;
+}
+
+/* The voices go on a line of their own. */
+.join {
+  flex-wrap: wrap;
+}
+.join-text {
+  flex-basis: 9rem;
+}
+.join-voices {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text-2);
+  font-size: 0.95rem;
+}
+.join .join-voices button {
+  min-width: 0;
+  padding: 0 0.75rem;
+  font-size: 0.95rem;
+}
+
+.join-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}

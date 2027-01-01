@@ -14,8 +14,10 @@
 //!   `/guest/v1`) is limited to read-only library access and the guest's own
 //!   entries, with per-guest caps and rate limits.
 //! - [`lineup`] is who joined to sing the next song.
+//! - [`requests`] are the songs guests miss in the library.
 
 pub mod lineup;
+pub mod requests;
 pub mod routes;
 
 use std::{
@@ -36,11 +38,21 @@ use crate::{
     library::tags,
 };
 use lineup::{Lineup, LineupPlayer, LineupView};
+use requests::{Request, RequestView};
 
 /// Default number of songs one guest may have waiting in the queue.
 pub const DEFAULT_MAX_PER_GUEST: u32 = 3;
 /// Upper bound for the per-guest cap the host can configure.
 pub const MAX_PER_GUEST_LIMIT: u32 = 20;
+/// [`QueueConfig::max_per_guest`] that shares [`AUTO_SLOTS`] waiting songs
+/// between the phones at the party.
+pub const AUTO_MAX_PER_GUEST: u32 = 0;
+/// Songs waiting in all, about, with [`AUTO_MAX_PER_GUEST`]...
+pub const AUTO_SLOTS: usize = 12;
+/// ...but each phone has at least one and at most this many.
+pub const AUTO_MOST: usize = 5;
+/// A phone counts as being at the party this long after it was last seen.
+const PHONE_GONE: Duration = Duration::from_secs(600);
 /// Entries in the queue at most (all guests and the host together).
 pub const MAX_ENTRIES: usize = 100;
 /// Longest guest name, in characters.
@@ -50,9 +62,9 @@ pub const NAME_MAX_CHARS: usize = 24;
 /// reloaded leaves stale connections behind until TCP notices).
 pub const MAX_STREAMS_PER_IP: usize = 4;
 /// Player lanes the host may report.
-pub const MAX_LANES: usize = 8;
+pub const MAX_LANES: usize = lineup::PLACES;
 /// Seats (player number + microphone) the host may report.
-pub const MAX_SEATS: usize = 8;
+pub const MAX_SEATS: usize = lineup::PLACES;
 /// Switched-off phones the host may report.
 pub const MAX_INACTIVE: usize = 256;
 /// Longest mic key the host may report (lanes and seats).
@@ -68,7 +80,8 @@ pub struct QueueConfig {
     /// The game UI starts the next queued song after the results screen
     /// (with a countdown). Stored here only so the phones can show it.
     pub auto_advance: bool,
-    /// Songs one guest may have waiting (1..=[`MAX_PER_GUEST_LIMIT`]).
+    /// Songs one guest may have waiting (1..=[`MAX_PER_GUEST_LIMIT`], or
+    /// [`AUTO_MAX_PER_GUEST`]). Everyone has as many votes.
     pub max_per_guest: u32,
 }
 
@@ -154,6 +167,9 @@ struct Entry {
     /// Device id of the guest who added it; `None`: the host.
     owner: Option<String>,
     added_at: i64,
+    /// Device ids of the guests who voted it up.
+    #[serde(default)]
+    votes: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -164,6 +180,9 @@ struct Playing {
     added_by: Option<String>,
     owner: Option<String>,
     started_at: i64,
+    /// As in [`Entry`]: given back once the song is over.
+    #[serde(default)]
+    votes: Vec<String>,
     /// Live, not persisted.
     #[serde(skip)]
     lanes: Vec<Lane>,
@@ -203,6 +222,7 @@ struct State {
     config: QueueConfig,
     entries: Vec<Entry>,
     playing: Option<Playing>,
+    requests: Vec<Request>,
     /// Live, not persisted.
     #[serde(skip)]
     seats: Vec<Seat>,
@@ -249,6 +269,9 @@ pub struct QueueView {
     pub lineup: Option<LineupView>,
     /// Waiting songs, next first.
     pub entries: Vec<EntryView>,
+    /// Songs guests miss in the library, most wanted first.
+    #[serde(default)]
+    pub requests: Vec<RequestView>,
     /// For guests: their own numbers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub you: Option<GuestInfo>,
@@ -264,6 +287,12 @@ pub struct EntryView {
     pub added_at: i64,
     /// Added by the guest viewing it.
     pub mine: bool,
+    /// Guests who voted it up.
+    #[serde(default)]
+    pub votes: usize,
+    /// The guest viewing it is one of them.
+    #[serde(default)]
+    pub voted: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -295,8 +324,12 @@ pub struct LaneView {
 pub struct GuestInfo {
     /// Songs this guest has waiting.
     pub queued: usize,
-    /// The per-guest cap.
+    /// The per-guest cap now. Also the number of votes everyone has.
     pub max: u32,
+    /// Votes this guest can still give. One comes back when its song was sung
+    /// (or left the queue).
+    #[serde(default)]
+    pub votes_left: usize,
     /// The player whose microphone is this guest's phone (lowest number if
     /// several), whether or not a song is playing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -455,6 +488,14 @@ pub struct Queue {
     /// Open live streams per address, oldest first.
     streams: Mutex<HashMap<IpAddr, Vec<OpenStream>>>,
     next_stream: std::sync::atomic::AtomicU64,
+    /// The phones at the party, by device id.
+    phones: Mutex<HashMap<String, Phone>>,
+}
+
+/// A phone whose page was open.
+struct Phone {
+    streams: usize,
+    seen: Instant,
 }
 
 /// A live stream: its id and the signal that closes it.
@@ -465,6 +506,7 @@ pub struct StreamGuard {
     queue: Arc<Queue>,
     ip: IpAddr,
     id: u64,
+    device: Option<String>,
     /// Notified when a newer stream from the same address replaced this one.
     pub closed: Arc<Notify>,
 }
@@ -477,6 +519,13 @@ impl Drop for StreamGuard {
             if list.is_empty() {
                 s.remove(&self.ip);
             }
+        }
+        drop(s);
+        if let Some(d) = &self.device
+            && let Some(p) = self.queue.phones.lock().unwrap().get_mut(d)
+        {
+            p.streams = p.streams.saturating_sub(1);
+            p.seen = Instant::now();
         }
     }
 }
@@ -534,6 +583,7 @@ impl Queue {
             edit_buckets: Mutex::default(),
             streams: Mutex::default(),
             next_stream: Default::default(),
+            phones: Mutex::default(),
         })
     }
 
@@ -544,7 +594,7 @@ impl Queue {
 
     /// Registers a live stream for `ip`, closing the address's oldest stream
     /// if it already has [`MAX_STREAMS_PER_IP`].
-    pub fn stream_guard(self: &Arc<Self>, ip: IpAddr) -> StreamGuard {
+    pub fn stream_guard(self: &Arc<Self>, ip: IpAddr, device: Option<String>) -> StreamGuard {
         let id = self
             .next_stream
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -557,12 +607,50 @@ impl Queue {
             old.notify_one();
         }
         list.push((id, Arc::clone(&closed)));
+        drop(s);
+        if let Some(d) = &device {
+            self.phone_arrived(d);
+        }
         StreamGuard {
             queue: Arc::clone(self),
             ip,
             id,
+            device,
             closed,
         }
+    }
+
+    /// A phone opened its page: with more phones everyone may get fewer places.
+    fn phone_arrived(&self, device: &str) {
+        let cfg = self.config();
+        let before = self.slots(&cfg);
+        {
+            let mut phones = self.phones.lock().unwrap();
+            phones.retain(|_, p| p.streams > 0 || p.seen.elapsed() < PHONE_GONE);
+            let p = phones.entry(device.to_string()).or_insert(Phone {
+                streams: 0,
+                seen: Instant::now(),
+            });
+            p.streams += 1;
+        }
+        if self.slots(&cfg) != before {
+            self.revision.send_modify(|r| *r += 1);
+        }
+    }
+
+    /// Songs one guest may have waiting now, and the votes everyone has.
+    fn slots(&self, cfg: &QueueConfig) -> u32 {
+        if cfg.max_per_guest != AUTO_MAX_PER_GUEST {
+            return cfg.max_per_guest;
+        }
+        let phones = self
+            .phones
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|p| p.streams > 0 || p.seen.elapsed() < PHONE_GONE)
+            .count();
+        auto_slots(phones)
     }
 
     pub fn config(&self) -> QueueConfig {
@@ -604,8 +692,11 @@ impl Queue {
                 by_host: e.owner.is_none(),
                 added_at: e.added_at,
                 mine: mine(&e.owner),
+                votes: e.votes.len(),
+                voted: device.is_some_and(|d| e.votes.iter().any(|v| v == d)),
             })
             .collect();
+        let slots = self.slots(&st.config);
         let my_mic = device.map(|d| format!("phone:{d}"));
         let now_playing = st.playing.as_ref().map(|p| PlayingView {
             entry_id: p.entry_id,
@@ -634,7 +725,8 @@ impl Queue {
                 .iter()
                 .filter(|e| e.owner.as_deref() == Some(d))
                 .count(),
-            max: st.config.max_per_guest,
+            max: slots,
+            votes_left: (slots as usize).saturating_sub(votes_given(&st, d)),
             player: my_mic.as_ref().and_then(|k| {
                 st.seats
                     .iter()
@@ -657,6 +749,7 @@ impl Queue {
                 .as_ref()
                 .map(|l| l.view(my_mic.as_deref(), matches!(viewer, Viewer::Host))),
             entries,
+            requests: requests::view(&st.requests, device),
             you,
         }
     }
@@ -741,13 +834,14 @@ impl Queue {
                     .iter()
                     .filter(|e| e.owner.as_deref() == Some(d.as_str()))
                     .count();
-                if mine >= st.config.max_per_guest as usize {
+                let slots = self.slots(&st.config);
+                if mine >= slots as usize {
                     return Err(QueueError::new(
                         StatusCode::CONFLICT,
                         "limit_reached",
                         format!(
                             "you already have {} songs in the queue (the limit is {})",
-                            mine, st.config.max_per_guest
+                            mine, slots
                         ),
                     ));
                 }
@@ -765,6 +859,7 @@ impl Queue {
                 added_by,
                 owner,
                 added_at: now_unix(),
+                votes: Vec::new(),
             };
             st.next_id += 1;
             st.entries.push(e.clone());
@@ -777,6 +872,8 @@ impl Queue {
             by_host: entry.owner.is_none(),
             added_at: entry.added_at,
             mine: entry.owner.is_some(),
+            votes: 0,
+            voted: false,
         })
     }
 
@@ -829,6 +926,96 @@ impl Queue {
             };
             if let Some(j) = other {
                 st.entries.swap(i, j);
+            }
+            Ok(())
+        })
+    }
+
+    /// Guest: one vote moves somebody else's song up one place. The next song
+    /// stays (players are already joining it). The vote is spent until the
+    /// song was sung or left the queue.
+    pub fn vote(&self, viewer: &Viewer, id: u64) -> QResult<()> {
+        let Some(d) = viewer.device() else {
+            return Err(QueueError::bad_request("missing device id"));
+        };
+        let refuse =
+            |code, message: &str| Err(QueueError::new(StatusCode::CONFLICT, code, message));
+        self.mutate(|st| {
+            if !st.config.enabled {
+                return Err(QueueError::new(
+                    StatusCode::FORBIDDEN,
+                    "queue_disabled",
+                    "the host has turned the song queue off",
+                ));
+            }
+            let i = st
+                .entries
+                .iter()
+                .position(|e| e.id == id)
+                .ok_or_else(QueueError::not_found)?;
+            if st.entries[i].owner.as_deref() == Some(d) {
+                return refuse("own_song", "you can't vote for your own song");
+            }
+            if st.entries[i].votes.iter().any(|v| v == d) {
+                return refuse("already_voted", "you already voted for this song");
+            }
+            if i < 2 {
+                return refuse("no_higher", "this song can't move up any further");
+            }
+            if votes_given(st, d) >= self.slots(&st.config) as usize {
+                return refuse(
+                    "no_votes_left",
+                    "no votes left; you get one back when a song you voted for was sung",
+                );
+            }
+            st.entries[i].votes.push(d.to_string());
+            st.entries.swap(i, i - 1);
+            Ok(())
+        })
+    }
+
+    /// Guest: asks for a song the library does not have. The same song asked
+    /// for by several guests is one request.
+    pub fn request(
+        &self,
+        viewer: &Viewer,
+        title: &str,
+        artist: &str,
+        name: Option<&str>,
+    ) -> QResult<()> {
+        let Some(d) = viewer.device() else {
+            return Err(QueueError::bad_request("missing device id"));
+        };
+        let name = name
+            .and_then(clean_name)
+            .ok_or_else(|| QueueError::bad_request("a name of 1 to 24 characters is required"))?;
+        self.mutate(|st| {
+            let id = st.next_id;
+            requests::add(&mut st.requests, id, d, &name, title, artist)?;
+            st.next_id += 1;
+            Ok(())
+        })
+    }
+
+    /// The requests with what identifies their song, see [`requests::same_song`].
+    pub fn open_requests(&self) -> Vec<(u64, String, String)> {
+        let st = self.state.lock().unwrap();
+        st.requests
+            .iter()
+            .map(|r| (r.id, r.title.clone(), r.artist.clone()))
+            .collect()
+    }
+
+    /// Removes requests (ticked off in the game, or in the library now).
+    pub fn remove_requests(&self, ids: &[u64]) -> QResult<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        self.mutate(|st| {
+            let before = st.requests.len();
+            st.requests.retain(|r| !ids.contains(&r.id));
+            if st.requests.len() == before {
+                return Err(QueueError::not_found());
             }
             Ok(())
         })
@@ -928,6 +1115,7 @@ impl Queue {
                         added_by: Some(e.added_by),
                         owner: e.owner,
                         started_at: now_unix(),
+                        votes: e.votes,
                         lanes: Vec::new(),
                     }
                 }
@@ -937,6 +1125,7 @@ impl Queue {
                     added_by: None,
                     owner: None,
                     started_at: now_unix(),
+                    votes: Vec::new(),
                     lanes: Vec::new(),
                 },
             };
@@ -967,6 +1156,7 @@ impl Queue {
                         added_by,
                         owner: p.owner,
                         added_at: p.started_at,
+                        votes: p.votes,
                     },
                 );
             }
@@ -1061,6 +1251,7 @@ impl Queue {
         song: QueueSong,
         entry_id: Option<u64>,
         mut players: Vec<LineupPlayer>,
+        voices: Vec<String>,
     ) -> QResult<()> {
         lineup::check_players(&mut players)?;
         self.change_live(|st| {
@@ -1069,17 +1260,19 @@ impl Queue {
             {
                 return Ok(l.set_players(players));
             }
-            if let Some(id) = entry_id
-                && !st
+            // Whoever queued the song sings it, unless they leave.
+            let mut adder = None;
+            if let Some(id) = entry_id {
+                let e = st
                     .entries
                     .iter()
-                    .any(|e| e.id == id && e.song.id == song.id)
-            {
-                return Err(QueueError::not_found());
+                    .find(|e| e.id == id && e.song.id == song.id)
+                    .ok_or_else(QueueError::not_found)?;
+                adder = e.owner.as_ref().map(|d| format!("phone:{d}"));
             }
             let id = st.next_id;
             st.next_id += 1;
-            st.lineup = Some(Lineup::new(id, song, entry_id, players));
+            st.lineup = Some(Lineup::new(id, song, entry_id, adder, voices, players));
             Ok(true)
         })
     }
@@ -1094,7 +1287,8 @@ impl Queue {
         self.change_live(|st| Ok(st.lineup.take().is_some()))
     }
 
-    /// Joins or leaves line-up `id`. The host names the player's microphone; a
+    /// Joins or leaves line-up `id`; joining again says that a player who was
+    /// put in by themselves is there, or changes their part in a duet. The host names the player's microphone; a
     /// guest can only be their own phone.
     pub fn set_joined(
         &self,
@@ -1102,6 +1296,7 @@ impl Queue {
         id: u64,
         mic_key: Option<&str>,
         join: bool,
+        part: Option<u8>,
     ) -> QResult<()> {
         let key = match (viewer, mic_key) {
             (Viewer::Host, Some(k)) => k.to_string(),
@@ -1119,6 +1314,7 @@ impl Queue {
             })?;
             if join {
                 l.join(&key)?;
+                l.confirm(&key, part)?;
             } else {
                 l.leave(&key);
             }
@@ -1127,9 +1323,9 @@ impl Queue {
     }
 
     pub fn set_config(&self, cfg: QueueConfig) -> QResult<QueueConfig> {
-        if !(1..=MAX_PER_GUEST_LIMIT).contains(&cfg.max_per_guest) {
+        if cfg.max_per_guest > MAX_PER_GUEST_LIMIT {
             return Err(QueueError::bad_request(format!(
-                "max_per_guest must be 1 to {MAX_PER_GUEST_LIMIT}"
+                "max_per_guest must be 1 to {MAX_PER_GUEST_LIMIT}, or 0 (automatic)"
             )));
         }
         if self.config() == cfg {
@@ -1143,8 +1339,23 @@ impl Queue {
 }
 
 fn sanitize_config(mut c: QueueConfig) -> QueueConfig {
-    c.max_per_guest = c.max_per_guest.clamp(1, MAX_PER_GUEST_LIMIT);
+    c.max_per_guest = c.max_per_guest.min(MAX_PER_GUEST_LIMIT);
     c
+}
+
+/// [`AUTO_SLOTS`] shared between `phones`.
+fn auto_slots(phones: usize) -> u32 {
+    AUTO_SLOTS.div_ceil(phones.max(1)).clamp(1, AUTO_MOST) as u32
+}
+
+/// Votes of `device` that are spent: their songs are waiting or being sung.
+fn votes_given(st: &State, device: &str) -> usize {
+    st.entries
+        .iter()
+        .map(|e| &e.votes)
+        .chain(st.playing.as_ref().map(|p| &p.votes))
+        .filter(|v| v.iter().any(|x| x == device))
+        .count()
 }
 
 fn check_owner(viewer: &Viewer, e: &Entry) -> QResult<()> {
@@ -1273,10 +1484,10 @@ mod tests {
         let (tmp, q) = queue();
         let err = |seats: Vec<Seat>| q.set_seats(seats, Vec::new()).unwrap_err().code;
         assert_eq!(err(vec![seat(0, "phone:x")]), "bad_request");
-        assert_eq!(err(vec![seat(9, "phone:x")]), "bad_request");
+        assert_eq!(err(vec![seat(10, "phone:x")]), "bad_request");
         assert_eq!(err(vec![seat(1, &"x".repeat(97))]), "bad_request");
         assert_eq!(
-            err((1..=9).map(|_| seat(1, "phone:x")).collect()),
+            err((1..=10).map(|_| seat(1, "phone:x")).collect()),
             "bad_request"
         );
         let key = format!("phone:{DEV}");
@@ -1295,5 +1506,155 @@ mod tests {
         drop(q);
         let q = Queue::open(tmp.path(), Limits::default());
         assert_eq!(player_of(&q, DEV), None);
+    }
+
+    fn song(id: &str) -> QueueSong {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "title": id, "artist": "A", "year": null, "duet": false, "has_cover": false,
+        }))
+        .unwrap()
+    }
+
+    fn guest(c: char) -> Viewer {
+        Viewer::Guest(String::from(c).repeat(24))
+    }
+
+    fn add(q: &Queue, by: char, id: &str) -> u64 {
+        q.add(&guest(by), song(id), Some("Kip"), None).unwrap().id
+    }
+
+    fn order(q: &Queue) -> Vec<String> {
+        let v = q.view(&Viewer::Host);
+        v.entries.into_iter().map(|e| e.song.id).collect()
+    }
+
+    fn votes_left(q: &Queue, by: char) -> usize {
+        q.view(&guest(by)).you.unwrap().votes_left
+    }
+
+    #[test]
+    fn a_vote_moves_a_song_up_and_comes_back_once_it_was_sung() {
+        let (_tmp, q) = queue();
+        for id in ["s0", "s1", "s2"] {
+            add(&q, 'a', id);
+        }
+        let s3 = add(&q, 'b', "s3");
+        let code = |by: char, id: u64| q.vote(&guest(by), id).unwrap_err().code;
+        assert_eq!(votes_left(&q, 'c'), 3);
+        q.vote(&guest('c'), s3).unwrap();
+        assert_eq!(order(&q), ["s0", "s1", "s3", "s2"]);
+        assert_eq!(votes_left(&q, 'c'), 2);
+        let v = q.view(&guest('c'));
+        assert!(v.entries[2].voted && v.entries[2].votes == 1);
+        assert_eq!(code('c', s3), "already_voted");
+        assert_eq!(code('b', s3), "own_song");
+        q.vote(&guest('d'), s3).unwrap();
+        assert_eq!(order(&q), ["s0", "s3", "s1", "s2"]);
+        assert_eq!(code('e', s3), "no_higher", "the next song stays");
+        // Playing it does not give the vote back yet, its end does.
+        q.start(song("s3"), Some(s3)).unwrap();
+        assert_eq!(votes_left(&q, 'c'), 2);
+        q.stop(false).unwrap();
+        assert_eq!(votes_left(&q, 'c'), 3);
+    }
+
+    #[test]
+    fn votes_are_as_many_as_queue_places_and_survive_removal() {
+        let (_tmp, q) = queue();
+        q.set_config(QueueConfig {
+            max_per_guest: 1,
+            ..q.config()
+        })
+        .unwrap();
+        for (by, id) in [('a', "s0"), ('b', "s1"), ('c', "s2"), ('d', "s3")] {
+            add(&q, by, id);
+        }
+        let ids: Vec<u64> = q.view(&Viewer::Host).entries.iter().map(|e| e.id).collect();
+        q.vote(&guest('e'), ids[3]).unwrap();
+        assert_eq!(
+            q.vote(&guest('e'), ids[2]).unwrap_err().code,
+            "no_votes_left"
+        );
+        q.remove(&Viewer::Host, ids[3]).unwrap();
+        assert_eq!(votes_left(&q, 'e'), 1);
+    }
+
+    #[test]
+    fn automatic_places_follow_the_phones() {
+        assert_eq!(
+            [0, 1, 2, 3, 4, 6, 10, 12, 40].map(auto_slots),
+            [5, 5, 5, 4, 3, 2, 2, 1, 1]
+        );
+        let (_tmp, q) = queue();
+        q.set_config(QueueConfig {
+            max_per_guest: AUTO_MAX_PER_GUEST,
+            ..q.config()
+        })
+        .unwrap();
+        let ip: IpAddr = "10.0.0.1".parse().unwrap();
+        let mut guards: Vec<_> = ('a'..='c')
+            .map(|c| q.stream_guard(ip, Some(String::from(c).repeat(24))))
+            .collect();
+        let max = |q: &Queue| q.view(&guest('a')).you.unwrap().max;
+        assert_eq!(max(&q), 4);
+        // The same phone again is no other phone; one that left still counts.
+        guards.push(q.stream_guard(ip, Some("a".repeat(24))));
+        guards.remove(1);
+        assert_eq!(max(&q), 4);
+    }
+
+    #[test]
+    fn who_queued_a_song_is_in_but_has_to_say_they_are_there() {
+        let (_tmp, q) = queue();
+        let id = add(&q, 'a', "s0");
+        let player = |c: char| LineupPlayer {
+            mic_key: format!("phone:{}", String::from(c).repeat(24)),
+            name: c.into(),
+            connected: true,
+            place: None,
+        };
+        let players = vec![player('b'), player('a')];
+        let voices = vec!["Ann".to_string(), "Bo".to_string()];
+        q.open_lineup(song("s0"), Some(id), players, voices)
+            .unwrap();
+        let place = || {
+            let l = q.view(&guest('a')).lineup.unwrap();
+            (l.id, l.places.into_iter().flatten().find(|p| p.mine))
+        };
+        let (lineup, p) = place();
+        assert!(p.unwrap().waiting);
+        q.set_joined(&guest('a'), lineup, None, true, Some(1))
+            .unwrap();
+        let p = place().1.unwrap();
+        assert!(!p.waiting && p.part == Some(1));
+        let bad = q.set_joined(&guest('a'), lineup, None, true, Some(2));
+        assert_eq!(bad.unwrap_err().code, "bad_request");
+        q.set_joined(&guest('a'), lineup, None, false, None)
+            .unwrap();
+        assert!(place().1.is_none());
+    }
+
+    #[test]
+    fn requests_are_merged_counted_and_kept() {
+        let (tmp, q) = queue();
+        let ask = |by: char, t: &str, a: &str| q.request(&guest(by), t, a, Some("Kip"));
+        ask('a', "Slow Blink", "Mona").unwrap();
+        ask('b', " slow  blink! ", "MONA").unwrap();
+        ask('b', "Paper Moon", "").unwrap();
+        assert_eq!(
+            ask('a', "slow blink", "mona").unwrap_err().code,
+            "already_requested"
+        );
+        assert_eq!(ask('a', " ", "Mona").unwrap_err().code, "bad_request");
+        drop(q);
+        let q = Queue::open(tmp.path(), Limits::default());
+        let r = q.view(&guest('a')).requests;
+        let got: Vec<_> = r
+            .iter()
+            .map(|r| (r.title.as_str(), r.count, r.mine))
+            .collect();
+        assert_eq!(got, [("Slow Blink", 2, true), ("Paper Moon", 1, false)]);
+        q.remove_requests(&[r[0].id]).unwrap();
+        assert_eq!(q.view(&Viewer::Host).requests.len(), 1);
     }
 }

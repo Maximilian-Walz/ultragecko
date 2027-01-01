@@ -146,6 +146,14 @@ export class QueueClient {
   join(lineupId: number, micKey: string, join: boolean): Promise<void> {
     return this.apply("POST", "/lineup/singers", { lineup_id: lineupId, mic_key: micKey, join });
   }
+  /** Drops the song requests the library has by now. */
+  checkRequests(): Promise<void> {
+    return this.apply("POST", "/requests/check");
+  }
+  /** Ticks off a song request. */
+  requestDone(id: number): Promise<void> {
+    return this.apply("DELETE", `/requests/${id}`);
+  }
   config(cfg: QueueConfig): Promise<void> {
     return call("PUT", "/config", cfg).then(() => {});
   }

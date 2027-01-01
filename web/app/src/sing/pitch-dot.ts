@@ -26,13 +26,23 @@
  *    one starts just outside it (±0.75) and blends back to the true distance over the next
  *    semitone, further out it is the true distance. Positions more than 1.1 semitones
  *    beyond the lane window's outermost rows are clamped there (dimmer, with an arrowhead).
+ *  - Position with "Smooth pitch dot" (`trueLanePitch`): the exact pitch, always. It does not
+ *    squeeze accepted pitches into the tube and does not move when the next note starts; only
+ *    the octave still follows the note, as in scoring.
  */
-import type { Difficulty } from "../settings";
+import type { Difficulty, Strictness } from "../settings";
 import { SILENCE_LEVEL } from "../mics/types";
 import { LANE_SEMITONES, type Line, type Note, type Track } from "./chart";
 
 /** Semitones the scorer accepts around the target (crates/core `Difficulty::tolerance`). */
 export const TOLERANCE: Record<Difficulty, number> = { easy: 2, medium: 1, hard: 0 };
+/**
+ * A player's tolerance: a pitch counts within this + 0.5 semitones. A limit in cents has no
+ * rounding to a semitone, so it can come to less than 0.
+ */
+export function toleranceOf(s: Strictness): number {
+  return s.cents !== null ? s.cents / 100 - 0.5 : TOLERANCE[s.difficulty];
+}
 /** One-pole time constant of the dot's movement. */
 export const SMOOTH_TAU_MS = 35;
 /** Median window (frames) against single-frame detector outliers. */
@@ -136,8 +146,6 @@ export interface DotPlace {
  * Writes into `out` (no allocation).
  */
 export function dotLanePitch(midi: number, ref: Note | null, line: Line, tol: number, prevShift: number, out: DotPlace): DotPlace {
-  const lo = line.low - EDGE_MARGIN;
-  const hi = line.low + LANE_SEMITONES + EDGE_MARGIN;
   let lane: number;
   if (ref) {
     const refMidi = ref.pitch + 60;
@@ -150,6 +158,19 @@ export function dotLanePitch(midi: number, ref: Note | null, line: Line, tol: nu
     out.shift = shift;
     lane = midi + shift - 60;
   }
+  return clampToLane(lane, line, out);
+}
+
+/** As `dotLanePitch`, but at the true pitch ("Smooth pitch dot"): only the octave follows `ref`. */
+export function trueLanePitch(midi: number, ref: Note | null, line: Line, prevShift: number, out: DotPlace): DotPlace {
+  const shift = foldShift(midi - 60, ref ? refLanePitch(ref, line) : line.low + LANE_SEMITONES / 2, prevShift);
+  out.shift = shift;
+  return clampToLane(midi - 60 + shift, line, out);
+}
+
+function clampToLane(lane: number, line: Line, out: DotPlace): DotPlace {
+  const lo = line.low - EDGE_MARGIN;
+  const hi = line.low + LANE_SEMITONES + EDGE_MARGIN;
   out.edge = lane < lo ? -1 : lane > hi ? 1 : 0;
   out.lane = Math.min(hi, Math.max(lo, lane));
   return out;

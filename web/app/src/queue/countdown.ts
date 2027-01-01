@@ -15,7 +15,7 @@ export class JoinCountdown {
   /** `auto`: the song came up by the queue's auto-advance; one picked by hand only counts down when full. */
   constructor(private readonly auto: boolean) {}
 
-  /** Who joined changed, or who could. */
+  /** Who joined changed, or who could. `singers`: without those who still have to say that they are there. */
   update(singers: readonly string[], full: boolean): void {
     const joined = singers.some((k) => !this.singers.has(k));
     const { wasFull } = this;

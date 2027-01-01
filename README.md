@@ -3,7 +3,7 @@
 </p>
 
 **ultragecko** is a karaoke party game for your living room: it plays your UltraStar song
-library on the big screen, scores up to four singers, and turns guests' phones into
+library on the big screen, scores up to nine singers, and turns guests' phones into
 microphones and song request remotes.
 
 ## What it does
@@ -17,11 +17,10 @@ microphones and song request remotes.
   receiver mics work as well, with each stereo channel usable as a separate mic.
 - **Party queue.** Guests search the library on their phone and queue songs. The game
   plays them in order, shows who is next, and starts the next song after the results.
-- **Up to 4 players, duets included.** Each player picks a difficulty, and duets ask
+- **Up to 9 players, duets included.** Each player picks a difficulty (or a limit in cents), and duets ask
   who sings which part. Latency is calibrated per microphone with test tones.
 - **Find your note.** A small dot on each lane's time line shows the pitch you are
-  singing right now, also in intros and breaks, and sits on a note's tube exactly when that
-  note would score (a setting, on by default).
+  singing right now, also in intros and breaks (a setting, on by default).
 - **Scoring like UltraStar Deluxe.** 10,000 points split into notes, golden notes and
   line bonus, with Easy/Medium/Hard pitch tolerance. Each song keeps local highscores.
 - **Large libraries.** Songs are indexed in SQLite and rescanned in the background. The
@@ -111,7 +110,7 @@ Library.
 **Players:** every microphone somebody sings with is a player. On first start the game opens
 **Microphones & players**, where you choose and name the players of the microphones on this
 computer; phones are players as soon as they connect, with the name entered on the phone.
-There can be any number of players. Before each song up to four of them join, on their phone
+There can be any number of players. Before each song up to nine of them join, on their phone
 or with their number on the keyboard. Players with **Always sings** switched on are in every
 song without being asked. Microphones of this computer are inactive until you switch them
 on; phones are active at once and have the same switch on their page.
@@ -276,6 +275,7 @@ pnpm e2e                         # drives the real app with the keyboard, saves 
 pnpm sing-e2e                    # sings with fake mics (local + phone), checks scoring (~10 min)
 pnpm queue-e2e                   # party queue: the app + two headless phones (~2 min)
 pnpm join-e2e                    # joining a song: the app + four headless phones (~1 min)
+pnpm party-e2e                   # nine singers on ten simulated phones (~1 min)
 pnpm library-e2e                 # song folder choice, scans, Settings → Library
 pnpm audio-head-e2e              # quick song start: head vs whole decode, sample-exact hand-over (~3 min)
 pnpm soak --library DIR          # 40 songs in a row, memory after each (75 min; see docs/performance.md)

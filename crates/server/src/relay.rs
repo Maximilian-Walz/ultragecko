@@ -56,7 +56,8 @@ pub struct Limits {
     pub max_name_chars: usize,
     pub max_user_agent_chars: usize,
     /// Messages per second a connection may send on average, and in a burst.
-    /// A phone sends ~20 frame batches per second plus 8 pings every 5 s.
+    /// A phone sends ~50 frame batches per second plus 8 pings every 5 s, and
+    /// catches up with a burst after its Wi-Fi stalled.
     pub msg_rate: f64,
     pub msg_burst: f64,
     /// More messages dropped than this within one second closes the socket.
@@ -86,9 +87,9 @@ impl Default for Limits {
             max_frames_per_batch: 256,
             max_name_chars: 24,
             max_user_agent_chars: 256,
-            msg_rate: 60.0,
-            msg_burst: 120.0,
-            max_dropped_per_sec: 200,
+            msg_rate: 120.0,
+            msg_burst: 300.0,
+            max_dropped_per_sec: 400,
             max_mics: 32,
             max_mics_per_ip: 4,
             max_devices: 256,
@@ -906,7 +907,7 @@ mod tests {
                 t => panic!("unexpected {t}"),
             }
         }
-        assert!(relayed <= 200, "relayed {relayed} of 2000 flood messages");
+        assert!(relayed <= 450, "relayed {relayed} of 2000 flood messages");
     }
 
     #[tokio::test]

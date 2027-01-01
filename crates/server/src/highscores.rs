@@ -60,7 +60,7 @@ CREATE INDEX IF NOT EXISTS highscores_name ON highscores(artist_key, title_key, 
 /// Longest accepted player name (characters).
 const MAX_NAME: usize = 40;
 /// Most entries per POST (players per round).
-const MAX_ENTRIES: usize = 8;
+const MAX_ENTRIES: usize = 9;
 
 /// One stored score.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -78,6 +78,8 @@ pub struct Highscore {
     pub line_bonus: u32,
     /// `easy`, `medium` or `hard`.
     pub difficulty: String,
+    /// Sung with "Precise difficulty": the limit in cents that counted instead.
+    pub cents: Option<u16>,
     /// Duet voice (1-based), `null` for solo songs.
     pub voice: Option<u8>,
     /// Unix seconds.
@@ -116,6 +118,8 @@ pub struct NewEntry {
     #[serde(default)]
     pub line_bonus: u32,
     pub difficulty: String,
+    #[serde(default)]
+    pub cents: Option<u16>,
     #[serde(default)]
     pub voice: Option<u8>,
 }
@@ -176,7 +180,7 @@ impl Store {
         self.with(|c| {
             let mut stmt = c.prepare_cached(
                 "SELECT id, song_id, artist, title, player, score, notes, golden, line_bonus, difficulty,
-                        voice, played_at
+                        voice, played_at, cents
                  FROM highscores WHERE song_id = ?1 OR (artist_key = ?2 AND title_key = ?3)
                  ORDER BY score DESC, played_at ASC, id ASC LIMIT ?4",
             )?;
@@ -196,6 +200,7 @@ impl Store {
                     difficulty: r.get(9)?,
                     voice: r.get(10)?,
                     played_at: r.get(11)?,
+                    cents: r.get(12)?,
                 })
             })?;
             Ok(rows.collect::<Result<_, _>>()?)
@@ -215,8 +220,8 @@ impl Store {
                 let player: String = e.player.trim().chars().take(MAX_NAME).collect();
                 tx.execute(
                     "INSERT INTO highscores (song_id, artist, title, artist_key, title_key, player, score, notes,
-                     golden, line_bonus, difficulty, voice, played_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     golden, line_bonus, difficulty, voice, played_at, cents)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     params![
                         s.song_id,
                         s.artist,
@@ -230,7 +235,8 @@ impl Store {
                         e.line_bonus,
                         e.difficulty,
                         e.voice,
-                        now
+                        now,
+                        e.cents
                     ],
                 )?;
                 ids.push((tx.last_insert_rowid(), e.score));
@@ -277,6 +283,14 @@ fn open(path: &Path) -> anyhow::Result<Connection> {
         );
     }
     conn.execute_batch(SCHEMA)?;
+    // Added later. Not a new schema version: earlier releases name their columns, so they
+    // can go on using the same file.
+    let has_cents = conn
+        .prepare("SELECT 1 FROM pragma_table_info('highscores') WHERE name = 'cents'")?
+        .exists([])?;
+    if !has_cents {
+        conn.execute_batch("ALTER TABLE highscores ADD COLUMN cents INTEGER")?;
+    }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(conn)
 }
@@ -336,16 +350,16 @@ async fn add(
             format!("need a song_id and 1..={MAX_ENTRIES} entries"),
         );
     }
-    if let Some(e) = body
-        .entries
-        .iter()
-        .find(|e| e.score > 10_000 || !matches!(e.difficulty.as_str(), "easy" | "medium" | "hard"))
-    {
+    if let Some(e) = body.entries.iter().find(|e| {
+        e.score > 10_000
+            || !matches!(e.difficulty.as_str(), "easy" | "medium" | "hard")
+            || e.cents.is_some_and(|c| !(25..=250).contains(&c))
+    }) {
         return error(
             StatusCode::BAD_REQUEST,
             "bad_request",
             format!(
-                "invalid entry for {:?}: score 0..=10000, difficulty easy|medium|hard",
+                "invalid entry for {:?}: score 0..=10000, difficulty easy|medium|hard, cents 25..=250 or null",
                 e.player
             ),
         );

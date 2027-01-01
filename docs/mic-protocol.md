@@ -63,7 +63,7 @@ Phone to server:
 | `gecko` | `gecko` | The singer changed their gecko. Hosts get the phone's `mic_connected` again. |
 | `ping` | `id` (u32), `t0` (local ms) | Clock sync. |
 | `sync` | `rtt_ms`, `offset_ms` | Best sample of the latest round, shown on hosts. |
-| `frames` | `frames: [PitchFrame]` | One batch about every 50 ms. |
+| `frames` | `frames: [PitchFrame]` | One batch about every 20 ms. |
 | `active` | `active` (bool) | The singer switched the microphone on or off. Off, the phone stays connected but records and sends nothing. The game keeps the setting and may change it too; the phone reads it back as `you.active` (`docs/queue-api.md`). |
 
 `PitchFrame`:
@@ -75,7 +75,7 @@ Phone to server:
 | `level` | f32 | RMS of the analysis window, linear full scale (0 to 1). |
 
 Frames come at the detector hop of about 10 ms, so about 100 frames per
-second and about 5 frames per batch.
+second and about 2 frames per batch.
 
 Server to phone:
 
@@ -90,7 +90,7 @@ Server to phone:
 phone can send (`crates/server/src/relay.rs`, `Limits`):
 
 - A message larger than 32 KiB closes the connection. A normal batch is about
-  5 frames of at most about 90 bytes of JSON each, about 450 bytes; 32 KiB
+  2 frames of at most about 90 bytes of JSON each, about 200 bytes; 32 KiB
   leaves room for a phone whose send timer was throttled for a few seconds.
 - A batch keeps at most its newest 256 frames. Frames with a non-finite time
   are dropped, `midi` outside 0 to 160 becomes `null`, `level` is clamped to
@@ -99,9 +99,9 @@ phone can send (`crates/server/src/relay.rs`, `Limits`):
   whitespace collapsed) and cut to 24 characters, `user_agent` to 256.
   `device_id` must be 8 to 64 characters of `[A-Za-z0-9_-]`; anything else
   counts as no id.
-- A connection may send 60 messages per second on average, 120 in a burst;
-  more are dropped, and more than 200 dropped in one second close it (close
-  code 1008). A phone sends about 20 batches per second plus 8 pings every
+- A connection may send 120 messages per second on average, 300 in a burst;
+  more are dropped, and more than 400 dropped in one second close it (close
+  code 1008). A phone sends about 50 batches per second plus 8 pings every
   5 s.
 - At most 32 mic connections in total and 4 per client address (`503` before
   the upgrade otherwise); loopback clients have no per-address limit.
@@ -159,7 +159,7 @@ per-device or calibrated input latency.
 
 Frame age is host-clock "now" minus `t_host_ms` when a host sees a frame. It
 adds up to about half a window (21 ms), plus hop alignment (0 to 10 ms), plus
-batching (0 to 50 ms), plus the network and relay time. The input latency
+batching (0 to 20 ms), plus the network and relay time. The input latency
 above comes on top of that.
 
 ## Running the spike

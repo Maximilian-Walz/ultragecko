@@ -1139,3 +1139,97 @@
 .preview-key:hover {
   color: var(--text);
 }
+
+/* Five to nine singers: small cards in two rows, the gecko beside the name and score. */
+.results-players.many {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 21rem));
+  gap: 1rem;
+}
+
+.results-players.many .result-card {
+  width: auto;
+  display: grid;
+  grid-template-columns: 5.4rem minmax(0, 1fr);
+  column-gap: 0.9rem;
+  row-gap: 0.15rem;
+  align-content: start;
+  padding: 0.8rem 1.9rem 0.8rem 1rem;
+}
+
+.results-players.many .result-stage,
+.results-players.many.crowned .result-stage {
+  grid-row: 1 / span 4;
+  height: 8.6rem;
+  padding-top: 1.6rem;
+  margin: 0;
+}
+
+.results-players.many .result-top {
+  flex-direction: column;
+  gap: 0;
+}
+
+.results-players.many .result-name {
+  max-width: 100%;
+  font-size: 1.3rem;
+}
+
+.results-players.many .result-tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.results-players.many .result-score {
+  font-size: 2.5rem;
+}
+
+.results-players.many .result-title {
+  min-height: 2rem;
+  font-size: 1.45rem;
+}
+
+.results-players.many .result-rank {
+  grid-column: 1 / -1;
+  min-height: 1.4rem;
+  font-size: 1.05rem;
+}
+
+.results-players.many :is(.result-subline, .result-rows, .result-strip-label) {
+  display: none;
+}
+
+.results-players.many .result-strip {
+  grid-column: 1 / -1;
+  height: 0.9rem;
+}
+
+.results:has(.results-players.many) {
+  gap: 1.1rem;
+  padding-top: 1.4rem;
+  padding-bottom: 1.4rem;
+}
+
+.results:has(.results-players.many) .results-cover {
+  width: 6rem;
+  height: 6rem;
+}
+
+.results:has(.results-players.many) .results-main {
+  gap: 1.1rem;
+}
+
+/* Nine numbers in the width of the card. */
+.preview-players {
+  flex-wrap: nowrap;
+  gap: 0.3rem;
+}
+
+.preview-players .preview-num {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-left: 0;
+  padding-right: 0;
+}

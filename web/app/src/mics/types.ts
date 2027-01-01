@@ -5,7 +5,7 @@
  */
 
 import type { GeckoAvatar } from "@ultragecko/pitch/gecko/svg.ts";
-import type { Difficulty } from "../settings";
+import type { Strictness } from "../settings";
 
 export type MicKind = "local" | "phone";
 
@@ -24,6 +24,15 @@ export interface MicFrame {
   midi: number | null;
   /** RMS of the analysis window, linear full scale. */
   level: number;
+}
+
+/** A phone's connection, measured from its frames of the last seconds. */
+export interface PhoneLink {
+  /** Typical delay (ms) from a sound at the phone to its frame here. */
+  delayMs: number;
+  /** The delay of its slowest frames (ms): stalls on the Wi-Fi. */
+  worstMs: number;
+  quality: "good" | "fair" | "poor";
 }
 
 export interface MicInfo {
@@ -46,7 +55,7 @@ export interface MicInfo {
 }
 
 /** A player: a microphone somebody sings with (settings.ts `MicSettings.player`). */
-export interface Player {
+export interface Player extends Strictness {
   /** The mic's key. */
   key: string;
   kind: MicKind;
@@ -54,7 +63,6 @@ export interface Player {
   name: string;
   /** How the player looks everywhere in the game; `geckoColor` of it is their colour. */
   gecko: GeckoAvatar;
-  difficulty: Difficulty;
   connected: boolean;
   /** Sings every song, in this place (0-based); null: joins songs. */
   place: number | null;

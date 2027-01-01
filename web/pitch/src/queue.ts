@@ -7,7 +7,7 @@ export interface QueueConfig {
   enabled: boolean;
   /** The game starts the next queued song after the results screen (with a countdown). */
   auto_advance: boolean;
-  /** Songs one guest may have waiting. */
+  /** Songs one guest may have waiting; 0: depends on the number of phones (`GuestInfo.max`). */
   max_per_guest: number;
 }
 
@@ -45,6 +45,24 @@ export interface QueueEntry {
   added_at: number;
   /** Added by the guest viewing it (always false for the host). */
   mine: boolean;
+  /** Guests who voted it up. */
+  votes: number;
+  /** The guest viewing it is one of them. */
+  voted: boolean;
+}
+
+/** A song somebody misses in the library. */
+export interface SongRequest {
+  id: number;
+  title: string;
+  /** May be empty. */
+  artist: string;
+  /** Who asked first. */
+  added_by: string;
+  /** How many guests asked for it. */
+  count: number;
+  /** The guest viewing it did. */
+  mine: boolean;
 }
 
 export interface QueueLane {
@@ -80,6 +98,8 @@ export interface QueueView {
   lineup?: Lineup;
   /** Waiting songs, next first. */
   entries: QueueEntry[];
+  /** Songs guests miss in the library, most wanted first. */
+  requests: SongRequest[];
   /** Guests only: their own numbers. */
   you?: GuestInfo;
 }
@@ -91,7 +111,7 @@ export interface Lineup {
   song: QueueSong;
   /** The queue entry it is for; null: a song picked in the game. */
   entry_id: number | null;
-  /** Always four places, in order; null: free. */
+  /** Always nine places, in order; null: free. */
   places: (LineupPlace | null)[];
   /** The places (0-based, in order) to show: the taken ones and as many free ones as connected players could take. */
   slots: number[];
@@ -99,6 +119,8 @@ export interface Lineup {
   full: boolean;
   /** Guests: the game counts this phone as a connected player. */
   can_join: boolean;
+  /** A duet's voices to choose from; empty for a solo song. */
+  voices: string[];
 }
 
 export interface LineupPlace {
@@ -106,6 +128,10 @@ export interface LineupPlace {
   connected: boolean;
   /** Taken by the viewing guest's phone. */
   mine: boolean;
+  /** In because they queued the song; they have not said yet that they are there. */
+  waiting: boolean;
+  /** The duet voice they chose (0-based). */
+  part?: number;
   /** For the game UI only. */
   mic_key?: string;
 }
@@ -123,8 +149,10 @@ export interface LineupPlayer {
 export interface GuestInfo {
   /** Songs this guest has waiting. */
   queued: number;
-  /** The per-guest cap. */
+  /** The per-guest cap now. Also the number of votes everyone has. */
   max: number;
+  /** Votes this guest can still give; one comes back once its song was sung. */
+  votes_left: number;
   /** 1-based player number whose microphone is this phone (the game's seats); absent when none. */
   player?: number | null;
   /** This phone's microphone is on in the game; absent until the game has said. */

@@ -19,14 +19,14 @@ import { knownSingers } from "../sing/singers";
 import { refuse } from "../theme/ui-sounds";
 import { QueueApiError, QueueClient } from "./client";
 import { Handoff } from "./handoff";
-import { QueueIndicator, QueueManager } from "./indicator";
+import { QueueIndicator, QueueManager, type QueuePreview } from "./indicator";
 import { JoinPanel } from "./join-panel";
 import "./queue.css";
 
 /** What the queue needs from the app. */
 export interface QueueApp {
   readonly current: Screen | null;
-  readonly select: Screen & { focused(): SongSummary | null };
+  readonly select: Screen & QueuePreview & { focused(): SongSummary | null };
   /** Starts singing a queued song (`auto`: after the results screen's countdown). */
   singQueued(entry: QueueEntry, auto?: boolean): void;
 }
@@ -58,7 +58,7 @@ export function installQueue(app: QueueApp): void {
     seatsTimer = window.setTimeout(pushSeats, 300);
   });
 
-  const manager = new QueueManager(queue, (e) => app.singQueued(e));
+  const manager = new QueueManager(queue, (e) => app.singQueued(e), app.select);
   const indicator = new QueueIndicator(
     queue,
     () => {
@@ -129,7 +129,7 @@ function syncConfig(): void {
   const want: QueueConfig = {
     enabled: s.queueEnabled,
     auto_advance: s.queueAutoAdvance,
-    max_per_guest: s.queueMaxPerGuest,
+    max_per_guest: s.queueSlots,
   };
   const have = queue.view?.config;
   if (have && have.enabled === want.enabled && have.auto_advance === want.auto_advance && have.max_per_guest === want.max_per_guest) {

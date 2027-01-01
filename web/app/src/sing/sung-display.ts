@@ -22,11 +22,9 @@
  *    bar shows the scorer's verdict (hit/miss); before that an estimate from the same
  *    tolerance. Scoring results are untouched.
  */
-import type { Difficulty } from "../settings";
 import type { Note, Track } from "./chart";
 import type { PitchSample, SungSegment } from "./players";
 
-const TOLERANCE: Record<Difficulty, number> = { easy: 2, medium: 1, hard: 0 };
 /** Median window of the display pitch. */
 const SMOOTH_MS = 70;
 /** A bar continues over unvoiced gaps shorter than this (detector dropouts). */
@@ -65,7 +63,8 @@ export class SungDisplay {
 
   constructor(
     private readonly track: Track,
-    private readonly difficulty: Difficulty,
+    /** Semitones (pitch-dot.ts `toleranceOf`). */
+    private readonly tolerance: number,
     private readonly latencyMs: number,
     phone: boolean,
     private readonly silenceLevel: number,
@@ -161,15 +160,16 @@ export class SungDisplay {
     let octave = Math.round((target - m) / 12) * 12;
     if (bar && octave !== bar.octave && Math.abs(m + bar.octave - target) < 6 + HYSTERESIS * 2) octave = bar.octave;
     const diff = m + octave - target;
-    const tol = TOLERANCE[this.difficulty];
+    const edge = this.tolerance + 0.5;
     const prevRow = bar?.row ?? null;
     let row: number;
-    if (Math.abs(diff) < tol + 0.5) row = 0;
+    if (Math.abs(diff) < edge) row = 0;
     else {
-      row = Math.round(diff);
+      // A limit below half a semitone: a miss is never drawn on the note.
+      row = Math.round(diff) || Math.sign(diff);
       // Hysteresis: keep the previous row while the pitch is near its boundary.
-      if (prevRow !== null && prevRow !== row && Math.abs(diff - prevRow) < 0.5 + HYSTERESIS) row = prevRow;
-      if (prevRow === 0 && Math.abs(diff) < tol + 0.5 + HYSTERESIS) row = 0;
+      if (prevRow !== null && prevRow !== row && prevRow !== 0 && Math.abs(diff - prevRow) < 0.5 + HYSTERESIS) row = prevRow;
+      if (prevRow === 0 && Math.abs(diff) < edge + Math.min(HYSTERESIS, edge * 0.7)) row = 0;
     }
     const estHit = row === 0;
     // Onset (scoop into the note, detector still hearing the previous one): the note's first

@@ -12,6 +12,7 @@ import { icon } from "./icons";
 import type { PreviewPlayer } from "./preview";
 import { listOf, placeholder } from "./song-art";
 import { focusedSong, type SelectState } from "./state";
+import { strictnessLabel } from "../settings";
 
 const LEGACY_VIDEO = /\.(avi|divx|mpe?g|mpe|m1v|m2v|vob|flv|wmv|asf|rm|rmvb)$/i;
 /** Song details kept for the panel (each holds a full chart). */
@@ -145,7 +146,7 @@ export class DetailPanel {
       h(
         "ol",
         {},
-        list.map((e) => h("li", {}, h("span", {}, e.player), h("small", {}, e.difficulty), h("b", {}, String(e.score)))),
+        list.map((e) => h("li", {}, h("span", {}, e.player), h("small", {}, e.cents != null ? strictnessLabel(e) : e.difficulty), h("b", {}, String(e.score)))),
       ),
     );
   }

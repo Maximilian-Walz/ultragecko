@@ -49,6 +49,8 @@ export interface Highscore {
   golden: number;
   line_bonus: number;
   difficulty: "easy" | "medium" | "hard";
+  /** The limit in cents that counted instead of the level ("Precise difficulty"). */
+  cents: number | null;
   voice: number | null;
   /** Unix seconds. */
   played_at: number;
@@ -63,6 +65,7 @@ export interface NewHighscore {
   golden: number;
   line_bonus: number;
   difficulty: "easy" | "medium" | "hard";
+  cents: number | null;
   voice: number | null;
 }
 

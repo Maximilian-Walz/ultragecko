@@ -2,9 +2,16 @@
 //
 // A round sends several pings a little apart; the sample with the smallest
 // round trip is the least disturbed by queuing, so its offset is used.
-// Rounds repeat periodically to follow drift and network changes.
+// Rounds repeat periodically to follow drift and network changes. The offset used is the
+// average of the last rounds, weighted towards short round trips: one round alone is off by
+// up to half its round trip, and jumping to every new one moved a phone's frames by several
+// ms every few seconds. A round that cannot agree with the average (further off than both
+// round trips allow: a clock that stopped while the phone slept) starts the average anew.
 
 import type { Pong } from "./protocol.ts";
+
+/** Rounds averaged (5 s apart on phones: about half a minute, drift stays below 2 ms). */
+const ROUNDS = 6;
 
 export interface SyncResult {
   rttMs: number;
@@ -29,7 +36,9 @@ export class ClockSync {
   private round: { ids: Set<number>; samples: SyncResult[] } | null = null;
   private timers: ReturnType<typeof setTimeout>[] = [];
   private interval: ReturnType<typeof setInterval> | null = null;
-  /** Latest result, or null before the first round completed. */
+  /** The best sample of each of the last rounds. */
+  private recent: SyncResult[] = [];
+  /** Latest round trip with the averaged offset, or null before the first round completed. */
   current: SyncResult | null = null;
 
   constructor(opts: ClockSyncOptions) {
@@ -53,6 +62,7 @@ export class ClockSync {
   /** Stops syncing and forgets the offset (the server may have restarted). */
   stop(): void {
     this.current = null;
+    this.recent = [];
     if (this.interval !== null) clearInterval(this.interval);
     this.interval = null;
     this.timers.forEach(clearTimeout);
@@ -108,7 +118,28 @@ export class ClockSync {
     this.round = null;
     if (!round || round.samples.length === 0) return;
     const best = round.samples.reduce((a, b) => (b.rttMs < a.rttMs ? b : a));
-    this.current = best;
-    this.opts.onSync(best);
+    this.recent = combineRounds(this.recent, best);
+    this.current = { rttMs: best.rttMs, offsetMs: averageOffset(this.recent) };
+    this.opts.onSync(this.current);
   }
+}
+
+/** The rounds to average once `next` arrived: the last ones, or only `next` after a clock jump. */
+export function combineRounds(recent: SyncResult[], next: SyncResult): SyncResult[] {
+  // A sample's true offset is within half its round trip.
+  const fits = recent.every((r) => Math.abs(r.offsetMs - next.offsetMs) <= (r.rttMs + next.rttMs) / 2 + 5);
+  return fits ? [...recent, next].slice(-ROUNDS) : [next];
+}
+
+/** Average offset, weighted by 1 / round trip² (the error grows with the round trip). */
+export function averageOffset(rounds: SyncResult[]): number {
+  const base = rounds[0].offsetMs;
+  let sum = 0;
+  let weights = 0;
+  for (const r of rounds) {
+    const w = 1 / Math.max(r.rttMs, 2) ** 2;
+    sum += w * (r.offsetMs - base);
+    weights += w;
+  }
+  return base + sum / weights;
 }

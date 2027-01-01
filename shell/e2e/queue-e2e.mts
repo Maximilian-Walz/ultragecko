@@ -341,7 +341,7 @@ async function main(): Promise<void> {
     check((await gq()).entries.map((e) => e.added_by).join() === "Anna,Ben,Ben", "who added what", (await gq()).entries.map((e) => e.added_by));
 
     // Per-guest cap (set in the game's settings) and the refusal on the phone.
-    await game.evaluate("window.ugSettings.update({ queueMaxPerGuest: 2 })");
+    await game.evaluate("window.ugSettings.update({ queueSlots: 2, queueCountdownS: 10 })");
     await waitOrFail(game, "window.ugQueue.view.config.max_per_guest === 2", "the per-guest cap of 2", 5000);
     await ben.search(SONG_B3);
     await ben.page.locator("li.song button.song-hit").first().click();
@@ -353,7 +353,7 @@ async function main(): Promise<void> {
     await ben.page.click("button.secondary[data-close]");
     const apiCap = await ben.page.evaluate(`fetch('/guest/v1/songs?q=${encodeURIComponent(SONG_B3)}').then(r => r.json()).then(p => fetch('/guest/v1/queue', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Device-Id': localStorage.getItem('ultragecko.deviceId') }, body: JSON.stringify({ song_id: p.items[0].id, name: 'Ben' }) })).then(r => r.status)`);
     check(apiCap === 409, "per-guest cap is enforced by the server too", apiCap);
-    await game.evaluate("window.ugSettings.update({ queueMaxPerGuest: 3 })");
+    await game.evaluate("window.ugSettings.update({ queueSlots: 3 })");
     await waitOrFail(game, "window.ugQueue.view.config.max_per_guest === 3", "the per-guest cap of 3", 5000);
 
     // Ownership: Ben sees controls only on his own entries; the API refuses the rest.
@@ -421,6 +421,46 @@ async function main(): Promise<void> {
     await ben.page.waitForFunction(() => window.ugGuest.store.view?.entries.length === 3, undefined, { timeout: 5000 }).catch(() => {});
     const benSees = titles(await ben.view());
     check(benSees.length === 3, "phones follow host changes live", benSees);
+
+    // --- phones: votes, favourites, song requests -----------------------------------------
+    await anna.tab("queue");
+    const voteRow = "#queue li.entry:nth-of-type(3) button.vote";
+    await anna.page.locator(voteRow).click();
+    await waitOrFail(game, `window.ugQueue.view.entries[1]?.song.title === ${JSON.stringify(titleB2)}`, "the voted song moving up", 5000);
+    const voted = (await anna.page.evaluate("(() => { const v = window.ugGuest.store.view; return { votes: v.entries[1].votes, voted: v.entries[1].voted, left: v.you.votes_left, max: v.you.max }; })()")) as { votes: number; voted: boolean; left: number; max: number };
+    check(voted.votes === 1 && voted.voted && voted.left === voted.max - 1, "a vote moves somebody else's song up one place and is spent", voted);
+    await sleep(300);
+    await shot(anna.page, "phone-11-voted");
+    await game.evaluate("window.ugQueue.move(window.ugQueue.view.entries[1].id, 2)");
+    await waitOrFail(game, `window.ugQueue.view.entries[1]?.song.title === ${JSON.stringify(titleB1)}`, "the order as before", 5000);
+
+    await ben.search(SONG_B3);
+    const favTitle = await ben.page.locator("li.song .song-title").first().textContent();
+    await ben.page.locator("li.song button.song-fav").first().click();
+    await ben.search("");
+    await ben.page.click("#favorites");
+    await sleep(500);
+    const favs = await ben.page.$$eval("li.song .song-title", (l) => l.map((e) => e.textContent));
+    check(favs.length === 1 && favs[0] === favTitle, "the favourites filter shows the marked song only", favs);
+    await shot(ben.page, "phone-12-favourites");
+    await ben.page.click("#favorites");
+    await ben.search("Night Bus To Nowhere");
+    await ben.page.click("#request-song");
+    await ben.page.fill("#request-artist", "The Commuters");
+    await sleep(300);
+    await shot(ben.page, "phone-13-request");
+    await ben.page.click("#sheet button[type=submit]");
+    await waitOrFail(game, "window.ugQueue.view.requests.length === 1 && window.ugQueue.view.requests[0].artist === 'The Commuters'", "the song request in the game", 5000);
+    await ben.tab("queue");
+    await sleep(2500);
+    await shot(ben.page, "phone-14-requests");
+    await game.keyboard.press("Control+L");
+    await waitOrFail(game, "!document.querySelector('.queue-manager').hidden && !!document.querySelector('.queue-row.wish')", "the request in the queue list", 3000);
+    check(!!(await waitFor(game, "window.ugApp.select.preview.position !== null && window.ugApp.select.preview.playingId === window.ugQueue.view.entries[0].song.id", 6000)), "the focused song's preview plays in the queue list");
+    await shot(game, "game-5-queue-requests");
+    await game.keyboard.press("Escape");
+    await game.keyboard.press("Escape");
+    await ben.search("");
 
     // Only Anna is active, and always sings, so nobody is asked before a song (join-e2e.mts tests joining).
     await game.evaluate(`(() => { const s = window.ugSettings; window.ugMics().list().forEach((m) => s.setPlayer(m.key, m.label, m.key === ${JSON.stringify(annaKey)})); s.setAlways(${JSON.stringify(annaKey)}, 'Anna', true); })()`);

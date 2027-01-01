@@ -9,7 +9,8 @@ import type { MicToServer, PitchFrame, ServerToMic } from "@ultragecko/pitch/pro
 import { FRAME_STRIDE, type WorkletMessage } from "@ultragecko/pitch/worklet-types.ts";
 import { deviceId, guestGecko, guestName, onGeckoChange, onNameChange, setGuestName } from "./identity.ts";
 
-const SEND_INTERVAL_MS = 50;
+/** About two frames a message: what the game hears of a voice is never older than it must be. */
+const SEND_INTERVAL_MS = 20;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const ui = {

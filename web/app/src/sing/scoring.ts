@@ -14,24 +14,29 @@ import { Scorer, SegmentField, type GameSong, type LineResult, type ScoreSummary
 import type { MicManager } from "../mics/manager";
 import { SILENCE_LEVEL } from "../mics/types";
 import type { AudioEngine } from "../playback/audio-engine";
-import type { Difficulty } from "../settings";
+import type { Strictness } from "../settings";
 import { lineWord } from "../theme/ranks";
 import type { Track } from "./chart";
 import type { MicIndicator, PitchSample, PitchSource, PlayerState, SungSegment } from "./players";
 import { NoteRun } from "./streak";
 import { noteAt, SungDisplay } from "./sung-display";
+import { toleranceOf } from "./pitch-dot";
 
 const STRIDE = SegmentField.Stride;
-/** Beats wait this long (song time) for late frames before they are decided. */
-export const MAX_LATENESS_MS = 250;
+/**
+ * A beat is decided once frames this much newer (song time) have arrived. One microphone's
+ * frames come in order (phones: one WebSocket), so this only covers small clock corrections.
+ */
+export const MAX_LATENESS_MS = 60;
 /**
  * How far behind "now" (beyond the mic's latency offset) frames are still expected to
- * arrive: local frames ~25 ms (half an analysis window plus one render quantum), phone
- * frames up to ~150 ms (window, 50 ms batching, Wi-Fi). advanceTo() is called with
- * now − offset − slack, so a beat is decided slack + MAX_LATENESS_MS after it was sung.
+ * arrive when none do: a phone's Wi-Fi may stall. advanceTo() is called with
+ * now − offset − slack, so such a beat is decided slack + MAX_LATENESS_MS after it was sung.
+ * While frames flow, they decide the beats themselves: each phone's own delay (usually
+ * 50–100 ms) plus MAX_LATENESS_MS after singing.
  */
-const SLACK_LOCAL_MS = 60;
-const SLACK_PHONE_MS = 250;
+const SLACK_LOCAL_MS = 250;
+const SLACK_PHONE_MS = 440;
 
 /** Frames of one mic, converted to song time. */
 export class MicPitchSource implements PitchSource {
@@ -60,8 +65,7 @@ export class MicPitchSource implements PitchSource {
   }
 }
 
-export interface ScoringOptions {
-  difficulty: Difficulty;
+export interface ScoringOptions extends Strictness {
   /** The mic's calibrated latency offset (ms). */
   latencyMs: number;
   phone: boolean;
@@ -91,11 +95,12 @@ export class PlayerScoring {
   ) {
     this.scorer = new Scorer(song, voiceNumber, {
       difficulty: opts.difficulty,
+      tolerance_cents: opts.cents,
       latency_ms: opts.latencyMs,
       max_lateness_ms: MAX_LATENESS_MS,
     });
     this.slackMs = opts.phone ? SLACK_PHONE_MS : SLACK_LOCAL_MS;
-    this.display = new SungDisplay(track, opts.difficulty, opts.latencyMs, opts.phone, SILENCE_LEVEL);
+    this.display = new SungDisplay(track, toleranceOf(opts), opts.latencyMs, opts.phone, SILENCE_LEVEL);
     this.noteRun = new NoteRun(track);
   }
 

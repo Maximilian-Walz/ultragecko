@@ -1,5 +1,6 @@
 // Queue tab: what plays now, what comes next and who added it; the guest's own entries
-// can be moved (among their own songs) and removed.
+// can be moved (among their own songs) and removed, others' can be voted up. Below are the
+// songs guests asked for.
 import { avatarFromName, parseAvatar } from "@ultragecko/pitch/gecko/avatar.ts";
 import { geckoPicture } from "@ultragecko/pitch/gecko/picture.ts";
 import { shownTitle, type NowPlaying, type QueueEntry, type QueueView } from "@ultragecko/pitch/queue.ts";
@@ -15,6 +16,7 @@ export class QueueTab {
   private readonly list = document.getElementById("queue")!;
   private readonly empty = document.getElementById("queue-empty")!;
   private readonly badge = document.getElementById("queue-badge")!;
+  private readonly requests = document.getElementById("requests")!;
   /** Entry whose remove button was tapped once (second tap removes). */
   private armed: number | null = null;
   private armTimer = 0;
@@ -46,7 +48,7 @@ export class QueueTab {
             "p",
             "me-line dim",
             v.config.enabled
-              ? `Your songs in the queue: ${you.queued} of ${you.max}`
+              ? `Your songs: ${you.queued} of ${you.max} · Votes left: ${you.votes_left} of ${you.max}`
               : "The host has turned the song queue off.",
           )
         : null,
@@ -59,6 +61,41 @@ export class QueueTab {
     const mine = v.entries.filter((e) => e.mine).map((e) => e.id);
     this.list.replaceChildren(...v.entries.map((e, i) => this.row(e, i, mine)));
     this.empty.hidden = v.entries.length > 0;
+    this.requests.hidden = v.requests.length === 0;
+    this.requests.replaceChildren(
+      h("h2", "requests-title", "Requested songs"),
+      h(
+        "ul",
+        "song-list",
+        v.requests.map((r) =>
+          h(
+            "li",
+            "request",
+            h("span", "song-text", h("span", "song-title", r.title), r.artist ? h("span", "song-artist", r.artist) : null),
+            h("span", "entry-by", r.mine ? (r.count > 1 ? `You and ${r.count - 1} more` : "You") : r.count > 1 ? `${r.added_by} and ${r.count - 1} more` : r.added_by),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /** Votes of a song, and the button that gives it one (it moves up one place). */
+  private voteButton(e: QueueEntry, i: number): HTMLElement | null {
+    const v = store.view;
+    if (!v?.you || !v.config.enabled) return null;
+    const why = e.voted ? "You voted for this song" : i < 2 ? "This song can't move up any further" : v.you.votes_left < 1 ? "No votes left" : null;
+    return h(
+      "button",
+      {
+        type: "button",
+        class: e.voted ? "icon vote voted" : "icon vote",
+        "aria-label": why ?? "Vote: move this song up one place",
+        "aria-pressed": String(e.voted),
+        disabled: why !== null,
+        onclick: () => void this.act(() => guestApi.vote(e.id)),
+      },
+      e.votes ? `▲ ${e.votes}` : "▲",
+    );
   }
 
   private row(e: QueueEntry, i: number, mine: number[]): HTMLElement {
@@ -99,8 +136,9 @@ export class QueueTab {
             },
             this.armed === e.id ? "Remove?" : "✕",
           ),
+          e.votes ? h("span", "entry-votes", `▲ ${e.votes}`) : null,
         )
-      : null;
+      : this.voteButton(e, i);
     return h(
       "li",
       { class: e.mine ? "entry mine" : "entry", "data-id": e.id },

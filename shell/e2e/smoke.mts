@@ -614,8 +614,17 @@ async function previews(page: Page): Promise<void> {
   for (let k = 0; k < 3; k++) await page.keyboard.press("ArrowUp");
   await sleep(3000);
   const four = (await page.evaluate(info)) as Info;
-  check(four.cards === 4 && new Set(four.signs).size === 4, "↑ adds players up to 4, each with a different title", four);
+  check(four.cards === 4 && new Set(four.signs).size === 4, "↑ adds players, each with a different title", four);
   await shot(page, "12-preview-results-4p");
+  for (let k = 0; k < 6; k++) await page.keyboard.press("ArrowUp");
+  await sleep(1500);
+  const nine = (await page.evaluate(info)) as Info;
+  check(nine.cards === 9 && nine.board === 9, "and up to 9", nine);
+  const fits = await page.evaluate("(() => { const r = document.querySelector('.results-board').getBoundingClientRect(); return r.bottom <= innerHeight; })()");
+  check(!!fits, "nine cards and the board fit the window");
+  await shot(page, "12b-preview-results-9p");
+  for (let k = 0; k < 5; k++) await page.keyboard.press("ArrowDown");
+  await sleep(1500);
   // The song again, quietly, after the race (a third of the song's evened-out volume, from its highlight).
   const music = await waitFor<{ vol: number; target: number; t: number; paused: boolean; start: number }>(
     page,
@@ -808,7 +817,7 @@ async function longDeviceList(appHandle: ElectronApplication, page: Page): Promi
   check(l0.rows.length === new Set(l0.rows).size && mics.every((n) => l0.rows.includes(n)) && !l0.rows.some((r) => hidden.includes(r)),
     "long device list: one row per device, monitors and aliases collapsed", l0);
   check(!!l0.showAll && /Show all inputs/.test(l0.showAll) && l0.showAll.includes(`${hidden.length} more`), "a Show all inputs row names how many are hidden", l0.showAll);
-  check(l0.scrollable && l0.scrollbar > 0 && !l0.overlap, "the list scrolls with a visible (glass) scrollbar; nothing overlaps it", l0);
+  check(l0.scrollable === l0.scrollbar > 0 && !l0.overlap, "collapsed: a scrollbar only if the list needs one; nothing overlaps it", l0);
   for (let k = 0; k < 60; k++) await page.keyboard.press("ArrowDown");
   await sleep(500);
   const l1 = (await page.evaluate(look)) as Look;
@@ -819,6 +828,7 @@ async function longDeviceList(appHandle: ElectronApplication, page: Page): Promi
   await sleep(1500);
   const l2 = (await page.evaluate(look)) as Look;
   check(DEVICES.every(([, n]) => l2.rows.includes(n)) && /Hide other inputs/.test(l2.showAll ?? ""), "Enter shows the hidden inputs too", l2);
+  check(l2.scrollable && l2.scrollbar > 0 && !l2.overlap, "the list scrolls with a visible (glass) scrollbar; nothing overlaps it", l2);
   for (let k = 0; k < 60; k++) await page.keyboard.press("ArrowDown");
   await sleep(1000);
   const v2 = (await page.evaluate(MIC_ROW_VISIBLE)) as RowVisible;
@@ -1090,7 +1100,19 @@ async function main(): Promise<void> {
     const helpText = (await page.evaluate("document.querySelector('.mics-help-card')?.textContent")) as string;
     check(/Up to 2 semitones off still counts/.test(helpText), "the help says what the difficulty means", helpText);
     await step(["Shift+Tab", "Shift+Tab", "Shift+Tab"], (f) => f.label === "Active" && keyOf(f) === m0, "Shift+Tab goes back field by field");
-    await step(["ArrowDown"], (f) => f.label === "Channel", "↓ goes to the input's own values");
+    await step(["Tab", "Tab", "Tab", "Tab", "Tab"], (f) => f.label === "Latency" && keyOf(f) === m0, "Tab goes on to the latency");
+    await step(["ArrowRight"], (f) => f.label === "Latency", "→ on Latency changes it", "03g-mics-nav-latency");
+    check((await mic(m0)).offsetMs === 25, "→ adds 25 ms latency to the focused mic", (await mic(m0)).offsetMs);
+    await step(["Shift+ArrowLeft"], (f) => f.label === "Latency", "Shift+← on Latency");
+    check((await mic(m0)).offsetMs === 20, "with Shift in steps of 5 ms", (await mic(m0)).offsetMs);
+    checkDenied(
+      await soundsOf(page, async () => {
+        await page.keyboard.press("Enter");
+        await sleep(250);
+      }),
+      "Enter on Latency (it does not start the calibration)",
+    );
+    await step(["Tab"], (f) => f.label === "Channel", "Tab goes on to the input's channel, in the same line");
     const dev = (JSON.parse((await page.evaluate("window.ugApp.current.focusKey")) as string) as { device: string }).device;
     await step(["ArrowRight"], (f) => f.label === "Channel", "→ on Channel: Right");
     const right = m0.replace(/#L$/, "#R");
@@ -1100,10 +1122,8 @@ async function main(): Promise<void> {
     );
     await step(["ArrowLeft"], (f) => f.label === "Channel", "← back to Left");
     check((await mic(m0)).player && (await mic(m0)).name === "Ann" && !(await mic(right)).player, "the player is back on the left channel");
-    await step(["Tab"], (f) => f.label === "Latency", "Tab goes to the input's latency");
-    await step(["ArrowRight"], (f) => f.label === "Latency", "→ on Latency changes it", "03g-mics-nav-latency");
-    check((await mic(m0)).offsetMs === 5, "→ adds 5 ms latency to the focused input");
-    const f1 = await step(["ArrowDown"], (f) => f.label === "Active", "↓ goes to the next input's mic");
+    await step(Array(6).fill("Shift+Tab"), (f) => f.label === "Active" && keyOf(f) === m0, "Shift+Tab back to the switch");
+    const f1 = await step(["ArrowDown"], (f) => f.label === "Active" && keyOf(f) !== m0, "↓ goes to the next mic's switch");
     const m1 = keyOf(f1);
     check(!(await mic(m1)).player, "an input is inactive until it is switched on", m1);
     await step(["Space"], (f) => f.label === "Active" && keyOf(f) === m1, "Space switches it on (it stays focused)");

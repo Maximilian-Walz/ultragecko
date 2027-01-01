@@ -91,7 +91,7 @@ export class MicManager {
       if (!s.player) return [];
       const name = m.kind === "phone" ? m.label : s.name.trim() || "Player";
       const gecko = m.gecko ?? s.gecko ?? avatarFromName(name);
-      return [{ key: m.key, kind: m.kind, name, gecko, difficulty: s.difficulty, connected: m.connected, place: s.place }];
+      return [{ key: m.key, kind: m.kind, name, gecko, ...settings.strictness(m.key), connected: m.connected, place: s.place }];
     });
   }
 
