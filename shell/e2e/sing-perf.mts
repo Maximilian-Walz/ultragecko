@@ -8,7 +8,7 @@
  *       [--size 1920x1080] [--effects full|subtle|off] [--pitch-dot on|off] [--shot FILE]
  *
  * Prints frame-interval and draw-time percentiles (ms). Needs the built server, UI and
- * shell (see README).
+ * shell (see CONTRIBUTING.md).
  */
 import { _electron as electron } from "playwright-core";
 import { mkdtempSync, rmSync } from "node:fs";

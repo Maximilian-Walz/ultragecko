@@ -5,7 +5,7 @@
  *
  *   node e2e/queue-e2e.mts [--library /path/to/Songs] [--shots DIR]
  *
- * Needs the built server, UI, phone page and shell (see README). Default library: the
+ * Needs the built server, UI, phone page and shell (see CONTRIBUTING.md). Default library: the
  * generated demo library (testdata/generated/demo-library, generated if missing); another
  * library is only read. Settings and the queue are written to a temporary data dir. Song
  * choices are searched by name (defaults: demo songs, or the developer's library for any

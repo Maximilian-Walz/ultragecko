@@ -149,7 +149,7 @@ the run eligible.
 
 ## Measured
 
-`shell/e2e/sing-e2e.mts` (fake capture devices, see README) checks the whole path.
+`shell/e2e/sing-e2e.mts` (fake capture devices, see CONTRIBUTING.md) checks the whole path.
 With fake devices nothing is acoustic, so the test cannot measure a real room's loop
 latency; it checks that the model is consistent (marker-aligned perfect singing scores
 ~10000 on Hard, a 300 ms delay is measured as 300 ms and compensated), and logs the

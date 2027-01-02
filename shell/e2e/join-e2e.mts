@@ -4,7 +4,7 @@
  *
  *   node e2e/join-e2e.mts [--library /path/to/Songs] [--shots DIR]
  *
- * Needs the built server, UI, phone page and shell (see README). Default library: the
+ * Needs the built server, UI, phone page and shell (see CONTRIBUTING.md). Default library: the
  * generated demo library. Settings and the queue are written to a temporary data dir.
  *
  * Checks: the overlay opens for a song picked by hand and the song stays silent behind it;

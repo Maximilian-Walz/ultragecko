@@ -4,7 +4,7 @@
  *
  *   node e2e/library-e2e.mts [--shots DIR]
  *
- * Needs the built server, UI and shell (see README). The native folder dialog is replaced by
+ * Needs the built server, UI and shell (see CONTRIBUTING.md). The native folder dialog is replaced by
  * ULTRAGECKO_TEST_FOLDER_PICK (a file holding the path "chosen"; empty: cancelled).
  *
  * Checks:

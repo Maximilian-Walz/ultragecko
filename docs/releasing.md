@@ -3,7 +3,7 @@
 ultragecko is distributed through GitHub Releases: a Linux AppImage, a Debian/Ubuntu `.deb`
 and a Windows NSIS installer, all x86-64, plus `SHA256SUMS`. No macOS. Every release is
 marked as a pre-release ("early") for now. Users install as described in the README
-(Install); the game tells them about newer releases (README: Updating).
+(Install); the game tells them about newer releases (`docs/guide.md`, Updating).
 
 ## What a package contains
 
@@ -43,8 +43,8 @@ the release workflow fails if they do not or if the tag is not `v` + that versio
 
 ## Cutting a release
 
-1. On `main`, with everything committed and the full local checks green (README:
-   Development; at least `cargo test --workspace`, `pnpm typecheck`, `pnpm test`, `pnpm e2e`,
+1. On `main`, with everything committed and the full local checks green (`CONTRIBUTING.md`:
+   Tests; at least `cargo test --workspace`, `pnpm typecheck`, `pnpm test`, `pnpm e2e`,
    `pnpm library-e2e`, `pnpm queue-e2e`, `pnpm join-e2e`, `pnpm party-e2e`):
 
    ```sh

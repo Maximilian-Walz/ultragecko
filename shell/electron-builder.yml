@@ -108,5 +108,5 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: ultragecko
-  # Settings, highscores and the song index stay when the game is uninstalled (README: Uninstall).
+  # Settings, highscores and the song index stay when the game is uninstalled (docs/guide.md: Uninstalling).
   deleteAppDataOnUninstall: false

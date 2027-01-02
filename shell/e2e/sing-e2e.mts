@@ -11,7 +11,7 @@
  *
  *   node e2e/sing-e2e.mts [--library /path/to/Songs] [--shots DIR] [--skip-phone] [--skip-local] [--display]
  *
- * Needs the built server, UI, phone page and shell (see README "Tests"). Default library:
+ * Needs the built server, UI, phone page and shell (see CONTRIBUTING.md). Default library:
  * the generated demo library (testdata/generated/demo-library, generated if missing); then
  * three fixture copies of demo songs are made in a temp folder (served as a second library):
  * one with its first notes removed (a long intro to skip), one with its last 25 s of notes

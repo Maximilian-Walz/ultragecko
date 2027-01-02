@@ -211,7 +211,7 @@ screen is left only by its button or a key, never by a click anywhere else.
   - Random song (Ctrl+R or the toolbar): a random playable song of the current list
     (search, filters and sort apply); the highlight hops over the tiles in view (0.3 s), then the
     view travels to the pick (0.4 s) and it lands with a small pop. Again rerolls.
-- **Shortcut scheme** (keys per screen: the Controls table in the README; singing: Space
+- **Shortcut scheme** (keys per screen: the table under Keys in `docs/guide.md`; singing: Space
   pause, Esc pause menu, Enter skip intro / break / outro, ←/→ seek): plain printable keys always type (search, names); commands are
   named keys (arrows, Enter, Esc, Tab, Space where nothing is typed, F3/F10/F11) or
   Ctrl+letter (Ctrl+R random, Ctrl+M preview, Ctrl+F the filter panel, Ctrl+D duets,
